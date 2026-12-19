@@ -1,0 +1,179 @@
+package io.github.scsowo.pixelstrike;
+
+import com.mojang.logging.LogUtils;
+import io.github.scsowo.pixelstrike.command.PixelStrikeCommand;
+import io.github.scsowo.pixelstrike.demo.DemoC4;
+import io.github.scsowo.pixelstrike.demo.GlassRound;
+import io.github.scsowo.pixelstrike.demo.RoundDemo;
+import io.github.scsowo.pixelstrike.demo.RoundLoot;
+import io.github.scsowo.pixelstrike.demo.PixelStrikeItems;
+import io.github.scsowo.pixelstrike.network.PixelStrikeNetwork;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.RegisterCommandsEvent;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.fml.config.ModConfig;
+import net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent;
+import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
+import net.minecraftforge.server.ServerLifecycleHooks;
+import org.slf4j.Logger;
+
+/**
+ * Pixel Strike 主类。
+ *
+ * <p>阶段 1b：C4 物品、方块快照恢复、爆炸动画、力度调整。</p>
+ */
+@Mod(PixelStrike.MOD_ID)
+public final class PixelStrike {
+
+    public static final String MOD_ID = "pixelstrike";
+
+    public static final Logger LOGGER = LogUtils.getLogger();
+
+    public PixelStrike(FMLJavaModLoadingContext context) {
+        IEventBus modEventBus = context.getModEventBus();
+
+        modEventBus.addListener(this::commonSetup);
+        io.github.scsowo.pixelstrike.demo.Guards.register(modEventBus);
+        PixelStrikeItems.ITEMS.register(modEventBus);
+        PixelStrikeNetwork.register();
+        MinecraftForge.EVENT_BUS.register(this);
+
+        context.registerConfig(ModConfig.Type.COMMON, Config.SPEC);
+    }
+
+    private void commonSetup(final FMLCommonSetupEvent event) {
+        event.enqueueWork(io.github.scsowo.pixelstrike.demo.Shop::registerPauseHook);
+        LOGGER.info("[Pixel Strike] common setup done");
+    }
+
+    @SubscribeEvent
+    public void onRegisterCommands(RegisterCommandsEvent event) {
+        PixelStrikeCommand.register(event.getDispatcher());
+    }
+
+    @SubscribeEvent
+    public void onJoin(PlayerEvent.PlayerLoggedInEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) { RoundLoot.restore(player); GlassRound.sync(player); RoundDemo.reconnect(player); }
+    }
+
+    @SubscribeEvent
+    public void onDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            RoundDemo.exitWatch(player);
+            RoundLoot.disconnect(player);
+            RoundDemo.leave(player);
+            GlassRound.sync(player);
+        }
+    }
+
+    @SubscribeEvent
+    public void onRespawn(PlayerEvent.PlayerRespawnEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) { RoundLoot.restore(player); GlassRound.sync(player); RoundDemo.reconnect(player); }
+    }
+
+    @SubscribeEvent
+    public void onLogout(PlayerEvent.PlayerLoggedOutEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            RoundDemo.disconnect(player);
+        }
+    }
+
+    @SubscribeEvent
+    public void onGameMode(PlayerEvent.PlayerChangeGameModeEvent event) {
+        if(event.getNewGameMode()==net.minecraft.world.level.GameType.SPECTATOR
+                && event.getEntity() instanceof ServerPlayer p && RoundDemo.blockManualSpectator(p))
+            event.setCanceled(true);
+    }
+
+    @SubscribeEvent
+    public void onInteract(net.minecraftforge.event.entity.player.PlayerInteractEvent event) {
+        if(event instanceof net.minecraftforge.event.entity.player.PlayerInteractEvent.RightClickBlock click
+                && click.getEntity() instanceof ServerPlayer player && RoundDemo.protectedAt(player,click.getPos()))
+            click.setUseBlock(net.minecraftforge.eventbus.api.Event.Result.DENY);
+        if (event.isCancelable() && event.getEntity() instanceof ServerPlayer p
+                && (RoundDemo.paused() || RoundDemo.halftime() || p.isSpectator())
+                && RoundDemo.participant(p)) event.setCanceled(true);
+    }
+
+    @SubscribeEvent
+    public void onBreak(net.minecraftforge.event.level.BlockEvent.BreakEvent event) {
+        if(event.getPlayer() instanceof ServerPlayer p && RoundDemo.protectedAt(p,event.getPos())) event.setCanceled(true);
+    }
+    @SubscribeEvent
+    public void onPlace(net.minecraftforge.event.level.BlockEvent.EntityPlaceEvent event) {
+        if(event.getEntity() instanceof ServerPlayer p && RoundDemo.protectedAt(p,event.getPos())) event.setCanceled(true);
+    }
+    @SubscribeEvent
+    public void onTravel(net.minecraftforge.event.entity.EntityTravelToDimensionEvent event) {
+        if(event.getEntity() instanceof ServerPlayer p && RoundDemo.participant(p)) event.setCanceled(true);
+    }
+    @SubscribeEvent
+    public void onStopping(net.minecraftforge.event.server.ServerStoppingEvent event) {
+        if(RoundDemo.running()) RoundDemo.stop();
+    }
+
+    @SubscribeEvent
+    public void onAttack(net.minecraftforge.event.entity.living.LivingAttackEvent event) {
+        if (!RoundDemo.running()) return;
+        if(event.getSource().getEntity() instanceof io.github.scsowo.pixelstrike.demo.Guards.Guard bot
+                && !bot.canHit(event.getEntity())) {event.setCanceled(true);return;}
+        if(event.getEntity() instanceof ServerPlayer target && event.getSource().getEntity() instanceof ServerPlayer shooter
+                && RoundDemo.participant(target)!=RoundDemo.participant(shooter)) {
+            event.setCanceled(true);
+            return;
+        }
+        if ((event.getEntity() instanceof ServerPlayer victim && RoundDemo.isolated(victim))
+                || (event.getSource().getEntity() instanceof ServerPlayer source && RoundDemo.isolated(source)))
+            event.setCanceled(true);
+    }
+
+    @SubscribeEvent(priority=net.minecraftforge.eventbus.api.EventPriority.LOWEST)
+    public void onDeath(net.minecraftforge.event.entity.living.LivingDeathEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            RoundLoot.snapshot(player);
+            RoundDemo.deathView(player);
+            RoundDemo.elimination(event.getSource().getEntity(),player);
+            RoundDemo.leave(player);
+        }
+    }
+
+    @SubscribeEvent(priority=net.minecraftforge.eventbus.api.EventPriority.LOWEST)
+    public void onDamage(net.minecraftforge.event.entity.living.LivingDamageEvent event) {
+        if (!(event.getEntity() instanceof ServerPlayer victim)) return;
+        float amount=Math.min(event.getAmount(),victim.getHealth());
+        RoundDemo.recordHit(victim,event.getSource(),amount);
+        if (event.getSource().is(net.minecraft.world.damagesource.DamageTypes.FALL))
+            RoundDemo.fall(victim,amount);
+        if (event.getSource().getEntity() instanceof ServerPlayer source)
+            RoundDemo.damage(source,victim,amount);
+    }
+
+    @SubscribeEvent
+    public void onJump(net.minecraftforge.event.entity.living.LivingEvent.LivingJumpEvent event) {
+        if (event.getEntity() instanceof ServerPlayer p) RoundDemo.jump(p);
+    }
+
+    @SubscribeEvent
+    public void onStopped(net.minecraftforge.event.server.ServerStoppedEvent event) {
+        io.github.scsowo.pixelstrike.demo.BehaviorLog.shutdown();
+        io.github.scsowo.pixelstrike.demo.MusicKit.clear();
+        DemoC4.reset();
+    }
+
+    @SubscribeEvent
+    public void onServerTick(TickEvent.ServerTickEvent event) {
+        if (event.phase == TickEvent.Phase.END) {
+            GlassRound.tick();
+            DemoC4.tick(ServerLifecycleHooks.getCurrentServer());
+            io.github.scsowo.pixelstrike.demo.BehaviorLog.check();
+            RoundDemo.tick();
+            io.github.scsowo.pixelstrike.demo.MusicKit.tick();
+            RoundLoot.tick();
+        }
+    }
+}

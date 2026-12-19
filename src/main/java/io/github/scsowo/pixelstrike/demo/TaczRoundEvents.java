@@ -1,0 +1,72 @@
+package io.github.scsowo.pixelstrike.demo;
+
+import io.github.scsowo.pixelstrike.PixelStrike;
+import net.minecraft.server.level.*;
+import net.minecraft.world.entity.projectile.Projectile;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.eventbus.api.*;
+
+final class TaczRoundEvents {
+    private static Class<? extends Event> event(String name) throws ClassNotFoundException {
+        return Class.forName("com.tacz.guns.api.event."+name).asSubclass(Event.class);
+    }
+    static void register() {
+        try {
+            var type=event("server.AmmoHitBlockEvent");
+            var ammo=type.getMethod("getAmmo");
+            var hit=type.getMethod("getHitResult");
+            var state=type.getMethod("getState");
+            MinecraftForge.EVENT_BUS.addListener(EventPriority.HIGHEST,false,type,e -> {
+                if (!RoundDemo.running()) return;
+                try {
+                    if (!(ammo.invoke(e) instanceof Projectile shot) || !(shot.level() instanceof ServerLevel level)) return;
+                    var pos=((BlockHitResult)hit.invoke(e)).getBlockPos();
+                    var player=shot.getOwner() instanceof ServerPlayer p?p:null;
+                    if(player==null ? Guards.id(shot.getOwner())==null : !RoundDemo.protectedAt(player,pos)) return;
+                    boolean playing=player==null?RoundDemo.botPlay():RoundDemo.inPlay(player);
+                    var block=(BlockState)state.invoke(e);
+                    if(!GlassRound.glass(block) || !RoundDemo.arenaGlass(level,pos)) return;
+                    if(!playing || GlassRound.protectedGlass(block)) {
+                        if(e.isCancelable()) e.setCanceled(true);
+                        return;
+                    }
+                    // TaCZ removes the block in its normal-priority handler.
+                    BlockSnapshot.record(level,pos,block);
+                } catch (ReflectiveOperationException ex) { PixelStrike.LOGGER.warn("Glass snapshot failed",ex); }
+            });
+        } catch (ReflectiveOperationException | LinkageError ex) { PixelStrike.LOGGER.warn("No TaCZ glass event",ex); }
+        try {
+            var type=event("common.EntityHurtByGunEvent$Pre");
+            var target=type.getMethod("getHurtEntity");
+            var attacker=type.getMethod("getAttacker");
+            var head=type.getMethod("isHeadShot");
+            var bullet=type.getMethod("getBullet");
+            var gun=type.getMethod("getGunId");
+            var amount=type.getMethod("getBaseAmount");
+            var set=type.getMethod("setBaseAmount",float.class);
+            MinecraftForge.EVENT_BUS.addListener(EventPriority.LOWEST,false,type,e -> {
+                if(!RoundDemo.running()) return;
+                try {
+                    var victim=target.invoke(e);
+                    var src=attacker.invoke(e);
+                    if(!(src instanceof net.minecraft.world.entity.LivingEntity a)) return;
+                    boolean human=a instanceof ServerPlayer player && RoundDemo.participant(player) && RoundDemo.inPlay(player);
+                    if(!human && !(a instanceof Guards.Guard && RoundDemo.botPlay())) return;
+                    boolean team=human?RoundDemo.attacker((ServerPlayer)a):((Guards.Guard)a).t;
+                    boolean critical=(boolean)head.invoke(e);
+                    float base=(float)amount.invoke(e);
+                    if(victim instanceof ServerPlayer p && RoundDemo.participant(p) && RoundDemo.inPlay(p)) {
+                        if(a instanceof Guards.Guard && team==RoundDemo.attacker(p)) {set.invoke(e,0f);return;}
+                        DamageReport.shot((net.minecraft.world.entity.Entity)bullet.invoke(e),a,p,gun.invoke(e).toString(),critical);
+                        if(a!=p && team==RoundDemo.attacker(p)) base*=.33f;
+                        set.invoke(e,Shop.mitigate(p,base,critical));
+                    } else if(victim instanceof Guards.Guard g && g.t!=team && RoundDemo.botPlay()) {
+                        set.invoke(e,Shop.mitigateBot(g.key,base,critical));
+                    }
+                } catch (ReflectiveOperationException ex) { PixelStrike.LOGGER.warn("Armor update failed",ex); }
+            });
+        } catch (ReflectiveOperationException | LinkageError ex) { PixelStrike.LOGGER.warn("No TaCZ armor event",ex); }
+    }
+}

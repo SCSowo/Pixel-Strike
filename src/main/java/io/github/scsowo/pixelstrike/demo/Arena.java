@@ -1,0 +1,77 @@
+package io.github.scsowo.pixelstrike.demo;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.phys.Vec3;
+import java.util.*;
+
+public final class Arena extends SavedData {
+    public static final int SLOTS=8;
+    public static final String[] KEYS={"t","ct","a","b","bounds"};
+    public int selected;
+    public final CompoundTag slots=new CompoundTag();
+
+    public static Arena get(ServerLevel w) {
+        return w.getDataStorage().computeIfAbsent(Arena::load,Arena::new,"pixelstrike_arenas");
+    }
+    static Arena load(CompoundTag n) {
+        Arena a=new Arena();
+        a.selected=n.getInt("selected");
+        a.slots.merge(n.getCompound("slots"));
+        return a;
+    }
+    public CompoundTag save(CompoundTag n) {
+        n.putInt("selected",selected);
+        n.put("slots",slots.copy());
+        return n;
+    }
+    public CompoundTag current() { return slots.getCompound(Integer.toString(selected)); }
+    public void store(CompoundTag slot) {
+        slots.put(Integer.toString(selected),slot);
+        setDirty();
+    }
+    public static int[] zone(BlockPos first,BlockPos second) {
+        return new int[]{Math.min(first.getX(),second.getX()),Math.max(first.getX(),second.getX()),
+                Math.min(first.getY(),second.getY()),Math.max(first.getY(),second.getY()),
+                Math.min(first.getZ(),second.getZ()),Math.max(first.getZ(),second.getZ())};
+    }
+    public static boolean inside(int[] q,BlockPos p,boolean flat) {
+        return q.length==6 && p.getX()>=q[0] && p.getX()<=q[1] && p.getZ()>=q[4] && p.getZ()<=q[5]
+                && (flat || p.getY()>=q[2] && p.getY()<=q[3]);
+    }
+    public static boolean valid(int[] q,boolean border) {
+        int limit=border ? 511 : 47;
+        return q.length==6 && q[0]<=q[1] && q[2]<=q[3] && q[4]<=q[5]
+                && (long)q[1]-q[0]<=limit && (long)q[5]-q[4]<=limit && (border || (long)q[3]-q[2]<=24);
+    }
+    public static boolean ready(CompoundTag n) {
+        int[] border=n.getIntArray("bounds");
+        if (n.contains("bounds") && !valid(border,true)) return false;
+        for (int i=0;i<4;i++) {
+            int[] q=n.getIntArray(KEYS[i]);
+            if (!valid(q,false)) return false;
+            if (border.length>0 && (q[0]<border[0] || q[1]>border[1] || q[4]<border[4] || q[5]>border[5])) return false;
+        }
+        return true;
+    }
+    public static Vec3 spawn(ServerLevel w,int[] q,Set<BlockPos> taken) {
+        int cx=(q[0]+q[1])>>1,cz=(q[4]+q[5])>>1;
+        for(int r=0;r<=24;r++) for(int x=cx-r;x<=cx+r;x++) for(int z=cz-r;z<=cz+r;z++) {
+            if (Math.max(Math.abs(x-cx),Math.abs(z-cz))!=r || x<q[0] || x>q[1] || z<q[4] || z>q[5]) continue;
+            for(int y=q[2];y<=q[3];y++) {
+                var p=new BlockPos(x,y,z);
+                if (taken.contains(p) || w.isOutsideBuildHeight(p) || !w.getWorldBorder().isWithinBounds(p)) continue;
+                var floor=w.getBlockState(p.below()).getCollisionShape(w,p.below());
+                if (floor.isEmpty() || !w.getFluidState(p).isEmpty()) continue;
+                var v=new Vec3(x+.5,y-1+floor.max(net.minecraft.core.Direction.Axis.Y),z+.5);
+                if (!w.noCollision(new net.minecraft.world.phys.AABB(v.x-.31,v.y,v.z-.31,v.x+.31,v.y+1.81,v.z+.31))) continue;
+                taken.add(p);
+                return v;
+            }
+        }
+        return null;
+    }
+}
+

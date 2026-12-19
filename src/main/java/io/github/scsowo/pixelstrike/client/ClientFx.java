@@ -1,0 +1,112 @@
+package io.github.scsowo.pixelstrike.client;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.world.phys.Vec3;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * 客户端爆炸球壳状态。渲染在 {@link ClientFxEvents}。
+ */
+public final class ClientFx {
+
+    private static final List<Fx> EFFECTS = new ArrayList<>();
+    private static final java.util.Map<Integer,Stagger> impacts=new java.util.HashMap<>();
+    record Stagger(io.github.scsowo.pixelstrike.network.PixelStrikeNetwork.Impact hit,long start) {
+        float weight(double time) {
+            double t=(time-start)/17;
+            if(t<0 || t>=1) return 0;
+            return hit.power()*(float)(Math.sin(Math.PI*Math.pow(t,.57))*(1-.35*t));
+        }
+    }
+    private static net.minecraft.client.multiplayer.ClientLevel world;
+    private static void checkWorld() {
+        var level=Minecraft.getInstance().level;
+        if(world!=level) {impacts.clear(); EFFECTS.clear(); world=level;}
+    }
+    public static void impact(io.github.scsowo.pixelstrike.network.PixelStrikeNetwork.Impact hit) {
+        checkWorld();
+        if(world!=null) impacts.put(hit.id(),new Stagger(hit,world.getGameTime()));
+    }
+    static Stagger stagger(int id) {checkWorld();return impacts.get(id);}
+    /** C4 安放期间同步过来的预计伤害，画在血条上 */
+    private static float pendingDamage;
+    private static long expires;
+    private static net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dimension;
+
+    private ClientFx() {
+    }
+
+    public static void setPendingDamage(float damage) {
+        var level = Minecraft.getInstance().level;
+        if (level == null) return;
+        dimension = level.dimension();
+        expires = level.getGameTime() + 10;
+        pendingDamage = Math.max(0.0f, damage);
+    }
+
+    public static float pendingDamage() {
+        var level = Minecraft.getInstance().level;
+        if (level == null || level.dimension() != dimension || level.getGameTime() >= expires
+                || level.getGameTime() < expires - 10) pendingDamage = 0;
+        return pendingDamage;
+    }
+
+    public static void add(double x, double y, double z,
+                           float damageRadius, float visualRadius, int lifeTicks) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null) return;
+        long now = mc.level.getGameTime();
+        Vec3 center = new Vec3(x, y, z);
+        if (lifeTicks == 0) {
+            GlassFx.start(center, visualRadius, 0);
+            return;
+        }
+        // 远处补足空间音效的衰减，旁观玩家也按摄像机位置判断。
+        double distance = mc.gameRenderer.getMainCamera().getPosition().distanceTo(center);
+        float volume = (float) Math.min(1.0, (distance - 48.0) / 48.0) * 0.6f;
+        if (volume > 0) {
+            mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.GENERIC_EXPLODE, 0.72f, volume));
+        }
+        io.github.scsowo.pixelstrike.PixelStrike.LOGGER.info("C4 wave shader={} radius={} visual={} ticks={} cameraDistance={}",ObjectiveLight.shaders(),damageRadius,visualRadius,lifeTicks,Math.round(distance));
+        GlassFx.start(center, visualRadius, lifeTicks);
+        checkWorld();
+        EFFECTS.add(new Fx(center, damageRadius, visualRadius, Math.max(1, lifeTicks), now));
+
+    }
+
+    /** 取出未过期的特效，顺手清理过期的。 */
+    public static List<Fx> active(long now) {
+        checkWorld();
+        impacts.values().removeIf(i->now-i.start>18);
+        EFFECTS.removeIf(fx -> fx.isDone(now));
+        return EFFECTS;
+    }
+
+    public static final class Fx {
+        public final Vec3 pos;
+        public final float damageRadius;
+        public final float visualRadius;
+        public final int life;
+        public final long start;
+
+        Fx(Vec3 pos, float damageRadius, float visualRadius, int life, long start) {
+            this.pos = pos;
+            this.damageRadius = damageRadius;
+            this.visualRadius = visualRadius;
+            this.life = life;
+            this.start = start;
+        }
+
+        public float progress(long now, float partial) {
+            return Math.min(1.0f, (now - start + partial) / life);
+        }
+
+        boolean isDone(long now) {
+            return now - start > life;
+        }
+    }
+}

@@ -1,0 +1,4 @@
+clientModsDir=C:/path/to/client/mods
+serverModsDir=C:/path/to/server/mods
+deployJavaHome=C:/path/to/jdk-17
+deployGradleHome=C:/path/to/gradle-home

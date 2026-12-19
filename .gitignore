@@ -1,0 +1,56 @@
+# eclipse
+bin
+*.launch
+.settings
+.metadata
+.classpath
+.project
+
+# idea
+out
+*.ipr
+*.iws
+*.iml
+.idea
+
+# gradle
+build
+.gradle
+
+# 本地工具链（不提交）
+.jdk17/
+run-data/
+mcmodsrepo/
+
+# 本地开发路径（不提交）
+gradle.local.properties
+
+# other
+eclipse
+run
+
+# Files from Forge MDK
+forge*changelog.txt
+
+deploy-backups/
+
+# Private environment, telemetry and local analysis
+.env
+.env.*
+*.log
+*.jsonl
+*.jsonl.gz
+*.pem
+*.key
+__pycache__/
+*.pyc
+/world/
+/logs/
+/mods/
+/balance/*
+!/balance/recordings.py
+/docs/*.wav
+/docs/*.csv
+/docs/ROUND-AUDIT-*.md
+/README.txt
+/changelog.txt

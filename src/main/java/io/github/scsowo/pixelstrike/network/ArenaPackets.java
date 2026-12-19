@@ -1,0 +1,177 @@
+package io.github.scsowo.pixelstrike.network;
+
+import io.github.scsowo.pixelstrike.client.ArenaScreen;
+import io.github.scsowo.pixelstrike.client.RadarView;
+import io.github.scsowo.pixelstrike.demo.*;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.fml.DistExecutor;
+import net.minecraftforge.network.*;
+import java.util.*;
+
+public final class ArenaPackets {
+    public record Request(String action,int slot,String value) {}
+    public record Menu(CompoundTag data) {}
+    public record Watch(int target) {}
+    public record Music(String track) {}
+    public record Store(CompoundTag data) {}
+    public record Radar(CompoundTag data) {}
+
+    public static void register() {
+        var c=PixelStrikeNetwork.CHANNEL;
+        c.registerMessage(13,Watch.class,(m,b)->b.writeInt(m.target),b->new Watch(b.readInt()),(m,s)->{
+            var ctx=s.get();
+            ctx.enqueueWork(()->DistExecutor.unsafeRunWhenOn(Dist.CLIENT,()->()->
+                    io.github.scsowo.pixelstrike.client.WatchView.accept(m.target)));
+            ctx.setPacketHandled(true);
+        },Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        c.registerMessage(12,Music.class,(m,b)->b.writeUtf(m.track,24),b->new Music(b.readUtf(24)),(m,s)->{
+            var ctx=s.get();
+            ctx.enqueueWork(()->DistExecutor.unsafeRunWhenOn(Dist.CLIENT,()->()->
+                    io.github.scsowo.pixelstrike.client.RecordPlayer.play(m.track)));
+            ctx.setPacketHandled(true);
+        },Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        c.registerMessage(11,Store.class,(m,b)->b.writeNbt(m.data),b->new Store(b.readNbt()),(m,s)->{
+            var ctx=s.get();
+            ctx.enqueueWork(()->DistExecutor.unsafeRunWhenOn(Dist.CLIENT,()->()->
+                    io.github.scsowo.pixelstrike.client.ShopScreen.accept(m.data)));
+            ctx.setPacketHandled(true);
+        },Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        c.registerMessage(7,Request.class,(m,b)->{
+            b.writeUtf(m.action,24); b.writeInt(m.slot); b.writeUtf(m.value,32);
+        },b->new Request(b.readUtf(24),b.readInt(),b.readUtf(32)),(m,s)->{
+            var ctx=s.get(); var p=ctx.getSender();
+            if(p!=null) ctx.enqueueWork(()->handle(p,m));
+            ctx.setPacketHandled(true);
+        },Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        c.registerMessage(8,Menu.class,(m,b)->b.writeNbt(m.data),b->new Menu(b.readNbt()),(m,s)->{
+            var ctx=s.get();
+            ctx.enqueueWork(()->DistExecutor.unsafeRunWhenOn(Dist.CLIENT,()->()->ArenaScreen.open(m.data)));
+            ctx.setPacketHandled(true);
+        },Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        c.registerMessage(9,Radar.class,(m,b)->b.writeNbt(m.data),b->new Radar(b.readNbt()),(m,s)->{
+            var ctx=s.get();
+            ctx.enqueueWork(()->DistExecutor.unsafeRunWhenOn(Dist.CLIENT,()->()->RadarView.accept(m.data)));
+            ctx.setPacketHandled(true);
+        },Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+    }
+    public static void send(ServerPlayer p,Object packet) {
+        PixelStrikeNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(()->p),packet);
+    }
+    public static int open(ServerPlayer p,String msg) {
+        Arena a=Arena.get(p.serverLevel());
+        var n=a.current().copy();
+        n.putInt("slot",a.selected);
+        n.putBoolean("op",p.hasPermissions(2));
+        n.putBoolean("active",RoundDemo.running());
+        n.putString("msg",msg);
+        n.putString("team",RoundDemo.team(p));
+        n.putInt("nt",RoundDemo.count(true));
+        n.putInt("nc",RoundDemo.count(false));
+
+        n.putInt("skill",Guards.skill);
+        for(int i=0;i<10;i++) {
+            var id=RoundDemo.seat(i);
+            if(id==null) continue;
+            n.putUUID("u"+i,id);
+            if(Guards.isBot(id)) {
+                n.putBoolean("bot"+i,true);
+                n.putInt("number"+i,Guards.number(id));
+                continue;
+            }
+            var who=p.getServer().getPlayerList().getPlayer(id);
+            if(who!=null) n.putString("p"+i,who.getGameProfile().getName());
+        }
+        var waiting=new net.minecraft.nbt.ListTag();
+        for(var who:p.serverLevel().players()) if(!RoundDemo.participant(who) && "-".equals(RoundDemo.team(who)))
+            waiting.add(net.minecraft.nbt.StringTag.valueOf(who.getGameProfile().getName()));
+        n.put("bench",waiting);
+        send(p,new Menu(n));
+        return 1;
+    }
+    private static void handle(ServerPlayer p,Request m) {
+        if (p.isRemoved()) return;
+        if (m.action.equals("watch")) { RoundDemo.cycle(p,m.slot); return; }
+        if (m.action.equals("shop") || m.action.equals("buy")) {
+            Shop.request(p,m.action.equals("shop"),m.slot,m.value);
+            return;
+        }
+        if (m.action.equals("open")) { open(p,""); return; }
+        if(m.action.equals("poll")) {open(p,"poll"); return;}
+        if (RoundDemo.running()) {
+            if (m.action.equals("stop") && p.hasPermissions(2)) RoundDemo.stop();
+            open(p,""); return;
+        }
+        switch(m.action) {
+            case "seat" -> {
+                if(!RoundDemo.move(p,m.slot)) {open(p,"refresh");return;}
+                MusicKit.team(p); open(p,""); return;
+            }
+            case "join_t","join_ct" -> { RoundDemo.assign(p,m.action.equals("join_t")); MusicKit.team(p); open(p,""); return; }
+            case "leave" -> { RoundDemo.withdraw(p); open(p,""); return; }
+        }
+        if (!p.hasPermissions(2)) return;
+        var world=p.serverLevel();
+        Arena a=Arena.get(world);
+        if (m.slot!=a.selected) { open(p,"refresh"); return; }
+        var n=a.current().copy();
+        switch(m.action) {
+            case "swap" -> RoundDemo.swap();
+            case "skill" -> Guards.skill=(Guards.skill+1)%3;
+            case "bot" -> {
+                if(m.value.matches("[+-][0-9]")) RoundDemo.bot(m.value.charAt(1)-48,m.value.startsWith("+"));
+            }
+            case "prev","next" -> {
+                a.selected=Math.floorMod(a.selected+(m.action.equals("next")?1:-1),Arena.SLOTS+1);
+                a.setDirty(); open(p,""); return;
+            }
+            case "start","practice" -> {
+                boolean empty=RoundDemo.count(true)+RoundDemo.count(false)==0;
+                if(m.action.equals("practice")?!empty:RoundDemo.count(true)==0 || RoundDemo.count(false)==0) {open(p,"need");return;}
+                if (a.selected!=0 && !Arena.ready(n)) { open(p,"missing"); return; }
+                if (RoundDemo.start(p)==0) open(p,"failed");
+                else open(p,"close");
+                return;
+            }
+        }
+        if(Set.of("swap","skill","bot").contains(m.action)) {open(p,"");return;}
+        if (a.selected==0) return;
+        switch(m.action) {
+            case "name" -> n.putString("name",net.minecraft.SharedConstants.filterText(m.value).strip());
+            case "import" -> {
+                if (Arrays.stream(Arena.KEYS).anyMatch(n::contains)) { open(p,"occupied"); return; }
+                var old=world.getServer().getCommandStorage().get(ResourceLocation.fromNamespaceAndPath("cs2d","tmp")).getList("z",3);
+                if(old.size()!=28) { open(p,"absent"); return; }
+                for(int i=0;i<4;i++) {
+                    int[] q=new int[6];
+                    for(int j=0;j<6;j++) q[j]=old.getInt(i*6+j);
+                    if(old.getInt(24+i)!=1 || !Arena.valid(q,false)) { open(p,"absent"); return; }
+                    n.putIntArray(Arena.KEYS[i],q);
+                }
+            }
+            case "corner" -> n.putLong("corner",p.blockPosition().asLong());
+            case "unbound" -> n.remove("bounds");
+            case "set","finish" -> {
+                if (!Arrays.asList(Arena.KEYS).contains(m.value)) return;
+                var here=p.blockPosition();
+                boolean bounds=m.value.equals("bounds");
+                int[] q;
+                if(m.action.equals("finish")) {
+                    if(!n.contains("corner")) { open(p,"first"); return; }
+                    q=Arena.zone(net.minecraft.core.BlockPos.of(n.getLong("corner")),here);
+                    n.remove("corner");
+                } else {
+                    if(bounds) return;
+                    q=Arena.zone(here.offset(-3,-1,-3),here.offset(3,3,3));
+                }
+                if(!Arena.valid(q,bounds)) { open(p,"large"); return; }
+                n.putIntArray(m.value,q);
+                if(m.value.equals("ct") || m.value.equals("t")) n.putFloat(m.value+"Yaw",p.getYRot());
+            }
+            default -> {return;}
+        }
+        a.store(n); open(p,"saved");
+    }
+}

@@ -1,0 +1,239 @@
+package io.github.scsowo.pixelstrike.client;
+
+import io.github.scsowo.pixelstrike.PixelStrike;
+import io.github.scsowo.pixelstrike.demo.Arena;
+import io.github.scsowo.pixelstrike.network.*;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.client.event.RenderGuiEvent;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+import java.util.*;
+
+@Mod.EventBusSubscriber(modid=PixelStrike.MOD_ID,value=Dist.CLIENT)
+public final class RadarView {
+    private record Dot(double x,double z,int kind,long tick) {}
+    private static final Set<Integer> loot=new HashSet<>();
+    private static final Map<Integer,Dot> dots=new HashMap<>();
+    private static ClientLevel world;
+    private static CompoundTag map;
+    private static RadarFloor floor;
+    private static boolean dirty;
+    private static DynamicTexture texture;
+    private static ResourceLocation resource;
+    private static int left,top,size,base,row;
+    private static long received;
+    private static void clear() {
+        if(resource!=null) Minecraft.getInstance().getTextureManager().release(resource);
+        loot.clear();
+        floor=null; texture=null; resource=null; world=null; map=null;
+        dots.clear();
+    }
+    private static void layout(Minecraft mc,CompoundTag n) {
+        world=mc.level;
+        int[] q=n.getIntArray("bounds");
+        if (q.length!=6) {
+            var p=mc.player.blockPosition();
+            q=Arena.zone(p.offset(-60,0,-60),p.offset(60,0,60));
+            if(n.contains("t")) {
+                q=n.getIntArray("t").clone();
+                for (var k:List.of("ct","a","b")) {
+                    var a=n.getIntArray(k);
+                    for(int j=0;j<6;j+=2) {
+                        q[j]=Math.min(q[j],a[j]);
+                        q[j+1]=Math.max(q[j+1],a[j+1]);
+                    }
+                }
+                q[0]-=36; q[1]+=36; q[4]-=36; q[5]+=36;
+            }
+        }
+        size=Math.max(24,Math.max(q[1]-q[0],q[5]-q[4])+1);
+        left=q[0]-(size-(q[1]-q[0]+1))/2;
+        top=q[4]-(size-(q[5]-q[4]+1))/2;
+        base=n.contains("t") ? Math.min(n.getIntArray("t")[2],n.getIntArray("ct")[2])+1 : mc.player.getBlockY();
+        floor=new RadarFloor(size);
+        dirty=true;
+        texture=new DynamicTexture(size,size,true);
+        resource=mc.getTextureManager().register("pixelstrike_radar",texture);
+        row=0;
+    }
+    public static void accept(CompoundTag n) {
+        var mc=Minecraft.getInstance();
+        if(n.isEmpty() || mc.level==null || mc.player==null) {clear();return;}
+        if(world!=mc.level || map==null || map.getBoolean("attack")!=n.getBoolean("attack")) {
+            clear(); layout(mc,n);
+        }
+        if (map!=null && n.getInt("round")!=map.getInt("round")) dots.clear();
+        received=world.getGameTime();
+        map=n;
+        loot.clear();
+        for (int id:n.getIntArray("loot")) loot.add(id);
+        dots.values().removeIf(d -> d.kind==0);
+        if(!n.getBoolean("planted")) dots.remove(-1);
+        var list=n.getList("dots",11);
+        for(int i=0;i<list.size();i++) {
+            int[] d=list.getIntArray(i);
+            dots.put(d[0],new Dot(d[1]/8.0,d[2]/8.0,d[3],received));
+        }
+    }
+
+    static net.minecraft.world.entity.item.ItemEntity target(Minecraft mc) {
+        if (loot.isEmpty() || mc.level!=world || mc.player==null || mc.player.isSpectator()
+                || !mc.player.isAlive() || mc.screen!=null || ShopScreen.paused() || mc.player.isUsingItem()
+                || !dots.containsKey(mc.player.getId())) return null;
+        var eye=mc.player.getEyePosition();
+        var end=eye.add(mc.player.getLookAngle().scale(3.5));
+        double best=mc.hitResult!=null && mc.hitResult.getType()!=net.minecraft.world.phys.HitResult.Type.MISS
+                ? eye.distanceToSqr(mc.hitResult.getLocation())+.001 : 12.26;
+        int id=-1;
+        for(int candidate:loot) {
+            var e=world.getEntity(candidate);
+            if(!(e instanceof net.minecraft.world.entity.item.ItemEntity) || !e.isAlive()) continue;
+            var hit=e.getBoundingBox().inflate(.24).clip(eye,end);
+            if(hit.isPresent() && eye.distanceToSqr(hit.get())<best) {
+                best=eye.distanceToSqr(hit.get());
+                id=candidate;
+            }
+        }
+        return id<0 ? null : (net.minecraft.world.entity.item.ItemEntity)world.getEntity(id);
+    }
+
+    static boolean take(Minecraft mc) {
+        var item=target(mc);
+        if(item==null) return false;
+        int id=item.getId();
+        mc.player.connection.send(new net.minecraft.network.protocol.game.ServerboundMovePlayerPacket.Rot(
+                mc.player.getYRot(),mc.player.getXRot(),mc.player.onGround()));
+        PixelStrikeNetwork.CHANNEL.sendToServer(new PixelStrikeNetwork.Pickup(id));
+        return true;
+    }
+
+    // Sample a walkable layer instead of the roof. Never request a missing chunk.
+    private static void sample(int x,int z,int i,BlockPos.MutableBlockPos p) {
+        int empty=0,grass=0,excluded=0;
+        for(int k=0;k<26;k++) {
+            var state=world.getBlockState(p.set(x,base-7+k,z));
+            if(state.is(net.minecraft.world.level.block.Blocks.BARRIER) || state.liquid()) excluded|=1<<k;
+            if(state.isAir() || state.getCollisionShape(world,p).isEmpty()) empty|=1<<k;
+            else if(state.is(net.minecraft.world.level.block.Blocks.GRASS_BLOCK)) grass|=1<<k;
+        }
+        int levels=~empty & ~excluded & ~(excluded>>>1) & (empty>>>1) & (empty>>>2);
+        grass&=levels;
+        dirty|=floor.floors[i]!=levels || floor.grass[i]!=grass;
+        floor.floors[i]=levels;
+        floor.grass[i]=grass;
+    }
+    private static void rebuild(Minecraft mc) {
+        floor.reset();
+        for(String key:List.of("t","ct","a","b")) {
+            int[] q=map.getIntArray(key);
+            if(q.length==6) floor.seed(Math.floorDiv(q[0]+q[1],2)-left,
+                    Math.floorDiv(q[4]+q[5],2)-top,(q[2]+q[3])/2-base+6);
+        }
+        var pos=mc.player.blockPosition();
+        floor.seed(pos.getX()-left,pos.getZ()-top,pos.getY()-base+6);
+        floor.solve();
+        for(int i=0;i<size*size;i++) texture.getPixels().setPixelRGBA(i%size,i/size,floor.color(i));
+        texture.upload();
+        dirty=false;
+    }
+
+    @SubscribeEvent public static void tick(TickEvent.ClientTickEvent e) {
+        if(e.phase!=TickEvent.Phase.END) return;
+        var mc=Minecraft.getInstance();
+        ShopScreen.tick(mc);
+        while(ArenaKeys.MENU.consumeClick()) if(mc.player!=null && mc.screen==null)
+            PixelStrikeNetwork.CHANNEL.sendToServer(new ArenaPackets.Request("open",0,""));
+        if(world==null) return;
+        if(world!=mc.level || (!ShopScreen.paused() && world.getGameTime()-received>30)) {clear();return;}
+        var p=new BlockPos.MutableBlockPos();
+        int rows=Math.max(1,1600/size);
+        for(int r=0;r<rows;r++) {
+            int z=top+row;
+            for(int i=0;i<size;i++) {
+                int x=left+i;
+                if(world.hasChunk(x>>4,z>>4)) sample(x,z,row*size+i,p);
+            }
+            if(++row==size) {
+                row=0;
+                if(dirty) rebuild(mc);
+                break;
+            }
+        }
+        dots.values().removeIf(d->world.getGameTime()-d.tick>=24);
+    }
+
+    @SubscribeEvent public static void draw(RenderGuiEvent.Post e) {
+        var mc=Minecraft.getInstance();
+        if(world==null || world!=mc.level || mc.player==null || mc.options.hideGui || mc.screen!=null) return;
+        GuiGraphics g=e.getGuiGraphics();
+        boolean large=mc.options.keyPlayerList.isDown() || ArenaKeys.MAP.isDown();
+        int w=Math.min(130,Math.min(g.guiHeight()/3,g.guiWidth()/4));
+        int x=7,y=23;
+        var focus=mc.player.isSpectator() && mc.getCameraEntity() instanceof net.minecraft.world.entity.LivingEntity p ? p : mc.player;
+        var here=focus.getPosition(mc.getFrameTime());
+        var view=RadarWindow.view(left,top,size,w,large,here.x,here.z);
+        int selfX=x+view.x(here.x),selfY=y+view.y(here.z);
+        g.fill(x-2,y-2,x+w+2,y+w+2,0xcb0b121b);
+        g.blit(resource,x,y,w,w,(float)(view.west()-left),(float)(view.north()-top),
+                view.span(),view.span(),size,size);
+        g.enableScissor(x,y,x+w,y+w);
+        for(String key:List.of("a","b","ct","t")) {
+            int[] q=map.getIntArray(key);
+            if(q.length!=6) continue;
+            int u=x+view.x(q[0]),v=y+view.y(q[4]);
+            int a=x+view.x(q[1]+1),b=y+view.y(q[5]+1);
+            int color=key.equals("ct") ? 0x9cddff : key.equals("t") ? 0xff9bbf : 0xffdc84;
+            g.fill(u,v,a,b,0x32000000|color);
+            if(!large) g.renderOutline(u,v,a-u,b-v,0xcd000000|color);
+            if(large || color==0xffdc84) {
+                int cx=(u+a)/2,cy=(v+b)/2;
+                if(!large) {
+                    if(a<x || u>x+w || b<y || v>y+w) continue;
+                    cy=v-8<y+6 ? b+8 : v-8;
+                    cy=Mth.clamp(cy,y+7,y+w-7);
+                    cx=Mth.clamp(cx,x+7,x+w-7);
+                    if(Math.abs(cx-selfX)<13 && Math.abs(cy-selfY)<13)
+                        cx=selfX+(selfX<x+w/2?16:-16);
+                }
+                int r=key.equals("ct")?9:6;
+                g.fill(cx-r,cy-6,cx+r,cy+6,0xe5121922);
+                g.drawCenteredString(mc.font,key.toUpperCase(Locale.ROOT),cx,cy-4,color);
+            }
+        }
+        for(var entry:dots.entrySet()) {
+            if(entry.getKey()==focus.getId()) continue;
+            Dot d=entry.getValue();
+            int u=x+view.x(d.x),v=y+view.y(d.z);
+            int alpha=(int)(255*Mth.clamp((24-(world.getGameTime()-d.tick+mc.getFrameTime()))/20f,0,1));
+            int col=d.kind==2 ? 0xffca42 : ((d.kind==0)==map.getBoolean("attack") ? 0xff9bbf : 0x9cddff);
+            int r=d.kind==2 ? 3 : 2;
+            if(!large && d.kind==2 && Math.abs(selfX-u)<8 && Math.abs(selfY-v)<8) {
+                g.renderOutline(u-6,v-6,13,13,alpha<<24|col);
+                continue;
+            }
+            g.fill(u-r-1,v-r-1,u+r+1,v+r+1,alpha<<24|0x101920);
+            g.fill(u-r,v-r,u+r,v+r,alpha<<24|col);
+            if(d.kind==2) g.fill(u-1,v-1,u+1,v+1,alpha<<24|0x412307);
+        }
+        if(dots.containsKey(focus.getId())) {
+            int u=selfX,v=selfY;
+            var pose=g.pose();
+            pose.pushPose();
+            pose.translate(u,v,0);
+            pose.mulPose(com.mojang.math.Axis.ZP.rotationDegrees(focus.getYRot()));
+            for(int i=0;i<4;i++) g.fill(-i-1,2-2*i,i+2,6-2*i,0xff101724);
+            for(int i=0;i<4;i++) g.fill(-i,3-2*i,i+1,5-2*i,0xffffffff);
+            pose.popPose();
+        }
+        g.disableScissor();
+    }
+}

@@ -1,0 +1,18 @@
+allprojects {
+    afterEvaluate {
+        tasks.register("compileArenaTest",JavaCompile) {
+            dependsOn classes
+            source project.file("tests/ArenaTest.java")
+            classpath=(sourceSets.main.output+sourceSets.main.compileClasspath)
+            destinationDirectory=project.file("build/arena-tests")
+        }
+        tasks.register("arenaTest",JavaExec) {
+            dependsOn compileArenaTest
+            classpath=project.files("build/arena-tests")+(sourceSets.main.output+sourceSets.main.compileClasspath)
+            mainClass="io.github.scsowo.pixelstrike.demo.ArenaTest"
+            enableAssertions=true
+            workingDir=project.file("build")
+        }
+    }
+}
+
