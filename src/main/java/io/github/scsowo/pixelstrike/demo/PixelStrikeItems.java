@@ -19,6 +19,8 @@ public final class PixelStrikeItems {
     public static final RegistryObject<Item> C4 =
             ITEMS.register("c4", () -> new C4Item(new Item.Properties().stacksTo(1)));
 
+    static { UtilityItem.register(); }
+
     private PixelStrikeItems() {
     }
 }

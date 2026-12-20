@@ -24,8 +24,12 @@ public final class Guards {
         event.put(TYPE.get(),Mob.createMobAttributes().add(net.minecraft.world.entity.ai.attributes.Attributes.FOLLOW_RANGE,184)
                 .add(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED,.27).build());
     }
-    public static int skill=1;
-    static final Set<UUID> ids=new LinkedHashSet<>();
+    static final BotRoster roster=new BotRoster();
+    static final Set<UUID> ids=roster.ids();
+    public static int skill(UUID id) {return roster.skill(id);}
+    public static void cycleSkill(String compactId) {
+        if(!RoundDemo.running()) roster.cycle(compactId);
+    }
     private static final Map<UUID,Guard> live=new LinkedHashMap<>();
     public static int number(UUID id) {return ids.stream().toList().indexOf(id)+1;}
     public static boolean isBot(UUID id) {return ids.contains(id);}
@@ -57,7 +61,7 @@ public final class Guards {
     }
     static void spawn(net.minecraft.server.level.ServerLevel w,UUID id,boolean t,Vec3 pos,CompoundTag arena,String name) {
         var g=new Guard(TYPE.get(),w);
-        g.key=id; g.t=t;
+        g.key=id; g.t=t; g.skill=skill(id);
         var vest=new ItemStack(Items.LEATHER_CHESTPLATE);
         ((DyeableLeatherItem)vest.getItem()).setColor(vest,t?0xe34c73:0x3384cb);
         g.setItemSlot(EquipmentSlot.CHEST,vest);
@@ -85,7 +89,7 @@ public final class Guards {
         if(w.addFreshEntity(g)) {
             live.put(id,g);
             g.gun=new BotGun(g);
-            PixelStrike.LOGGER.info("AI spawn {} start={} goal={} skill={}",name,g.blockPosition(),g.goal,skill);
+            PixelStrike.LOGGER.info("AI spawn {} start={} goal={} skill={}",name,g.blockPosition(),g.goal,g.skill);
         } else PixelStrike.LOGGER.warn("AI spawn rejected {} {}",name,pos);
     }
     // Remember a sound position, never the emitting entity.
@@ -117,9 +121,14 @@ public final class Guards {
         for(var g:live.values()) if(g.t) {g.pack=pack; return;}
     }
     static boolean defuse(boolean free) {
+        boolean sounded=false;
         for(var g:live.values()) if(!g.t && g.isAlive()) {
-            if(!free || !g.closeToBomb()) g.progress=0;
-            else if(++g.progress>=(g.loadout.kit()?100:200)) {RoundDemo.botDefused(g.key);return true;}
+            if(!free || !g.closeToBomb()) {g.progress=0;continue;}
+            int duration=g.loadout.kit()?HoldClock.KIT_DURATION:HoldClock.DURATION;
+            // Several defenders can arrive at the same tick. Play only one set of tool sounds.
+            if(!sounded) C4Sound.defuse((net.minecraft.server.level.ServerLevel)g.level(),g.progress,duration);
+            sounded=true;
+            if(++g.progress>=duration) {RoundDemo.botDefused(g.key);return true;}
         }
         return false;
     }
@@ -130,6 +139,7 @@ public final class Guards {
         Shop.BotLoadout loadout;
         BotGun gun;
         int shots,hits,reloads,stalls;
+        private int skill;
         private Vec3 lastPosition;
         private int stuckTicks, retryAfter, until, loudUntil, heard, searches, pickups, swaps;
         private int skipLoot,nextPath, nextPatrol, guardUntil, lastCheck, detourUntil;
@@ -162,6 +172,9 @@ public final class Guards {
         @Override public boolean shouldBeSaved() { return false; }
         @Override protected boolean shouldDropLoot() { return false; }
         @Override protected boolean shouldDespawnInPeaceful() { return false; }
+        @Override public boolean hasLineOfSight(Entity target) {
+            return RoundUtility.sees(this,target.getEyePosition()) && super.hasLineOfSight(target);
+        }
         public boolean canHit(LivingEntity target) {
             return RoundDemo.botPlay() && (target instanceof Guard g && t!=g.t ||
                     target instanceof ServerPlayer p && RoundDemo.participant(p) && RoundDemo.inPlay(p) && RoundDemo.attacker(p)!=t);
@@ -170,14 +183,16 @@ public final class Guards {
             if(level().isClientSide || !isAlive() || !RoundDemo.botCombat()) return false;
             var e=source.getEntity();
             UUID killer=id(e);
-            if(e instanceof ServerPlayer p && RoundDemo.participant(p) && RoundDemo.inPlay(p) && RoundDemo.attacker(p)!=t)
+            if(e instanceof ServerPlayer p && RoundDemo.participant(p) && RoundDemo.attacker(p)!=t
+                    && (RoundDemo.inPlay(p) || source instanceof RoundUtility.Damage))
                 killer=p.getUUID();
             else if(!(e instanceof Guard other) || other.t==t) return false;
             float before=getHealth();
             boolean hit=super.hurt(source,amount);
             if(hit) {
                 RoundDemo.botHit(killer,key,before-getHealth());
-                if(!isAlive()) fallen(killer,((LivingEntity)e).getMainHandItem());
+                if(!isAlive()) fallen(killer,source instanceof RoundUtility.Damage hitBy ?
+                        hitBy.kind.stack():((LivingEntity)e).getMainHandItem());
             }
             return hit;
         }
@@ -358,6 +373,7 @@ public final class Guards {
                         && scavenge()) return;
                 if(site==null || RoundDemo.atSite(blockPosition())) {
                     hold("plant");
+                    C4Sound.plant(w,position(),progress);
                     if(++progress>=C4Item.PLANT_TICKS) DemoC4.plant(w,key,position().add(0,.5,0),DemoC4.DEFAULT_SECONDS);
                 } else {progress=0;travel("plant-route",goal,1.4);}
                 return;

@@ -5,6 +5,8 @@ public final class RoundClock {
     public static final int HALF=12, TARGET=13, MAX_ROUNDS=TARGET*2-1;
     private boolean switched;
 
+    public boolean switched() {return switched;}
+
     public boolean halftime(boolean solo) {
         return !solo && !switched && phase==Phase.RESULT && tScore+ctScore==HALF;
     }

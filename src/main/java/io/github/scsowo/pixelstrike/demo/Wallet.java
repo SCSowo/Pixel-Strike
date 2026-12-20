@@ -28,6 +28,7 @@ final class Wallet {
     }
     int cash=800;
     private int losses=1;
+    int lossLevel() {return losses;}
     void credit(int amount) { cash=Math.max(0,Math.min(16000,cash+amount)); }
     static int reward(String key) {
         return switch(key) {

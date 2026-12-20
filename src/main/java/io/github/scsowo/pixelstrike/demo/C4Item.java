@@ -43,13 +43,18 @@ public class C4Item extends Item {
             if(!valid(p,c.getItemInHand(),a)) return InteractionResult.FAIL;
             attempts.put(p,a);
             p.startUsingItem(c.getHand());
+            if(p.isUsingItem()) C4Sound.plant(p.serverLevel(),Vec3.atCenterOf(target),0);
         }
         return InteractionResult.CONSUME;
     }
     @Override public void onUseTick(Level world,LivingEntity entity,ItemStack stack,int left) {
-        if(entity instanceof ServerPlayer p && !valid(p,stack,attempts.get(p))) {
+        if(!(entity instanceof ServerPlayer p)) return;
+        var a=attempts.get(p);
+        if(!valid(p,stack,a)) {
             attempts.remove(p);
             p.stopUsingItem();
+        } else if(left<PLANT_TICKS) {
+            C4Sound.plant(p.serverLevel(),Vec3.atCenterOf(a.target),PLANT_TICKS-left);
         }
     }
     @Override public void releaseUsing(ItemStack stack,Level world,LivingEntity entity,int left) {

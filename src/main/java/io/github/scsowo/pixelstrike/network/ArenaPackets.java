@@ -63,16 +63,18 @@ public final class ArenaPackets {
     public static int open(ServerPlayer p,String msg) {
         Arena a=Arena.get(p.serverLevel());
         var n=a.current().copy();
+        n.putBoolean("records",!MatchArchive.results(p).isEmpty());
         n.putString("serverBuild",io.github.scsowo.pixelstrike.PixelStrike.BUILD);
         n.putInt("slot",a.selected);
         n.putBoolean("op",p.hasPermissions(2));
         n.putBoolean("active",RoundDemo.running());
+        if(!RoundDemo.participant(p)) n.putBoolean("nevada",MusicKit.nevada(p));
         n.putString("msg",msg);
         n.putString("team",RoundDemo.team(p));
         n.putInt("nt",RoundDemo.count(true));
         n.putInt("nc",RoundDemo.count(false));
 
-        n.putInt("skill",Guards.skill);
+        n.putBoolean("swapped",RoundDemo.switched());
         for(int i=0;i<10;i++) {
             var id=RoundDemo.seat(i);
             if(id==null) continue;
@@ -80,14 +82,19 @@ public final class ArenaPackets {
             if(Guards.isBot(id)) {
                 n.putBoolean("bot"+i,true);
                 n.putInt("number"+i,Guards.number(id));
+                n.putInt("skill"+i,Guards.skill(id));
                 continue;
             }
             var who=p.getServer().getPlayerList().getPlayer(id);
             if(who!=null) n.putString("p"+i,who.getGameProfile().getName());
         }
         var waiting=new net.minecraft.nbt.ListTag();
-        for(var who:p.serverLevel().players()) if(!RoundDemo.participant(who) && "-".equals(RoundDemo.team(who)))
+        var viewers=new net.minecraft.nbt.ListTag();
+        for(var who:p.serverLevel().players()) if(!RoundDemo.participant(who) && "-".equals(RoundDemo.team(who))) {
             waiting.add(net.minecraft.nbt.StringTag.valueOf(who.getGameProfile().getName()));
+            viewers.add(net.minecraft.nbt.NbtUtils.createUUID(who.getUUID()));
+        }
+        n.put("benchIds",viewers);
         n.put("bench",waiting);
         send(p,new Menu(n));
         return 1;
@@ -102,11 +109,25 @@ public final class ArenaPackets {
         }
         if (m.action.equals("open")) { open(p,""); return; }
         if(m.action.equals("poll")) {open(p,"poll"); return;}
+        if(m.action.equals("music")) {
+            if(!m.value.equals("nevada") && !m.value.equals("windward")) return;
+            boolean nevada=m.value.equals("nevada");
+            if(!RoundDemo.participant(p) && nevada!=MusicKit.nevada(p)) MusicKit.select(p,nevada);
+            open(p,"poll");
+            return;
+        }
         if (RoundDemo.running()) {
             if (m.action.equals("stop") && p.hasPermissions(2)) RoundDemo.stop();
             open(p,""); return;
         }
         switch(m.action) {
+            case "loadout" -> { Shop.loadout(p,m.slot,m.value); return; }
+            case "records" -> {
+                var tag=new CompoundTag();
+                tag.putString("msg","records");
+                tag.put("games",MatchArchive.review(p));
+                send(p,new Menu(tag)); return;
+            }
             case "seat" -> {
                 if(!RoundDemo.move(p,m.slot)) {open(p,"refresh");return;}
                 MusicKit.team(p); open(p,""); return;
@@ -121,7 +142,7 @@ public final class ArenaPackets {
         var n=a.current().copy();
         switch(m.action) {
             case "swap" -> RoundDemo.swap();
-            case "skill" -> Guards.skill=(Guards.skill+1)%3;
+            case "skill" -> Guards.cycleSkill(m.value);
             case "bot" -> {
                 if(m.value.matches("[+-][0-9]")) RoundDemo.bot(m.value.charAt(1)-48,m.value.startsWith("+"));
             }

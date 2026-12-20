@@ -1,0 +1,33 @@
+package io.github.scsowo.pixelstrike.mixin;
+
+import io.github.scsowo.pixelstrike.client.*;
+import net.minecraft.client.Minecraft;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.*;
+import org.spongepowered.asm.mixin.injection.callback.*;
+
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.world.item.ItemDisplayContext;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.math.Axis;
+
+@Mixin(value=net.minecraft.client.renderer.entity.ItemEntityRenderer.class,remap=false)
+abstract class GroundGunMixin {
+    @Inject(method={"render(Lnet/minecraft/world/entity/item/ItemEntity;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V",
+            "m_7392_(Lnet/minecraft/world/entity/item/ItemEntity;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V"},
+            at=@At("HEAD"),cancellable=true,require=1)
+    private void pixelstrike$gun(ItemEntity item,float yaw,float partial,PoseStack pose,
+                                  MultiBufferSource buffers,int light,CallbackInfo ci) {
+        if(!RadarView.groundGun(item)) return;
+        pose.pushPose();
+        pose.translate(0,item.onGround()?.085:.14,0);
+        pose.mulPose(Axis.YP.rotationDegrees(item.getId()*137f%360));
+        pose.mulPose(Axis.XP.rotationDegrees(90));
+        if(!item.onGround()) pose.mulPose(Axis.ZP.rotationDegrees((item.tickCount+partial)*14));
+        Minecraft.getInstance().getItemRenderer().renderStatic(item.getItem(),ItemDisplayContext.FIXED,
+                light,net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY,pose,buffers,item.level(),item.getId());
+        pose.popPose();
+        ci.cancel();
+    }
+}

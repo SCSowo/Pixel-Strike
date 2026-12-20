@@ -13,10 +13,15 @@ public final class MatchSupply {
     public static boolean tracked(ItemStack s) {
         return s.hasTag() && s.getTag().hasUUID(SESSION);
     }
+    static KitRules.Supply supply(CompoundTag n) {
+        var base=KitRules.supply(n.getString("GunId"));
+        int size=n.getInt("pixelstrike:mag");
+        return base!=null?base:size>0 && size<=500?new KitRules.Supply(size,3):null;
+    }
     public static int capacity(ItemStack s) {
         if(!tracked(s)) return 0;
         var n=s.getTag();
-        var info=KitRules.supply(n.getString("GunId"));
+        var info=supply(n);
         return info==null ? 0 : info.size()-(n.getBoolean(EXTRA)?1:0);
     }
     static void restore(ItemStack s,UUID half) {
@@ -34,7 +39,7 @@ public final class MatchSupply {
         if(!s.hasTag()) return;
         restore(s,half);
         var n=s.getTag();
-        var info=KitRules.supply(n.getString("GunId"));
+        var info=supply(n);
         if(info==null || !RoundLoot.gun(s)) return;
         if(!tracked(s)) {
             var saved=new CompoundTag();
@@ -53,7 +58,7 @@ public final class MatchSupply {
     static void tick(ItemStack s) {
         if(!tracked(s)) return;
         var n=s.getTag();
-        var info=KitRules.supply(n.getString("GunId"));
+        var info=supply(n);
         if(info==null) return;
         int before=n.getInt(LAST),after=n.getInt(POOL);
         if(after!=before) {

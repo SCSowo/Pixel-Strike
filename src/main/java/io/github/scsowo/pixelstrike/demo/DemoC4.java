@@ -48,6 +48,7 @@ public final class DemoC4 {
         active = true;
         RoundDemo.planted(world,id);
         Defuse.begin(level);
+        C4Sound.armed(level,center);
         animTicks = 0;
     }
 
@@ -131,8 +132,7 @@ public final class DemoC4 {
         if (!decided && ticksLeft > 0 && Defuse.tick()) {
             deactivate();
             Defuse.finish();
-            level.playSound(null,center.x,center.y,center.z,SoundEvents.EXPERIENCE_ORB_PICKUP,
-                    SoundSource.BLOCKS,1.5f,1.25f);
+            C4Sound.disarmed(level,center);
             RoundDemo.finished(level,true);
             return;
         }

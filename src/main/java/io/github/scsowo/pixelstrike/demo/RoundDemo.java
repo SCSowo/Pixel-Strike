@@ -56,7 +56,7 @@ public final class RoundDemo {
         if(running() || i<0 || i>=10) return;
         if(add && seats[i]==null) {
             seats[i]=UUID.randomUUID();
-            Guards.ids.add(seats[i]);
+            Guards.roster.add(seats[i]);
             teams.put(seats[i],i<5);
         } else if(!add && Guards.ids.remove(seats[i])) {
             teams.remove(seats[i]);
@@ -254,7 +254,7 @@ public final class RoundDemo {
     }
 
     public static void recordBotDamage(Guards.Guard bot,net.minecraft.world.damagesource.DamageSource source,float hp) {
-        if(source.getEntity() instanceof ServerPlayer)
+        if(source.getEntity() instanceof net.minecraft.world.entity.LivingEntity)
             DamageReport.hit(bot,source,100*Math.min(hp,bot.getHealth())/Math.max(1,bot.getMaxHealth()));
     }
     public static void recordHit(ServerPlayer p,net.minecraft.world.damagesource.DamageSource source,float hp) {
@@ -266,6 +266,14 @@ public final class RoundDemo {
         return !solo && !id.equals(p.getUUID()) && !out.contains(id) && teams.containsKey(id)
                 && teams.get(id).equals(teams.get(p.getUUID()));
     }
+    static CompoundTag boardInfo(ServerPlayer viewer) {
+        var info=new CompoundTag();
+        MatchArchive.putMap(info,arena);
+        info.putBoolean("nevada",MusicKit.nevada(viewer));
+        if(!solo) Shop.lossLevels(info,teams);
+        return info;
+    }
+
     static void report(ServerPlayer p,CompoundTag tag) {
         if(clock.phase==READY) {
             tag.put("report",DamageReport.previous(p.getUUID()));
@@ -291,7 +299,9 @@ public final class RoundDemo {
         if (id!=null) {
             Director.cut(teams.get(victim.getUUID()),id);
             kills.merge(id,1,Integer::sum);
-            income(id,Wallet.reward(DamageReport.last(victim)),"击败敌人");
+            String weapon=DamageReport.last(victim.getUUID());
+            income(id,Wallet.reward(weapon),"击败敌人");
+            sendFrag(id,victim.getUUID(),weapon);
             if (RoundLoot.carries(victim)) carrierKills.merge(id,1,Integer::sum);
         }
         if(id==null && killer!=victim && enrolled(killer) && !solo) income(killer.getUUID(),-300,"击败队友");
@@ -301,17 +311,22 @@ public final class RoundDemo {
     }
 
     private static final Set<UUID> viewers=new HashSet<>();
-    private static boolean watchingArena(ServerPlayer p) {
-        return !solo && !enrolled(p) && p.serverLevel()==level && (p.getAbilities().flying || p.isSpectator())
+    static boolean watchingArena(ServerPlayer p) {
+        return running() && !solo && !enrolled(p) && p.serverLevel()==level && (p.getAbilities().flying || p.isSpectator())
                 && Arena.inside(arena.getIntArray("bounds"),p.blockPosition(),true);
     }
+    private static void endBroadcast(ServerPlayer p) {
+        MatchBoard.EMPTY.send(p);
+        ArenaPackets.send(p,new ArenaPackets.Radar(new CompoundTag()));
+    }
+
     private static void broadcastView() {
         var audience=level.players().stream().filter(RoundDemo::watchingArena).toList();
         var current=new HashSet<UUID>();
         for(var p:audience) current.add(p.getUUID());
         for(var id:viewers) if(!current.contains(id)) {
             var p=player(id);
-            if(p!=null && !enrolled(p)) MatchBoard.EMPTY.send(p);
+            if(p!=null && !enrolled(p)) endBroadcast(p);
         }
         if(!current.equals(viewers)) changed=true;
         viewers.clear();viewers.addAll(current);
@@ -319,17 +334,35 @@ public final class RoundDemo {
         var data=new CompoundTag();
         data.putString("overlay","tv");
         data.putString("map",arena.getString("name"));
-        for(var id:spawns.keySet()) {
-            net.minecraft.world.entity.LivingEntity e=Guards.isBot(id)?Guards.body(id):player(id);
-            if(e==null || !e.isAlive() || out.contains(id)) continue;
+        data.putBoolean("swapped",clock.switched());
+        data.putBoolean("paused",paused());
+        var dots=new net.minecraft.nbt.ListTag();
+        // Keep lobby order even when TAB re-sorts by damage or a player is eliminated.
+        int position=0;
+        for(int i=0;i<seats.length;i++) {
+            if(i==5) position=0;
+            UUID id=seats[i];
+            if(id==null || !spawns.containsKey(id)) continue;
             var row=new CompoundTag();
-            row.putInt("hp",Math.round(100*e.getHealth()/Math.max(1,e.getMaxHealth())));
-            row.putString("gun",BehaviorLog.item(e.getMainHandItem()));
+            row.putInt("position",position++);
+            data.put(id.toString(),row);
+            net.minecraft.world.entity.LivingEntity e=Guards.isBot(id)?Guards.body(id):player(id);
+            if(e==null || e.level()!=level || !e.isAlive() || out.contains(id)) continue;
+            row.putInt("hp",Math.max(1,Math.round(100*e.getHealth()/Math.max(1,e.getMaxHealth()))));
+            TeamRadar.add(dots,e.getId(),e.position(),teams.get(id)?1:0);
+            var hand=e.getMainHandItem();
+            String gun=RoundLoot.blade(hand)?"knife":BehaviorLog.item(hand);
+            row.putString("gun",gun);
+            Shop.putIcon(row,"",gun);
             row.putBoolean("carrier",e instanceof Guards.Guard g?RoundLoot.current(g.pack):RoundLoot.carries((ServerPlayer)e));
             Shop.balance(id,row);
-            data.put(id.toString(),row);
         }
-        for(var p:audience) ArenaPackets.send(p,new ArenaPackets.Radar(data));
+        TeamRadar.broadcast(arena,audience,dots,clock.tScore+clock.ctScore);
+        for(var p:audience) {
+            var packet=data.copy();
+            packet.put("board",boardInfo(p));
+            ArenaPackets.send(p,new ArenaPackets.Radar(packet));
+        }
     }
     private static void income(UUID id,int value,String reason) {
         int paid=Shop.credit(id,value);
@@ -350,9 +383,13 @@ public final class RoundDemo {
             rows.add(new MatchBoard.Row(id,names.get(id),Boolean.TRUE.equals(teams.get(id)),!out.contains(id),
                     r.kills,r.deaths,r.assists,(int)Math.round(r.damage),r.awards));
         }
-        rows.sort(Comparator.comparingInt(MatchBoard.Row::kills).reversed()
-                .thenComparing(Comparator.comparingInt(MatchBoard.Row::damage).reversed()));
+        rows.sort(Comparator.comparingInt(MatchBoard.Row::damage).reversed()
+                .thenComparing(Comparator.comparingInt(MatchBoard.Row::kills).reversed())
+                .thenComparing(Comparator.comparingInt(MatchBoard.Row::assists).reversed())
+                .thenComparing(MatchBoard.Row::name));
         boolean planted=clock.phase==PLANTED;
+        if(!solo && clock.phase==RESULT && (clock.finished() || clock.halftime(false)))
+            MatchArchive.snapshot(level,arena,rows,clock);
         var board=new MatchBoard(clock.ctScore,clock.tScore,
                 ObjectiveTime.seconds(left),clock.phase==RESULT,planted,solo,stats.history(),rows);
         for (var p:level.players()) if (enrolled(p) || viewers.contains(p.getUUID())) board.send(p);
@@ -406,6 +443,7 @@ public final class RoundDemo {
     }
 
     public static boolean running() { return clock.phase != OFF; }
+    public static boolean switched() {return running() && clock.switched();}
     public static int assign(ServerPlayer p, boolean attacker) {
         if (running()) return 0;
         if(Objects.equals(teams.get(p.getUUID()),attacker)) return 1;
@@ -482,6 +520,7 @@ public final class RoundDemo {
         }
         BehaviorLog.start(world,maps.selected,solo);
         clock = new RoundClock();
+        MatchArchive.begin(maps.selected);
         begin();
         return 1;
     }
@@ -491,6 +530,7 @@ public final class RoundDemo {
     }
 
     private static void begin() {
+        RoundUtility.clear(level);
         if(DemoC4.isActive()) DemoC4.cancel();
         Director.clear();
         releaseViews();
@@ -555,7 +595,8 @@ public final class RoundDemo {
 
     static boolean canTakeLoot(ServerPlayer p) {
         return participant(p) && !paused() && !out.contains(p.getUUID()) && p.isAlive()
-                && !p.isSpectator() && (clock.phase==READY || clock.combat(solo));
+                && !p.isSpectator() && clock.phase!=RESULT
+                && (clock.phase==READY || clock.combat(solo));
     }
 
     public static boolean halftime() { return clock.halftime(solo); }
@@ -671,23 +712,30 @@ public final class RoundDemo {
         if(killer!=null) {
             Director.cut(teams.get(id),killer);
             kills.merge(killer,1,Integer::sum);
-            String weapon=RoundLoot.blade(gun)?"knife":BehaviorLog.item(gun);
+            String weapon=DamageReport.last(id);
+            if(weapon.isEmpty()) weapon=RoundLoot.blade(gun)?"knife":BehaviorLog.item(gun);
             income(killer,Wallet.reward(weapon),"击败敌人");
-            if(Guards.isBot(killer)) {
-                var tag=new CompoundTag();
-                tag.putString("overlay","frag");
-                tag.putString("killer",names.getOrDefault(killer,"AI"));
-                tag.putString("victim",names.getOrDefault(id,"AI"));
-                tag.putBoolean("attack",Boolean.TRUE.equals(teams.get(killer)));
-                tag.putString("gun",weapon);
-                for(var p:level.players()) if(enrolled(p)||watchingArena(p))
-                    ArenaPackets.send(p,new ArenaPackets.Radar(tag));
-            }
+            sendFrag(killer,id,weapon);
         }
         DamageReport.death(killer,id);
         stats.death(id,killer);
         events.death(id,killer,level.getGameTime(),false,teams);
         changed=true;
+    }
+    public static boolean usesKillFeed(ServerPlayer p) {
+        return botPlay() && !solo && (enrolled(p) || watchingArena(p));
+    }
+
+    private static void sendFrag(UUID killer,UUID victim,String weapon) {
+        var tag=new CompoundTag();
+        tag.putString("overlay","frag");
+        tag.putString("killer",names.getOrDefault(killer,"AI"));
+        tag.putString("victim",names.getOrDefault(victim,"AI"));
+        tag.putBoolean("attack",Boolean.TRUE.equals(teams.get(killer)));
+        tag.putString("gun",weapon);
+        Shop.putIcon(tag,"",weapon);
+        for(var p:level.players()) if(usesKillFeed(p))
+            ArenaPackets.send(p,new ArenaPackets.Radar(tag));
     }
     static void botHit(UUID from,UUID to,float hp) {
         if(botPlay() && hp>0) {
@@ -755,6 +803,7 @@ public final class RoundDemo {
             default -> throw new IllegalStateException();
         };
         stats.finish(icon,mvp==null ? null : mvp.id());
+        if(!solo) MatchArchive.round(stats,spawns.keySet());
         changed=true;
         for (UUID id : spawns.keySet()) {
             var p = player(id);
@@ -786,8 +835,9 @@ public final class RoundDemo {
         if(botPlay()) for(var id:spawns.keySet()) if(!out.contains(id))
             Director.remember(Guards.isBot(id)?Guards.body(id):player(id));
         observers();
-        if (paused()) { pauseTick(); return; }
         if(level.getGameTime()%5==0) broadcastView();
+        if (paused()) { pauseTick(); return; }
+        RoundUtility.tick(level);
         BehaviorLog.sample(level,clock);
         int t=0,ct=0;
         boolean ready=true;
@@ -898,10 +948,11 @@ public final class RoundDemo {
     }
 
     public static void reset() {
+        RoundUtility.clear(level);
         Director.clear();
         if(level!=null) for(var id:viewers) {
             var p=player(id);
-            if(p!=null) MatchBoard.EMPTY.send(p);
+            if(p!=null) endBroadcast(p);
         }
         viewers.clear();
         BehaviorLog.finish();

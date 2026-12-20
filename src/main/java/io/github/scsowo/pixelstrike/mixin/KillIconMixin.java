@@ -1,5 +1,6 @@
 package io.github.scsowo.pixelstrike.mixin;
 
+import io.github.scsowo.pixelstrike.demo.RoundDemo;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.network.simple.SimpleChannel;
 import org.spongepowered.asm.mixin.*;
@@ -12,7 +13,8 @@ abstract class KillIconMixin {
     @Shadow private static SimpleChannel INSTANCE;
     @Inject(method="sendToPlayer",at=@At("HEAD"),cancellable=true,require=0)
     private static void pixelstrike$checkChannel(Object packet,ServerPlayer player,CallbackInfo ci) {
-        if(player!=null && player.connection!=null && INSTANCE!=null &&
-                !INSTANCE.isRemotePresent(player.connection.connection)) ci.cancel();
+        if(player==null || player.connection==null || INSTANCE==null) return;
+        if(!INSTANCE.isRemotePresent(player.connection.connection) || RoundDemo.usesKillFeed(player))
+            ci.cancel();
     }
 }

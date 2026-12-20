@@ -6,6 +6,7 @@ import io.github.scsowo.pixelstrike.demo.DemoC4;
 import io.github.scsowo.pixelstrike.demo.GlassRound;
 import io.github.scsowo.pixelstrike.demo.RoundDemo;
 import io.github.scsowo.pixelstrike.demo.RoundLoot;
+import io.github.scsowo.pixelstrike.demo.RoundUtility;
 import io.github.scsowo.pixelstrike.demo.PixelStrikeItems;
 import io.github.scsowo.pixelstrike.network.PixelStrikeNetwork;
 import net.minecraftforge.common.MinecraftForge;
@@ -131,7 +132,8 @@ public final class PixelStrike {
             return;
         }
         if ((event.getEntity() instanceof ServerPlayer victim && RoundDemo.isolated(victim))
-                || (event.getSource().getEntity() instanceof ServerPlayer source && RoundDemo.isolated(source)))
+                || (event.getSource().getEntity() instanceof ServerPlayer source && RoundDemo.isolated(source)
+                && !(event.getSource() instanceof RoundUtility.Damage)))
             event.setCanceled(true);
     }
 

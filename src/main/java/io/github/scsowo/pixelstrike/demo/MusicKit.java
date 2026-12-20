@@ -24,7 +24,7 @@ public final class MusicKit {
         return 1;
     }
     private static final String KEY="pixelstrike:windward";
-    static boolean nevada(ServerPlayer p) {
+    public static boolean nevada(ServerPlayer p) {
         return !p.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG).getBoolean(KEY);
     }
     public static int select(ServerPlayer p,boolean nevada) {

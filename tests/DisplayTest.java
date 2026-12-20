@@ -8,7 +8,7 @@ public class DisplayTest {
             for(int factor=1;factor<=9;factor++) {
                 int width=(size[0]+factor-1)/factor,height=(size[1]+factor-1)/factor;
                 if(width<320 || height<240) continue;
-                for(int h:new int[]{123,290}) {
+                for(int h:new int[]{123,133,290,300}) {
                     var layout=BoardLayout.fit(width,height,h,false,true);
                     assert layout.left()>=layout.sidebar() && layout.top()>0;
                     assert layout.left()+484*layout.scale()<=width;
@@ -26,6 +26,31 @@ public class DisplayTest {
         assert full.span()==256 && full.x(100)==0 && full.y(176)==400;
         var small=RadarWindow.view(-16,-16,32,128,false,0,0);
         assert small.span()==32 && small.x(0)==64;
+        // Planting at the camera position must leave room for both the arrow and the C4.
+        for(boolean large:new boolean[]{false,true}) {
+            for(int pixels:new int[]{80,104,130}) {
+                var radar=RadarWindow.view(0,0,256,pixels,large,128,128);
+                int x=radar.x(128),y=radar.y(128);
+                // The same 12-block gap is clear locally but overlaps on the full map.
+                int east=radar.x(140);
+                var projected=radar.plantedIcon(east,y,x,y);
+                assert projected.x()==east && (projected.y()!=y)==large;
+                var same=radar.plantedIcon(x,y,x,y);
+                assert same.x()==x && same.y()<=y-12;
+                var near=radar.plantedIcon(x+3,y+2,x,y);
+                assert near.x()==x+3 && near.y()>=y+12;
+                assert radar.plantedIcon(x+12,y,x,y).equals(new RadarWindow.Icon(x+12,y));
+                assert radar.plantedIcon(x,y-12,x,y).equals(new RadarWindow.Icon(x,y-12));
+                for(int corner:new int[]{0,pixels-1}) {
+                    var icon=radar.plantedIcon(corner,corner,corner,corner);
+                    assert icon.x()>=5 && icon.x()+5<=pixels;
+                    assert icon.y()>=5 && icon.y()+5<=pixels;
+                    assert Math.abs(icon.y()-corner)>=12;
+                }
+                // A point outside the local map must not be pulled into view.
+                assert radar.plantedIcon(2,-7,2,1).equals(new RadarWindow.Icon(2,-7));
+            }
+        }
         var unique=new HashSet<String>();
         for(int i=0;i<=40;i++) {
             String s=Integer.toString(i);

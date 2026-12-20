@@ -10,6 +10,7 @@ import net.minecraft.client.gui.components.PlayerFaceRenderer;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.resources.DefaultPlayerSkin;
 import net.minecraft.network.chat.Component;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.RenderGuiEvent;
 import net.minecraftforge.client.event.RenderGuiOverlayEvent;
@@ -24,23 +25,19 @@ public final class MatchView {
     private static final int[] columns={241,278,315,352,397,450};
     private static final String[] labels={"ping","kills","deaths","assists","damage","mvp"};
     private static MatchBoard board,last;
-    private static net.minecraft.nbt.CompoundTag tv;
+    private static BroadcastHud tv;
     private static long tvTime;
-    private record Frag(String from,String gun,String to,boolean attacker,long time) {}
+    private record Frag(String from,WeaponIcon gun,String to,boolean attacker,long time) {}
     private static final java.util.Deque<Frag> feed=new java.util.ArrayDeque<>();
     static void face(GuiGraphics g,Minecraft mc,java.util.UUID id,int x,int y,int size) {
-        var info=mc.getConnection().getPlayerInfo(id);
+        var info=mc.getConnection()==null?null:mc.getConnection().getPlayerInfo(id);
         PlayerFaceRenderer.draw(g,info==null?DefaultPlayerSkin.getDefaultSkin(id):info.getSkinLocation(),x,y,size);
     }
-    private static String weapon(String id) {
-        if(id.equals("empty")) return "";
-        return id.substring(id.indexOf(':')+1).replace('_',' ').toUpperCase(java.util.Locale.ROOT);
-    }
-    static void overlay(net.minecraft.nbt.CompoundTag tag) {
+    static void overlay(CompoundTag tag) {
         long now=net.minecraft.Util.getMillis();
-        if(tag.getString("overlay").equals("tv")) {tv=tag;tvTime=now;}
+        if(tag.getString("overlay").equals("tv")) {tv=new BroadcastHud(tag);tvTime=now;}
         else if(tag.getString("overlay").equals("frag")) {
-            feed.addFirst(new Frag(tag.getString("killer"),weapon(tag.getString("gun")),
+            feed.addFirst(new Frag(tag.getString("killer"),WeaponIcon.read(tag,"",tag.getString("gun")),
                     tag.getString("victim"),tag.getBoolean("attack"),now));
             if(feed.size()>5) feed.removeLast();
         }
@@ -51,16 +48,30 @@ public final class MatchView {
     static boolean reviewable() {return last!=null;}
     static void review(net.minecraft.client.gui.screens.Screen parent) {
         if(last==null) return;
-        var saved=last;
-        Minecraft.getInstance().setScreen(new net.minecraft.client.gui.screens.Screen(Component.literal("战绩回顾")) {
-            @Override public void render(GuiGraphics g,int x,int y,float partial) {
-                renderBackground(g);
-                draw(g,Minecraft.getInstance(),saved,true);
-                g.drawCenteredString(font,"战绩回顾    /    ESC 返回",width/2,Math.max(3,height/12-7),WHITE);
-            }
-            @Override public boolean isPauseScreen() {return false;}
-            @Override public void onClose() {minecraft.setScreen(parent);}
-        });
+        var mc=Minecraft.getInstance();
+        var game=new net.minecraft.nbt.CompoundTag();
+        game.putInt("ct",last.ct());
+        game.putInt("t",last.t());
+        game.putInt("self",-1);
+        game.putBoolean("solo",last.solo());
+        game.putString("history",last.history());
+        var rows=new net.minecraft.nbt.ListTag();
+        for(var r:last.rows()) {
+            var row=new net.minecraft.nbt.CompoundTag();
+            row.putUUID("id",r.id());
+            row.putString("name",r.name());
+            row.putBoolean("attack",r.attacker());
+            row.putIntArray("total",new int[]{r.kills(),r.deaths(),r.assists(),r.damage(),r.awards()});
+            if(mc.player!=null && r.id().equals(mc.player.getUUID())) game.putInt("self",rows.size());
+            rows.add(row);
+        }
+        game.put("rows",rows);
+        var games=new net.minecraft.nbt.ListTag();
+        games.add(game);
+        var data=new net.minecraft.nbt.CompoundTag();
+        data.putString("msg","records");
+        data.put("games",games);
+        mc.setScreen(new PersonalScreen(data,parent));
     }
     private static boolean finalScore(MatchBoard b) {
         return b!=null && b.result() && Math.max(b.ct(),b.t())>=RoundClock.TARGET;
@@ -88,48 +99,30 @@ public final class MatchView {
         if(board==null || mc.screen!=null || mc.options.hideGui || world!=mc.level) return;
         long now=net.minecraft.Util.getMillis();
         feed.removeIf(f->now-f.time>5200);
-        int y=10;
+        boolean broadcast=tv!=null && now-tvTime<=2000 && !ShopScreen.enrolled();
         var font=mc.font;
+        float scale=broadcast?BroadcastHud.scale(g.guiWidth(),g.guiHeight()):1;
+        if(broadcast) {
+            g.pose().pushPose();
+            g.pose().scale(scale,scale,1);
+        }
+        int width=(int)(g.guiWidth()/scale);
+        int right=width-6,limit=Math.min(105,(width/2-48)/2);
+        int y=broadcast && width<800?55:width<600?36:6;
         for(var f:feed) {
-            int right=g.guiWidth()-6;
-            String gun="  "+f.gun+"  ";
-            int x=right-8-font.width(f.from+gun+f.to);
-            g.fill(x-3,y-3,right,y+11,0xc90b121b);
-            g.drawString(font,f.from,x,y,f.attacker?T:CT,false);
-            x+=font.width(f.from);
-            g.drawString(font,gun,x,y,WHITE,false);
-            g.drawString(font,f.to,x+font.width(gun),y,f.attacker?CT:T,false);
-            y+=16;
+            String from=font.plainSubstrByWidth(f.from,limit),to=font.plainSubstrByWidth(f.to,limit);
+            int icon=right-24-font.width(to),x=icon-19-font.width(from);
+            g.fill(x-5,y,right,y+18,0xdc0b121b);
+            g.fill(right-2,y,right,y+18,f.attacker?T:CT);
+            g.drawString(font,from,x,y+5,f.attacker?T:CT,false);
+            f.gun.draw(g,icon,y+9,false);
+            g.drawString(font,to,icon+17,y+5,f.attacker?CT:T,false);
+            y+=20;
         }
-        if(tv==null || now-tvTime>2000 || ShopScreen.enrolled()) return;
-        var pose=g.pose();pose.pushPose();
-        float scale=Math.min(1f,Math.min(g.guiWidth()/460f,g.guiHeight()/260f));
-        pose.scale(scale,scale,1);
-        int width=(int)(g.guiWidth()/scale),mid=width/2;
-        g.fill(mid-89,5,mid+89,32,0xef101927);
-        g.fill(mid-89,5,mid-28,7,CT);g.fill(mid+28,5,mid+89,7,T);
-        g.drawCenteredString(font,"CT  "+board.ct(),mid-58,11,CT);
-        g.drawCenteredString(font,board.t()+"  T",mid+58,11,T);
-        g.drawCenteredString(font,board.planted()?"C4 "+board.seconds():ObjectiveTime.display(board.seconds()),mid,11,WHITE);
-        g.drawCenteredString(font,tv.getString("map")+"   /   "+(board.result()?"回合结束":"第 "+(board.ct()+board.t()+1)+" 回合"),mid,22,MUTED);
-        int a=0,b=0;
-        for(var row:board.rows()) {
-            boolean t=row.attacker();
-            int x=t?width-119:5,top=(int)(g.guiHeight()/scale)-144+(t?a++:b++)*26;
-            int color=t?T:CT;
-            var n=tv.getCompound(row.id().toString());
-            int hp=Math.max(0,Math.min(100,n.getInt("hp")));
-            g.fill(x,top,x+114,top+24,0xd00b1522);
-            face(g,mc,row.id(),x+3,top+3,16);
-            g.drawString(font,font.plainSubstrByWidth(row.name(),60),x+22,top+2,hp==0?MUTED:color,false);
-            g.drawString(font,hp==0?"×":""+hp,x+90,top+2,WHITE,false);
-            if(hp>0) {
-                g.drawString(font,font.plainSubstrByWidth(n.getBoolean("carrier")?"C4":weapon(n.getString("gun")),48),x+22,top+12,MUTED,false);
-                g.drawString(font,"$"+n.getInt("cash"),x+73,top+12,0xffa1e5b2,false);
-                g.fill(x,top+22,x+114*hp/100,top+24,color);
-            }
+        if(broadcast) {
+            tv.draw(g,mc,board,width,(int)(g.guiHeight()/scale));
+            g.pose().popPose();
         }
-        pose.popPose();
     }
     private static ClientLevel world;
     private static long received,opened=-1;
@@ -146,6 +139,19 @@ public final class MatchView {
     static int sideColor(java.util.UUID id) {
         if(board!=null) for(var row:board.rows()) if(row.id().equals(id)) return row.attacker()?T:CT;
         return WHITE;
+    }
+
+    public static Boolean glow(net.minecraft.world.entity.Entity entity) {
+        var mc=Minecraft.getInstance();
+        if(board==null || board.solo() || world==null || mc.level!=world || mc.player==null
+                || entity==mc.player || entity.level()!=world || world.getGameTime()-received>60) return null;
+        MatchBoard.Row self=null,other=null;
+        for(var row:board.rows()) {
+            if(row.id().equals(mc.player.getUUID())) self=row;
+            if(row.id().equals(entity.getUUID())) other=row;
+        }
+        if(self==null || other==null) return null;
+        return other.alive() && self.attacker()==other.attacker() && entity!=mc.getCameraEntity();
     }
 
     static int awards(java.util.UUID id) {
@@ -237,7 +243,7 @@ public final class MatchView {
         g.pose().pushPose();
         try {
             g.pose().setIdentity();
-            draw(g,mc,board,false);
+            draw(g,mc,board);
             g.flush();
         } finally {
             g.pose().popPose();
@@ -248,51 +254,64 @@ public final class MatchView {
                     e.getGuiGraphics().guiWidth(),e.getGuiGraphics().guiHeight());
         }
     }
-    private static void draw(GuiGraphics g,Minecraft mc,MatchBoard b,boolean review) {
+    private static void heading(GuiGraphics g,Minecraft mc,boolean solo,CompoundTag info) {
+        var font=mc.font;
+        var painter=new ReviewPainter(g,mc);
+        var mode=text(solo?"solo":"match");
+        UiStyle.logo(g,11,5,14);
+        g.drawString(font,mode,30,8,WHITE,false);
+        if(info.contains("slot")) {
+            int x=36+font.width(mode);
+            g.fill(x,7,x+1,17,0xff58657a);
+            painter.label(ReviewPanel.mapName(painter,info),x+6,8,164-x,MUTED);
+        }
+        if(info.contains("nevada")) {
+            boolean nevada=info.getBoolean("nevada");
+            UiStyle.disc(g,nevada,10,19);
+            String title=UiStyle.music(nevada).getString();
+            painter.text(title,30,23,145,Math.min(.85f,144f/Math.max(1,font.width(title))),false,MUTED);
+        }
+    }
+
+    private static void draw(GuiGraphics g,Minecraft mc,MatchBoard b) {
         var font=mc.font;
         int ct=(int)b.rows().stream().filter(r -> !r.attacker()).count();
         int slots=Math.max(b.solo() ? 1 : 5,Math.max(ct,b.rows().size()-ct));
         int section=slots*17+14;
-        int h=51+section*(b.solo() ? 1 : 2)+41;
-        var layout=BoardLayout.fit(g.guiWidth(),g.guiHeight(),h,review,ShopScreen.hasReport());
+        int header=59;
+        int h=header+2+section*(b.solo() ? 1 : 2)+RoundStrip.HEIGHT+2;
+        var layout=BoardLayout.fit(g.guiWidth(),g.guiHeight(),h,false,ShopScreen.hasReport());
         float s=layout.scale();
         long now=net.minecraft.Util.getMillis();
         if (opened<0) opened=now;
         float slide=Math.max(0,1-(now-opened)/140f);
         var pose=g.pose();
         pose.pushPose();
-        if(!review) ShopScreen.report(g,mc,layout);
+        ShopScreen.report(g,mc,layout);
         pose.translate(layout.left(),layout.top()-Math.round(8*slide*slide*s),250);
         pose.scale(s,s,1);
         g.fillGradient(0,0,W,h,0xf3111924,0xf1090d16);
         g.fill(0,0,W/2,1,CT);
         g.fill(W/2,0,W,1,T);
-        g.drawString(font,text(b.solo() ? "solo" : "match"),13,12,WHITE,false);
-        g.drawCenteredString(font,"CT  "+b.ct(),199,12,CT);
-        g.drawCenteredString(font,b.t()+"  T",285,12,T);
+        var info=ShopScreen.enrolled()?ShopScreen.boardInfo():tv==null?new CompoundTag():tv.boardInfo();
+        heading(g,mc,b.solo(),info);
+        g.drawCenteredString(font,"CT  "+b.ct(),199,16,CT);
+        g.drawCenteredString(font,b.t()+"  T",285,16,T);
         g.drawCenteredString(font,finalScore(b)?"—":b.planted() ? "C4 "+b.seconds() : ObjectiveTime.display(b.seconds()),
-                242,12,b.planted() ? T : WHITE);
+                242,16,b.planted() ? T : WHITE);
         int number=b.t()+b.ct()+(b.result() ? 0 : 1);
         var round=Math.max(b.t(),b.ct())>=RoundClock.TARGET ? text("final")
                 : number==RoundClock.MAX_ROUNDS ? text("decider") : text("round",number);
-        g.drawString(font,round,W-14-font.width(round),12,MUTED,false);
-        g.fill(12,29,W-12,30,0x445e768b);
-        g.drawString(font,text("player"),99,36,MUTED,false);
-        for (int i=0;i<columns.length;i++) g.drawCenteredString(font,text(labels[i]),columns[i],36,MUTED);
-        section(g,mc,b,false,49,section);
-        int mid=49+section;
-        g.drawString(font,text("history"),13,mid+14,MUTED,false);
-        for (int i=0;i<RoundClock.MAX_ROUNDS;i++) {
-            int x=89+i*15+(i>=RoundClock.HALF ? 5 : 0)+(i>=24 ? 5 : 0);
-            if(i==RoundClock.HALF || i==24) g.fill(x-4,mid+5,x-3,mid+33,0x7898aec4);
-            g.fill(x,mid+18,x+13,mid+20,0x50435263);
-            if (i>=b.history().length()) continue;
-            char result=b.history().charAt(i);
-            boolean t=result=='T' || result=='B';
-            g.fill(x,mid+18,x+13,mid+20,t ? T : CT);
-            RoundBanner.outcome(g,x+6,mid+(t ? 28 : 10),result,0.75f);
-        }
-        if (!b.solo()) section(g,mc,b,true,mid+39,section);
+        g.drawString(font,round,W-14-font.width(round),16,MUTED,false);
+        g.fill(12,39,W-12,40,0x445e768b);
+        g.drawString(font,text("player"),99,46,MUTED,false);
+        for (int i=0;i<columns.length;i++) g.drawCenteredString(font,text(labels[i]),columns[i],46,MUTED);
+        section(g,mc,b,false,header,section);
+        int mid=header+section;
+        boolean levels=!b.solo() && info.contains("ctLoss") && info.contains("tLoss");
+        RoundStrip.drawBoard(new ReviewPainter(g,mc),W,mid,b.history(),
+                levels?info.getInt("ctLoss"):-1,levels?info.getInt("tLoss"):-1);
+        if(!b.solo()) section(g,mc,b,true,mid+RoundStrip.HEIGHT,section);
         pose.popPose();
     }
 
@@ -308,8 +327,8 @@ public final class MatchView {
             if (row.alive()) alive++;
             boolean self=mc.player.getUUID().equals(row.id());
             if (self) {
-                g.fill(70,y,W-10,y+16,0x36000000|(color&0xffffff));
-                g.fill(70,y,72,y+16,color);
+                g.fill(70,y,W-10,y+16,UiStyle.SELECTED);
+                g.fill(70,y,72,y+16,UiStyle.ACCENT);
             } else if (total%2==1) g.fill(70,y,W-10,y+16,0x10ffffff);
             var info=mc.getConnection().getPlayerInfo(row.id());
             var skin=info==null ? DefaultPlayerSkin.getDefaultSkin(row.id()) : info.getSkinLocation();
@@ -318,7 +337,7 @@ public final class MatchView {
                 g.fill(80,y+2,92,y+14,0xc0101520);
                 g.drawCenteredString(font,"×",86,y+4,MUTED);
             }
-            int ink=row.alive() ? color : 0xff87919d;
+            int ink=row.alive() ? self?WHITE:color : 0xff87919d;
             g.drawString(font,font.plainSubstrByWidth(row.name(),118),99,y+4,ink,false);
             int[] values={info==null ? -1 : info.getLatency(),row.kills(),row.deaths(),row.assists(),
                     row.damage(),row.awards()};

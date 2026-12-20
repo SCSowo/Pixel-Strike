@@ -15,7 +15,11 @@ public final class Shop {
     private static final Map<UUID,KitRules.Armor> armor=new HashMap<>();
     static void restoreSupply(ItemStack s) { MatchSupply.restore(s,half); }
     private static final String RECEIPT="pixelstrike:receipt";
-    static void nextRound() {accounts.values().forEach(w->w.purchases.clear());}
+    static KitRules.Armor armor(UUID id) {return armor.get(id);}
+    static void nextRound() {
+        KnifeCombat.clear();
+        accounts.values().forEach(w->w.purchases.clear());
+    }
     static void used(ItemStack stack) {
         if(stack.hasTag() && stack.getTag().hasUUID(RECEIPT)) stack.getTag().remove(RECEIPT);
     }
@@ -41,7 +45,7 @@ public final class Shop {
             }
         }
         if(inv.items.stream().noneMatch(RoundLoot::blade) && inv.getFreeSlot()>=0) {
-            var knife=new ItemStack(Items.IRON_SWORD);
+            var knife=RoundLoot.startingKnife();
             knife.getOrCreateTag().putUUID(MARK,half);
             inv.setItem(inv.getFreeSlot(),knife);
         }
@@ -68,6 +72,18 @@ public final class Shop {
     private static final Map<UUID,Wallet> accounts=new HashMap<>();
     private record Product(String group,String key,int price,String team,ItemStack item) {}
     private static final List<Product> products=new ArrayList<>();
+
+    // Only send the catalog model. A player's inventory stack may contain private or mutable data.
+    static void putIcon(CompoundTag tag,String prefix,String weapon) {
+        if(weapon.isEmpty()) return;
+        for(var product:products) {
+            var stack=product.item;
+            if(stack.hasTag() && weapon.equals(stack.getTag().getString("GunId"))) {
+                tag.put(prefix+"icon",stack.save(new CompoundTag()));
+                return;
+            }
+        }
+    }
 
     public static void registerPauseHook() {
         if (!ModList.get().isLoaded("tacz")) return;
@@ -110,7 +126,9 @@ public final class Shop {
     // Optional TaCZ integration. Resolve each entry once per half against the loaded pack.
     private static void add(String group,String key,int price,String team) {
         try {
-            var id=ResourceLocation.fromNamespaceAndPath("tacz",key);
+            if(products.stream().anyMatch(v->v.key.equals(key))) return;
+            var id=ResourceLocation.tryParse(gunId(key));
+            if(id==null) return;
             var api=Class.forName("com.tacz.guns.api.TimelessAPI");
             var index=(Optional<?>)api.getMethod("getCommonGunIndex",ResourceLocation.class).invoke(null,id);
             if (index.isEmpty()) return;
@@ -124,7 +142,9 @@ public final class Shop {
             if (!modes.isEmpty()) type.getMethod("setFireMode",Class.forName("com.tacz.guns.api.item.gun.FireMode"))
                     .invoke(builder,modes.get(0));
             var item=(ItemStack)type.getMethod("build").invoke(builder);
-            if (item.isEmpty()) return;
+            if (item.isEmpty() || count<1 || count>500 || !RoundLoot.gun(item)
+                    || sidearm(item)!=group.equals("pistols")) return;
+            if(KitRules.supply(id.toString())==null) item.getOrCreateTag().putInt("pixelstrike:mag",count);
             var gun=Class.forName("com.tacz.guns.api.item.IGun");
             gun.getMethod("setDummyAmmoAmount",ItemStack.class,int.class).invoke(item.getItem(),item,count*3);
             products.add(new Product(group,key,price,team,item));
@@ -136,6 +156,11 @@ public final class Shop {
         clear(level);
         half=UUID.randomUUID();
         for (var id:ids) accounts.put(id,new Wallet());
+        catalog(level);
+    }
+    private static void catalog(ServerLevel level) {
+        products.clear();
+        sidearms.clear();
         if (ModList.get().isLoaded("tacz")) {
             add("pistols","glock_17",200,"T");
             add("pistols","m1911",200,"CT");
@@ -148,10 +173,42 @@ public final class Shop {
             add("rifles","m4a1",2900,"CT");
             add("rifles","aug",3300,"CT");
             add("rifles","ai_awp",4750,"");
+            add("pistols","p320",350,"");
+            add("pistols","m9a4",400,"");
+            add("pistols","hk_mk23",550,"");
+            add("pistols","b93r",600,"");
+            add("smgs","uzi",1050,"");
+            add("smgs","vector45",1750,"");
+            add("smgs","m870",1100,"");
+            add("smgs","m1014",1900,"");
+            add("smgs","m249",3600,"");
+            add("rifles","scar_l",2300,"");
+            add("rifles","m700",1700,"");
+            add("rifles","g36k",2600,"");
+            add("rifles","hk416d",3100,"CT");
+            add("rifles","fn_fal",2950,"T");
+            add("rifles","scar_h",3400,"");
+            add("rifles","qbz_191",2800,"");
+            var files=level.getServer().getResourceManager().listResources("pixelstrike/guns",id->id.getPath().endsWith(".json"));
+            for(var path:new TreeSet<>(files.keySet())) {
+                try(var reader=files.get(path).openAsReader()) {
+                    var json=com.google.gson.JsonParser.parseReader(reader).getAsJsonObject();
+                    String key=json.get("id").getAsString(),group=json.get("group").getAsString();
+                    String team=json.has("team")?json.get("team").getAsString():"";
+                    int price=json.get("price").getAsInt();
+                    if(key.startsWith("tacz:")) key=key.substring(5);
+                    if(UtilityItem.reserved(key)) continue;
+                    if(key.length()<=32 && price>0 && price<=16000 && Set.of("","CT","T").contains(team)
+                            && GROUPS.contains(group) && products.size()<96 && !Set.of("vest","full","kit","all").contains(key))
+                        add(group,key,price,team);
+                } catch(Exception ex) {PixelStrike.LOGGER.warn("Invalid weapon entry {}",path,ex);}
+            }
         }
         products.add(new Product("gear","vest",650,"",new ItemStack(Items.IRON_CHESTPLATE)));
         products.add(new Product("gear","full",1000,"",new ItemStack(Items.IRON_HELMET)));
         products.add(new Product("gear","kit",400,"CT",new ItemStack(Items.SHEARS)));
+        for(var kind:UtilityItem.Kind.values())
+            products.add(new Product("gear",kind.key,kind.price,"",kind.stack()));
     }
     record BotLoadout(ItemStack primary,ItemStack pistol,boolean kit) {
         ItemStack weapon() {return primary.isEmpty()?pistol:primary;}
@@ -162,7 +219,7 @@ public final class Shop {
         var tag=gun.getTag();
         if(tag.getInt("GunCurrentAmmoCount")<=0 && !tag.getBoolean("HasBulletInBarrel")
                 && tag.getInt("DummyAmmo")<=0) return 0;
-        for(var p:products) if(("tacz:"+p.key).equals(tag.getString("GunId"))) return p.price;
+        for(var p:products) if(gunId(p.key).equals(tag.getString("GunId"))) return p.price;
         return 1;
     }
     static ItemStack exchange(Guards.Guard bot,ItemStack next) {
@@ -221,9 +278,21 @@ public final class Shop {
                 result.weapon().hasTag()?result.weapon().getTag().getString("GunId"):"none",a.points,a.helmet,kit);
         return result;
     }
+    // Teammates advance together, including players who saved on a timeout. Never expose balances here.
+    static void lossLevels(CompoundTag tag,Map<UUID,Boolean> teams) {
+        for(var side:teams.entrySet()) {
+            String key=side.getValue()?"tLoss":"ctLoss";
+            if(tag.contains(key)) continue;
+            var wallet=accounts.get(side.getKey());
+            if(wallet!=null) tag.putInt(key,wallet.lossLevel());
+        }
+    }
+
     static void balance(UUID id,CompoundTag tag) {
         var w=accounts.get(id);
         if(w!=null) tag.putInt("cash",w.cash);
+        var vest=armor.get(id);
+        if(vest!=null) tag.putInt("armor",vest.points);
     }
     static int credit(UUID id,int amount) {
         var wallet=accounts.get(id);
@@ -252,14 +321,63 @@ public final class Shop {
             RoundLoot.purge(p);
             if (accounts.containsKey(p.getUUID())) ArenaPackets.send(p,new ArenaPackets.Store(new CompoundTag()));
         }
+        equipped.clear();
         bots.clear();
+        KnifeCombat.clear();
         armor.clear();
         accounts.clear();
         products.clear();
         sidearms.clear();
     }
+    private static final List<String> GROUPS=List.of("pistols","smgs","rifles");
+    private static String gunId(String key) {return key.contains(":")?key:"tacz:"+key;}
+    private static final Map<UUID,Set<String>> equipped=new HashMap<>();
+    private static List<String> lineup(ServerPlayer p,String team,String group) {
+        var keys=new LinkedHashSet<String>();
+        var saved=MatchArchive.profile(p).getList("pixelstrike:"+team+"_"+group,Tag.TAG_STRING);
+        var valid=products.stream().filter(v->v.group.equals(group) && (v.team.isEmpty() || v.team.equals(team)))
+                .map(Product::key).toList();
+        for(var key:saved) if(valid.contains(key.getAsString())) keys.add(key.getAsString());
+        keys.addAll(valid);
+        return new ArrayList<>(keys.stream().limit(5).toList());
+    }
+    public static void loadout(ServerPlayer p,int code,String key) {
+        if(RoundDemo.running() || code<0 || code>=60) return;
+        if(products.isEmpty()) catalog(p.serverLevel());
+        String team=code>=30?"CT":"T",group=GROUPS.get(code%30/10);
+        int slot=code%10;
+        var active=lineup(p,team,group);
+        if(slot<active.size() && !active.contains(key) && products.stream().anyMatch(v->v.key.equals(key)
+                && group.equals(v.group) && (v.team.isEmpty() || team.equals(v.team)))) {
+            active.set(slot,key);
+            var list=new ListTag();
+            active.forEach(k->list.add(StringTag.valueOf(k)));
+            MatchArchive.profile(p).put("pixelstrike:"+team+"_"+group,list);
+        }
+        var tag=new CompoundTag();
+        tag.putString("msg","loadout");
+        tag.putInt("code",code);
+        tag.putString("group",group);
+        var items=new ListTag();
+        for(var v:products) if(group.equals(v.group) && (v.team.isEmpty() || team.equals(v.team))) {
+            var entry=new CompoundTag();
+            entry.putString("key",v.key);
+            entry.putInt("slot",active.indexOf(v.key));
+            entry.putInt("price",v.price);
+            entry.put("stack",v.item.save(new CompoundTag()));
+            items.add(entry);
+        }
+        tag.put("items",items);
+        ArenaPackets.send(p,new ArenaPackets.Menu(tag));
+    }
     private static boolean allowed(ServerPlayer p,Product product) {
-        return RoundDemo.soloMode() || product.team.isEmpty() || product.team.equals(RoundDemo.team(p));
+        if(product.group.equals("gear")) return RoundDemo.soloMode() || product.team.isEmpty() || product.team.equals(RoundDemo.team(p));
+        return equipped.computeIfAbsent(p.getUUID(),id->{
+            var selected=new HashSet<String>();
+            String team=RoundDemo.soloMode()?"T":RoundDemo.team(p);
+            for(String group:GROUPS) selected.addAll(lineup(p,team,group));
+            return selected;
+        }).contains(product.key);
     }
     private static final Map<String,Boolean> sidearms=new HashMap<>();
     static boolean sidearm(ItemStack stack) {
@@ -291,12 +409,13 @@ public final class Shop {
         if (protection(product)) return price(p,product)==0;
         if (RoundLoot.gun(product.item)) {
             int i=matchingSlot(p,product.item);
-            return i>=0 && p.getInventory().getItem(i).hasTag() && ("tacz:"+product.key).equals(p.getInventory().getItem(i).getTag().getString("GunId"));
+            return i>=0 && p.getInventory().getItem(i).hasTag() && gunId(product.key).equals(p.getInventory().getItem(i).getTag().getString("GunId"));
         }
         for (int i=0;i<p.getInventory().getContainerSize();i++) {
             var s=p.getInventory().getItem(i);
+            if(product.item.getItem() instanceof UtilityItem && s.is(product.item.getItem())) return true;
             if (product.key.equals("kit") ? s.is(Items.SHEARS) :
-                    s.is(product.item.getItem()) && s.hasTag() && ("tacz:"+product.key).equals(s.getTag().getString("GunId"))) return true;
+                    s.is(product.item.getItem()) && s.hasTag() && gunId(product.key).equals(s.getTag().getString("GunId"))) return true;
         }
         return false;
     }
@@ -337,9 +456,10 @@ public final class Shop {
             var n=s.getTag();
             if(!n.hasUUID(RECEIPT) || !receipt.token().equals(n.getUUID(RECEIPT))) continue;
             if(receipt.key().equals("kit")) return s.is(Items.SHEARS) && !s.isDamaged()?i:-1;
+            if(s.getItem() instanceof UtilityItem utility) return utility.kind.key.equals(receipt.key())?i:-1;
             String gun=n.getString("GunId");
-            if(!("tacz:"+receipt.key()).equals(gun) || !RoundLoot.gun(s)) return -1;
-            var supply=KitRules.supply(gun);
+            if(!gunId(receipt.key()).equals(gun) || !RoundLoot.gun(s)) return -1;
+            var supply=MatchSupply.supply(n);
             if(supply==null || n.getInt("GunCurrentAmmoCount")+(n.getBoolean("HasBulletInBarrel")?1:0)!=supply.size()
                     || n.getInt("DummyAmmo")!=supply.reserve()) return -1;
             return i;
@@ -377,7 +497,8 @@ public final class Shop {
     }
     private static void countGear(CompoundTag counts,ItemStack stack) {
         if(stack.isEmpty()) return;
-        String key=stack.is(Items.SHEARS)?"kit":stack.hasTag()?stack.getTag().getString("GunId"):"";
+        String key=stack.getItem() instanceof UtilityItem utility ? utility.kind.key :
+                stack.is(Items.SHEARS)?"kit":stack.hasTag()?stack.getTag().getString("GunId"):"";
         if(key.startsWith("tacz:")) key=key.substring(5);
         if(!key.isEmpty()) counts.putInt(key,counts.getInt(key)+1);
     }
@@ -411,6 +532,7 @@ public final class Shop {
         var tag=new CompoundTag();
         tag.putBoolean("paused",RoundDemo.paused());
         tag.putInt("cash",accounts.get(p.getUUID()).cash);
+        tag.put("board",RoundDemo.boardInfo(p));
         RoundDemo.report(p,tag);
         tag.putInt("ticks",RoundDemo.buyTime(p));
         tag.putString("team",RoundDemo.team(p));
@@ -433,12 +555,13 @@ public final class Shop {
             }
             if(!refunds.isEmpty()) tag.put("refunds",refunds);
         }
+        var unavailable=new CompoundTag();
         int blocked=0;
         var list=new ListTag();
         for (int i=0;i<products.size();i++) {
             var product=products.get(i);
             if (!allowed(p,product)) continue;
-            if ((!protection(product) && purchaseSlot(p,product)<0) || owned(p,product)) blocked|=1<<i;
+            if ((!protection(product) && purchaseSlot(p,product)<0) || owned(p,product)) { unavailable.putBoolean(product.key,true); if(i<32) blocked|=1<<i; }
             if (protection(product)) tag.putInt(product.key,price(p,product));
             if (!open) continue;
             var n=new CompoundTag();
@@ -451,6 +574,7 @@ public final class Shop {
         }
         if (open) tag.put("items",list);
         tag.putInt("blocked",blocked);
+        tag.put("unavailable",unavailable);
         ArenaPackets.send(p,new ArenaPackets.Store(tag));
     }
 }

@@ -31,9 +31,12 @@ public final class KitRules {
         float absorb(float amount,boolean head) {
             if(points<=0 || amount<=0 || head && !helmet) return amount;
             float saved=Math.min(points/2.5f,amount*.35f);
-            points-=Math.min(points,(int)Math.ceil(saved*2.5f));
-            if(points==0) helmet=false;
+            wear((int)Math.ceil(saved*2.5f));
             return amount-saved;
+        }
+        void wear(int amount) {
+            points=Math.max(0,points-amount);
+            if(points==0) helmet=false;
         }
     }
 }
