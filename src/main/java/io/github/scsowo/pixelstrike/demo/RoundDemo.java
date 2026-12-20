@@ -486,7 +486,7 @@ public final class RoundDemo {
         }
         BehaviorLog.start(world,maps.selected,solo);
         clock = new RoundClock();
-        MatchArchive.begin();
+        MatchArchive.begin(maps.selected);
         begin();
         return 1;
     }

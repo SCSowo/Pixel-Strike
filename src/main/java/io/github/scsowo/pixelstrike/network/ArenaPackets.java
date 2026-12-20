@@ -112,7 +112,7 @@ public final class ArenaPackets {
             case "records" -> {
                 var tag=new CompoundTag();
                 tag.putString("msg","records");
-                tag.put("games",MatchArchive.results(p).copy());
+                tag.put("games",MatchArchive.review(p));
                 send(p,new Menu(tag)); return;
             }
             case "seat" -> {

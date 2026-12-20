@@ -9,6 +9,7 @@ import java.util.*;
 public final class MatchArchive {
     private static final String KEY="pixelstrike:results";
     private static long start;
+    private static int slot;
     private static CompoundTag first;
     private static boolean saved;
     private static final Map<UUID,int[]> rounds=new HashMap<>();
@@ -29,7 +30,8 @@ public final class MatchArchive {
         }
     }
 
-    static void begin() {
+    static void begin(int selected) {
+        slot=selected;
         start=System.currentTimeMillis();
         first=null;
         rounds.clear();
@@ -45,6 +47,32 @@ public final class MatchArchive {
     }
     public static ListTag results(ServerPlayer p) {return profile(p).getList(KEY,Tag.TAG_COMPOUND);}
 
+    public static ListTag review(ServerPlayer player) {
+        return review(results(player),Arena.get(player.serverLevel()));
+    }
+
+    // Preserve the name saved at match start. Resolve old "#n" placeholders
+    // against their own slot on the packet copy, never the lobby selection.
+    static ListTag review(ListTag records,Arena maps) {
+        var copy=records.copy();
+        for(int i=0;i<copy.size();i++) {
+            var game=copy.getCompound(i);
+            String name=game.getString("map");
+            int id;
+            if(game.contains("slot",Tag.TAG_INT)) {
+                if(!name.isBlank()) continue;
+                id=game.getInt("slot");
+            } else {
+                if(name.length()!=2 || name.charAt(0)!='#') continue;
+                id=name.charAt(1)-'0';
+            }
+            if(id<0 || id>Arena.SLOTS) continue;
+            game.putInt("slot",id);
+            game.putString("map",id==0?"":maps.slots.getCompound(Integer.toString(id)).getString("name"));
+        }
+        return copy;
+    }
+
     static void snapshot(ServerLevel level,CompoundTag arena,List<MatchBoard.Row> rows,RoundClock clock) {
         if(saved || (!clock.finished() && first!=null)) return;
         var current=new CompoundTag();
@@ -52,8 +80,8 @@ public final class MatchArchive {
         if(!clock.finished()) {first=current;return;}
         saved=true;
         var game=new CompoundTag();
-        String map=arena.getString("name");
-        game.putString("map",map.isBlank()?"#"+Arena.get(level).selected:map);
+        game.putInt("slot",slot);
+        game.putString("map",arena.getString("name"));
         game.putLong("end",System.currentTimeMillis());
         game.putInt("seconds",(int)((game.getLong("end")-start)/1000));
         game.putString("history",history);

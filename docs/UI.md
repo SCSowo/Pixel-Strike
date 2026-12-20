@@ -8,7 +8,7 @@ F6 房间看 ArenaScreen，购买看 ShopScreen，TAB 排版看 BoardLayout 和 
 
 ## 对局回顾
 
-F6 战绩回顾和仅保存在客户端的上场比赛共用 `PersonalScreen`、`ReviewPanel` 和 `ReviewPainter`。列表显示存档中的场地名称或槽位，图集只提供标题纹样和 MVP 星标。中间的回合条仍按当时的攻守方显示胜负，图标沿用 `RoundBanner.outcome`。滚轮切换比赛，悬停回合号预览，点击固定，再次点击返回全场。
+F6 战绩回顾和仅保存在客户端的上场比赛共用 `PersonalScreen`、`ReviewPanel` 和 `ReviewPainter`。列表和详情标题优先显示比赛开始时保存的槽位名。旧战绩只存有 `#1` 至 `#8` 或原槽位当时未命名时，服务端在发送副本上查询对应槽位名。未命名槽位和自由测试沿用房间界面的名称。图集只提供标题纹样和 MVP 星标。中间的回合条仍按当时的攻守方显示胜负，图标沿用 `RoundBanner.outcome`。滚轮切换比赛，悬停回合号预览，点击固定，再次点击返回全场。
 
 Team A 是开局进攻的队伍，Team B 是开局防守的队伍。队员和比分顺序在全场、半场和单回合间保持一致。全场使用中性色，分段时用粉色和淡蓝色标记当时的攻守方。第 12 回合结束后，`RoundClock.switchSides` 会交换双方比分，`RoundDemo.switchTeams` 会交换阵营。`ReviewStats` 按终局阵营还原队伍，按每回合实际阵营归集胜场。单人练习不换边。
 

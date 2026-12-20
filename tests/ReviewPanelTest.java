@@ -8,7 +8,7 @@ public class ReviewPanelTest {
         int a,b,icons;
         String scoreA,scoreB,personalRating,firstRating;
         final Set<String> topPlayers=new HashSet<>();
-        String firstName,caption;
+        String firstName,caption,firstSlot,heading;
         @Override public void fill(int x,int y,int x2,int y2,int color) {
             assert x>=0 && y>=0 && x2<=ReviewPanel.W && y2<=ReviewPanel.H;
             assert x<x2 && y<y2;
@@ -23,6 +23,8 @@ public class ReviewPanelTest {
             if(y>200) icons++;
         }
         @Override public void text(String s,int x,int y,int w,float scale,boolean center,int color) {
+            if(y==40 && x==12) firstSlot=s;
+            if(y==10 && x==191) heading=s;
             if(y==117 && x==229) firstName=s;
             if(y==76) caption=s;
             if(y==44 && x==381) scoreA=s;
@@ -71,6 +73,7 @@ public class ReviewPanelTest {
         var closed=new boolean[1];
         var panel=new ReviewPanel(games,()->closed[0]=true);
         var first=draw(panel,-1,-1);
+        assert first.firstSlot.equals("An unusually long arena name") && first.heading.equals(first.firstSlot);
         assert first.icons==25 && first.firstName.equals("Player4");
         assert first.scoreA.equals("13") && first.scoreB.equals("12");
         assert first.personalRating.equals("0.78") && first.firstRating.equals("0.81");
@@ -106,6 +109,16 @@ public class ReviewPanelTest {
         assert !panel.click(623,224) && !panel.click(480,15);
         old.remove("history");
         assert draw(panel,-1,-1).icons==0;
+        old.putString("map","");
+        old.putInt("slot",2);
+        var unnamed=draw(panel,-1,-1);
+        assert unnamed.firstSlot.equals("menu.unnamed") && unnamed.heading.equals(unnamed.firstSlot);
+        old.putInt("slot",0);
+        var test=draw(panel,-1,-1);
+        assert test.firstSlot.equals("menu.test") && test.heading.equals(test.firstSlot);
+        old.remove("slot");
+        var missing=draw(panel,-1,-1);
+        assert missing.firstSlot.equals("tab.final") && missing.heading.equals(missing.firstSlot);
         System.out.println("Review layout and interaction tests passed");
     }
 }

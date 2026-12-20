@@ -84,7 +84,9 @@ final class ReviewPanel {
 
     private static String mapName(Surface g,CompoundTag game) {
         String name=game.getString("map");
-        return name.isBlank()?g.tr("tab.final"):name;
+        if(!name.isBlank()) return name;
+        if(!game.contains("slot",Tag.TAG_INT)) return g.tr("tab.final");
+        return g.tr(game.getInt("slot")==0?"menu.test":"menu.unnamed");
     }
 
     private static void avatar(Surface g,CompoundTag row,int x,int y,int size,int color) {
