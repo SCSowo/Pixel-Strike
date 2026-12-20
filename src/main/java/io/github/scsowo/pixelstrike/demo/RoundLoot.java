@@ -22,9 +22,26 @@ import java.util.*;
 @Mod.EventBusSubscriber(modid=PixelStrike.MOD_ID)
 public final class RoundLoot {
     private static final TagKey<Item> GUN=tag("guns"), UTILITY=tag("utilities");
-    public static boolean gun(ItemStack stack) { return stack.is(GUN); }
-    private static final TagKey<Item> KNIVES=tag("knives");
-    static boolean blade(ItemStack s) { return s.is(KNIVES) || s.getItem() instanceof SwordItem; }
+    private static final TagKey<Item> KNIVES=tag("knives"), STARTING_KNIVES=tag("starting_knives");
+
+    // TaCZ gun packs share an item ID. Opt in individual stacks, never the entire gun registry entry.
+    private static boolean knifeStack(ItemStack s) {
+        return s.hasTag() && s.getTag().getBoolean("pixelstrike:knife");
+    }
+    public static boolean gun(ItemStack stack) { return stack.is(GUN) && !knifeStack(stack); }
+    static boolean matchKnife(ItemStack s) {
+        return knifeStack(s) || (!s.is(GUN) && (s.is(Items.IRON_SWORD) || s.is(KNIVES) || s.is(STARTING_KNIVES)));
+    }
+    static boolean blade(ItemStack s) { return matchKnife(s) || s.getItem() instanceof SwordItem; }
+
+    static ItemStack startingKnife() {
+        for(var holder:net.minecraft.core.registries.BuiltInRegistries.ITEM.getTagOrEmpty(STARTING_KNIVES)) {
+            var item=holder.value().getDefaultInstance();
+            if(!item.isEmpty() && matchKnife(item)) return item.copyWithCount(1);
+        }
+        return new ItemStack(Items.IRON_SWORD);
+    }
+
     private static int category(ItemStack s) {
         if(s.isEmpty()) return -1;
         if(current(s)) return 3;
@@ -250,7 +267,7 @@ public final class RoundLoot {
             var s=inv.getItem(i);
             if(s.isEmpty()) continue;
             slots.put(i,s.copy());
-            if(s.is(GUN)) { if(Shop.sidearm(s)) guns.add(i); else guns.add(0,i); }
+            if(gun(s)) { if(Shop.sidearm(s)) guns.add(i); else guns.add(0,i); }
             else if(s.is(UTILITY)) tools.add(i);
         }
         deaths.put(p.getUUID(),new Death(slots,DropRules.select(guns,tools,inv.selected,40,p.getRandom()::nextInt)));

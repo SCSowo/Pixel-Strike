@@ -15,7 +15,11 @@ public final class Shop {
     private static final Map<UUID,KitRules.Armor> armor=new HashMap<>();
     static void restoreSupply(ItemStack s) { MatchSupply.restore(s,half); }
     private static final String RECEIPT="pixelstrike:receipt";
-    static void nextRound() {accounts.values().forEach(w->w.purchases.clear());}
+    static KitRules.Armor armor(UUID id) {return armor.get(id);}
+    static void nextRound() {
+        KnifeCombat.clear();
+        accounts.values().forEach(w->w.purchases.clear());
+    }
     static void used(ItemStack stack) {
         if(stack.hasTag() && stack.getTag().hasUUID(RECEIPT)) stack.getTag().remove(RECEIPT);
     }
@@ -41,7 +45,7 @@ public final class Shop {
             }
         }
         if(inv.items.stream().noneMatch(RoundLoot::blade) && inv.getFreeSlot()>=0) {
-            var knife=new ItemStack(Items.IRON_SWORD);
+            var knife=RoundLoot.startingKnife();
             knife.getOrCreateTag().putUUID(MARK,half);
             inv.setItem(inv.getFreeSlot(),knife);
         }
@@ -319,6 +323,7 @@ public final class Shop {
         }
         equipped.clear();
         bots.clear();
+        KnifeCombat.clear();
         armor.clear();
         accounts.clear();
         products.clear();
