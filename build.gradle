@@ -172,9 +172,10 @@ tasks.named('processResources', ProcessResources).configure {
     }
 }
 
-// Example for how to get properties into the manifest for reading at runtime.
 tasks.named('jar', Jar).configure {
     exclude '**/TaczIntegration*.class'
+    from(['LICENSE.txt', 'NOTICE.txt']) { into 'META-INF' }
+    from('licenses/Forge.txt') { into 'META-INF/licenses' }
     manifest {
         attributes([
                 'MixinConfigs': 'pixelstrike.mixins.json',
@@ -192,7 +193,6 @@ tasks.named('jar', Jar).configure {
     finalizedBy 'reobfJar'
 }
 
-// However if you are in a multi-project build, dev time needs unobfed jar files, so you can delay the obfuscation until publishing by doing:
 // tasks.named('publish').configure {
 //     dependsOn 'reobfJar'
 // }
@@ -213,28 +213,4 @@ publishing {
 
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8' // Use the UTF-8 charset for Java compilation
-}
-
-// ---------------------------------------------------------------------------
-// 本地开发辅助：构建完自动把 jar 复制到客户端 mods 目录。
-// 路径写在 gradle.local.properties（已在 .gitignore 里，不进仓库）。
-// 没这个文件时本段整体跳过，不影响正常构建。
-// ---------------------------------------------------------------------------
-def localPropsFile = file('gradle.local.properties')
-if (localPropsFile.exists()) {
-    def localProps = new Properties()
-    localPropsFile.withReader('UTF-8') { reader -> localProps.load(reader) }
-    def clientModsDir = localProps.getProperty('clientModsDir')
-    if (clientModsDir) {
-        tasks.register('deployToClient', Copy) {
-            from tasks.jar
-            into clientModsDir
-            doLast {
-                println "[PixelStrike] 已部署到客户端: ${clientModsDir}"
-            }
-        }
-        tasks.named('build') {
-            finalizedBy 'deployToClient'
-        }
-    }
 }

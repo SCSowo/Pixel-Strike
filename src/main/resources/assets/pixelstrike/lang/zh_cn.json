@@ -1,4 +1,5 @@
 {
+  "pixelstrike.menu.review": "战绩回顾",
   "pixelstrike.menu.back": "返回房间",
   "pixelstrike.menu.done": "完成",
   "pixelstrike.menu.rules": "规则设置",
@@ -142,6 +143,8 @@
   "pixelstrike.ui.fact_rounds_without_dying": "%s 持续 %s 回合存活。",
   "pixelstrike.ui.fact_num_times_jumped": "%s 在本回合跳了 %s 次。",
   "pixelstrike.ui.fact_fall_damage": "%s 因跌落受到了 %s 点伤害。",
+  "pixelstrike.shop.refundAll": "全部退款",
+  "pixelstrike.shop.refund": "右键退款  +$%s",
   "pixelstrike.shop.header": "购买菜单",
   "pixelstrike.shop.gear": "装备",
   "pixelstrike.shop.kit": "拆弹器",

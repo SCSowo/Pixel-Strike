@@ -94,7 +94,7 @@ public final class RoundLoot {
             boolean pistol=Shop.sidearm(gun);
             var old=pistol?bot.loadout.pistol():bot.loadout.primary();
             double value=BotRules.upgrade(Shop.weaponValue(old),Shop.weaponValue(gun),pistol,
-                    Shop.weaponValue(bot.loadout.primary())>0,bot.distanceTo(e));
+                    !RoundDemo.resultPhase() && Shop.weaponValue(bot.loadout.primary())>0,bot.distanceTo(e));
             if(value>score && bot.hasLineOfSight(e)) {best=e;score=value;}
         }
         return best;
@@ -473,6 +473,7 @@ public final class RoundLoot {
     @SubscribeEvent
     public static void rejoin(net.minecraftforge.event.entity.EntityJoinLevelEvent event) {
         if(event.getLevel().isClientSide() || !(event.getEntity() instanceof ItemEntity item)) return;
+        Shop.used(item.getItem());
         var data=item.getPersistentData();
         if (data.hasUUID(FLOOR) && !data.getUUID(FLOOR).equals(floorRound)) {
             event.setCanceled(true);

@@ -66,6 +66,7 @@ public final class RadarView {
         row=0;
     }
     public static void accept(CompoundTag n) {
+        if(n.contains("overlay")) {MatchView.overlay(n);return;}
         var mc=Minecraft.getInstance();
         if(n.isEmpty() || mc.level==null || mc.player==null) {clear();return;}
         if(world!=mc.level || map==null || map.getBoolean("attack")!=n.getBoolean("attack")) {
@@ -175,7 +176,7 @@ public final class RadarView {
         var mc=Minecraft.getInstance();
         if(world==null || world!=mc.level || mc.player==null || mc.options.hideGui || mc.screen!=null) return;
         GuiGraphics g=e.getGuiGraphics();
-        boolean large=mc.options.keyPlayerList.isDown() || ArenaKeys.MAP.isDown();
+        boolean large=MatchView.held(mc) || ArenaKeys.MAP.isDown();
         int w=Math.min(130,Math.min(g.guiHeight()/3,g.guiWidth()/4));
         int x=7,y=23;
         var focus=mc.player.isSpectator() && mc.getCameraEntity() instanceof net.minecraft.world.entity.LivingEntity p ? p : mc.player;

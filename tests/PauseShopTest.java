@@ -62,6 +62,28 @@ public class PauseShopTest {
         assert w.cash==0;
         assert Wallet.reward("knife")==1500 && Wallet.reward("tacz:ai_awp")==100;
         assert Wallet.reward("tacz:ump45")==600 && Wallet.reward("tacz:ak47")==300;
+        var account=new Wallet();
+        var armor=new KitRules.Armor();
+        account.cash=4000;
+        armor.equip(false);
+        account.purchased("vest",650,null,0,false,armor);
+        var vest=account.purchases.peek();
+        armor.equip(true);
+        account.purchased("full",350,null,100,false,armor);
+        var helmet=account.purchases.peek();
+        assert !account.refund(vest,armor);
+        assert account.refund(helmet,armor) && armor.points==100 && !armor.helmet;
+        assert !account.refund(helmet,armor);
+        assert account.refund(vest,armor) && armor.points==0 && account.cash==4000;
+        armor.equip(true);
+        account.purchased("full",1000,null,0,false,armor);
+        armor.absorb(10,false);
+        assert !account.refund(account.purchases.peek(),armor);
+        account.purchased("ak47",2700,UUID.randomUUID(),0,false,armor);
+        var gun=account.purchases.peek();
+        assert account.refund(gun,armor) && !account.refund(gun,armor) && account.cash==3000;
+        account.purchases.clear();
+        assert !account.refund(gun,armor);
         System.out.println("PauseShopTest passed");
     }
 }

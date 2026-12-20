@@ -3,6 +3,29 @@ package io.github.scsowo.pixelstrike.demo;
 import static io.github.scsowo.pixelstrike.demo.RoundClock.Outcome.*;
 
 final class Wallet {
+    record Receipt(String key,int paid,java.util.UUID token,int previousArmor,boolean previousHelmet,
+                   int points,boolean helmet) {
+        boolean equipment() {return token!=null;}
+        boolean intact(KitRules.Armor armor) {
+            return !equipment() && armor!=null && armor.points==points && armor.helmet==helmet;
+        }
+    }
+    final java.util.Deque<Receipt> purchases=new java.util.ArrayDeque<>();
+    void purchased(String key,int price,java.util.UUID token,int before,boolean helmet,KitRules.Armor armor) {
+        purchases.addFirst(new Receipt(key,price,token,before,helmet,armor.points,armor.helmet));
+        cash-=price;
+    }
+    boolean refund(Receipt receipt,KitRules.Armor armor) {
+        if(!receipt.equipment() && (!receipt.intact(armor) ||
+                purchases.stream().filter(x->!x.equipment()).findFirst().orElse(null)!=receipt)) return false;
+        if(!purchases.remove(receipt)) return false;
+        if(!receipt.equipment()) {
+            armor.points=receipt.previousArmor;
+            armor.helmet=receipt.previousHelmet;
+        }
+        credit(receipt.paid);
+        return true;
+    }
     int cash=800;
     private int losses=1;
     void credit(int amount) { cash=Math.max(0,Math.min(16000,cash+amount)); }

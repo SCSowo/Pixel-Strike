@@ -20,8 +20,16 @@ public class RoundDemoTest {
         boolean half=clock.ctScore+clock.tScore==12;
         assert clock.halftime(false)==half && !clock.halftime(true);
         assert clock.combat(false)==(!half && !clock.finished());
+        assert clock.plantWindow(false)==(t && !half && !clock.finished());
+        int wins=clock.tScore+clock.ctScore;
+        clock.decide(EXPLODED);
+        assert clock.tScore+clock.ctScore==wins;
+        assert clock.result==(t?CT_OUT:T_OUT);
+        clock.plant();
+        assert clock.phase==RESULT && wins==clock.tScore+clock.ctScore;
         for(int i=0;i<RoundClock.END;i++)clock.tick(false,1,1);
         assert !clock.combat(false);
+        assert !clock.plantWindow(false);
     }
     static void match() {
         var c=new RoundClock();

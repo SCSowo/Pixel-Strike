@@ -102,6 +102,7 @@ public final class Defuse {
         broadcast(0);
     }
 
+    static boolean hasModel() {return defused && level!=null;}
     static void refreshModel() {
         if (defused && level.getGameTime()%20==0) broadcast(0);
     }

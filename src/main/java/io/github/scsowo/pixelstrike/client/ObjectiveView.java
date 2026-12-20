@@ -64,7 +64,7 @@ public final class ObjectiveView {
         if (active && notice!=null && notice.kind()==ObjectivePackets.Kind.OBJECTIVE) notice=null;
         if (notice!=null && noticeLevel==mc.level && mc.level.getGameTime()<expires) {
             lowerNotice=notice.kind()==ObjectivePackets.Kind.OBJECTIVE;
-            if ((!panel || !lowerNotice) && !mc.options.keyPlayerList.isDown() && !MatchView.halftime())
+            if ((!panel || !lowerNotice) && !MatchView.held(mc) && !MatchView.forced())
                 RoundBanner.draw(g,mc,notice,notice.duration()-(expires-mc.level.getGameTime())+mc.getFrameTime());
         } else {
             notice=null;
@@ -77,7 +77,7 @@ public final class ObjectiveView {
             int half=mc.font.width(hint)/2+5;
             g.fill(x-half,y-4,x+half,y+13,0xb0121821);
             g.drawCenteredString(mc.font,hint,x,y,0xffffff);
-        } else if (!panel && !holding && !waitForRelease && !mc.options.keyPlayerList.isDown()) {
+        } else if (!panel && !holding && !waitForRelease && !MatchView.held(mc)) {
             var item=RadarView.target(mc);
             if(item==null || !io.github.scsowo.pixelstrike.demo.RoundLoot.gun(item.getItem())) return;
             var hint=Component.translatable("pixelstrike.hint.swap",

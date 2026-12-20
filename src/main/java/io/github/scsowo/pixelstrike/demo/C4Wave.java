@@ -68,11 +68,14 @@ final class C4Wave {
     Loss predict(ServerPlayer player) {
         if (!RoundDemo.inPlay(player) || !player.isAlive() || player.getAbilities().invulnerable || player.isSpectator())
             return new Loss(0, 0);
+        return lossAt(player,player.serverLevel());
+    }
+
+    Loss lossAt(net.minecraft.world.entity.LivingEntity player,ServerLevel level) {
         BlockPos p = BlockPos.containing(player.getBoundingBox().getCenter());
         float hp = player.getHealth();
         float base = field.loss(p.getX() - source.getX(), p.getY() - source.getY(),
                 p.getZ() - source.getZ(), hp);
-        ServerLevel level = player.serverLevel();
         if (windows.isEmpty() || hp <= base + 1 || !GlassRound.ready(player.getUUID(), level.getGameTime()))
             return new Loss(base, base);
         int hits = 0;

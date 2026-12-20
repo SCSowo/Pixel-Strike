@@ -71,7 +71,8 @@ public final class WatchView {
         mc.options.keyShift.setDown(false);
         mc.options.keyJump.setDown(false);
         var p=focused(mc);
-        if(p!=null && mc.getCameraEntity()!=p) mc.setCameraEntity(p);
+        var camera=p==null?mc.player:p;
+        if(mc.getCameraEntity()!=camera) mc.setCameraEntity(camera);
     }
     private static void drain(KeyMapping key) {
         key.setDown(false);
@@ -94,18 +95,10 @@ public final class WatchView {
     @SubscribeEvent public static void scroll(InputEvent.MouseScrollingEvent e) {
         if(target>=0 && Minecraft.getInstance().screen==null) e.setCanceled(true);
     }
-    @SubscribeEvent(priority=EventPriority.HIGHEST)
-    public static void background(RenderGuiEvent.Pre e) {
-        var mc=Minecraft.getInstance();
-        if(target<0) return;
-        var p=focused(mc);
-        var g=e.getGuiGraphics();
-        if(p==null || mc.getCameraEntity()!=p) g.fill(0,0,g.guiWidth(),g.guiHeight(),0xff101720);
-    }
     @SubscribeEvent public static void panel(RenderGuiEvent.Post e) {
         var mc=Minecraft.getInstance();
         var p=focused(mc);
-        if(p==null || mc.screen!=null || mc.options.keyPlayerList.isDown() || MatchView.halftime()) return;
+        if(p==null || mc.screen!=null || MatchView.held(mc) || MatchView.forced()) return;
         var g=e.getGuiGraphics();
         int x=g.guiWidth()/2,y=g.guiHeight()-56;
         int color=MatchView.sideColor(p.getUUID());

@@ -74,6 +74,7 @@ public final class ExplosionEngine {
         float visualRadius = io.github.scsowo.pixelstrike.network.PixelStrikeNetwork.visualRadius(level, center);
         wave.schedule(level, center, visualRadius);
         damagePlayers(level, center, log, wave);
+        Guards.blast(level,wave);
         int queued = queueBreak(level, center);
         log.add("[PixelStrike] 待破坏方块 " + queued + " 个，快照共 " + BlockSnapshot.size() + " 个");
     }

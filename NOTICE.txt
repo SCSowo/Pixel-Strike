@@ -1,0 +1,10 @@
+Pixel Strike
+Copyright (c) 2026 SCSowo
+
+Original Pixel Strike code is licensed under the GNU General Public License,
+version 3 only (SPDX-License-Identifier: GPL-3.0-only). See LICENSE.txt.
+
+The Minecraft Forge notices are preserved in licenses/Forge.txt.
+The Gradle Wrapper retains its original license and attribution.
+The code license does not grant rights in third-party music, arrangements,
+trademarks, or other third-party content.

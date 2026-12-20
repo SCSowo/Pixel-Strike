@@ -1,4 +1,5 @@
 {
+  "pixelstrike.menu.review": "Last match",
   "pixelstrike.menu.back": "Back",
   "pixelstrike.menu.done": "Done",
   "pixelstrike.menu.rules": "Rules",
@@ -142,6 +143,8 @@
   "pixelstrike.ui.fact_rounds_without_dying": "%s lasted %s consecutive rounds without dying.",
   "pixelstrike.ui.fact_num_times_jumped": "%s jumped %s times during the round.",
   "pixelstrike.ui.fact_fall_damage": "%s took %s damage... from the earth.",
+  "pixelstrike.shop.refundAll": "Refund All",
+  "pixelstrike.shop.refund": "Right-click to refund  +$%s",
   "pixelstrike.shop.header": "BUY MENU",
   "pixelstrike.shop.gear": "GEAR",
   "pixelstrike.shop.kit": "Defuse Kit",

@@ -4,6 +4,19 @@ import java.util.HashSet;
 
 public class DisplayTest {
     public static void main(String[] args) {
+        for(int[] size:new int[][]{{1280,720},{1920,1080},{2560,1361},{3440,1440},{3840,2160}}) {
+            for(int factor=1;factor<=9;factor++) {
+                int width=(size[0]+factor-1)/factor,height=(size[1]+factor-1)/factor;
+                if(width<320 || height<240) continue;
+                for(int h:new int[]{123,290}) {
+                    var layout=BoardLayout.fit(width,height,h,false,true);
+                    assert layout.left()>=layout.sidebar() && layout.top()>0;
+                    assert layout.left()+484*layout.scale()<=width;
+                    assert layout.top()+h*layout.scale()<=height;
+                    assert layout.reportY()+6<height && layout.scale()>0;
+                }
+            }
+        }
         var local=RadarWindow.view(100,-80,256,130,false,177.25,22.75);
         assert local.span()==72 && local.x(177.25)==65 && local.y(22.75)==65;
         assert local.x(181.25)-local.x(177.25)==7;

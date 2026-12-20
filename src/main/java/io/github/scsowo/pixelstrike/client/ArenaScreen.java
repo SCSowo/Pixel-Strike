@@ -54,7 +54,7 @@ public final class ArenaScreen extends Screen {
     private int age;
     private record Hit(int x,int y,int w,int h,Runnable action) {}
     private final java.util.List<Hit> hits=new java.util.ArrayList<>();
-    private static final int W=492,H=256,T=0xffff93b6,CT=0xff88d5ff,MINT=0xff71efd0;
+    private static final int W=492,H=268,T=0xffff93b6,CT=0xff88d5ff,MINT=0xff71efd0;
     private float scale;
     private double mouseX,mouseY;
     private void page(boolean settings) {
@@ -206,11 +206,18 @@ public final class ArenaScreen extends Screen {
         g.fill(12,215,480,216,0xff28384b);
         if(!active && !"-".equals(n.getString("team"))) chip(g,12,225,76,"leave",T,()->request("leave",""));
         String msg=n.getString("msg");
-        if(!msg.isEmpty()) g.drawString(font,font.plainSubstrByWidth(tr(msg).getString(),247),95,231,0xffd895,false);
-        else if(!active) g.drawString(font,tr("seatHint"),95,231,0x96acc3,false);
+        if(!msg.isEmpty()) g.drawString(font,font.plainSubstrByWidth(tr(msg).getString(),MatchView.reviewable()?170:247),95,231,0xffd895,false);
+        else if(!active) g.drawString(font,font.plainSubstrByWidth(tr("seatHint").getString(),MatchView.reviewable()?170:247),95,231,0x96acc3,false);
+        if(!active && MatchView.reviewable()) chip(g,272,225,84,"review",CT,()->MatchView.review(this));
         boolean empty=n.getInt("nt")+n.getInt("nc")==0;
         if(op) chip(g,364,225,116,active?"stop":empty?"practice":"start",active?T:MINT,()->request(active?"stop":empty?"practice":"start",""));
         if(active && ShopScreen.enrolled()) chip(g,12,225,95,"shop",MINT,()->request("shop",""));
+        String local=io.github.scsowo.pixelstrike.PixelStrike.BUILD;
+        String remote=n.getString("serverBuild");
+        boolean mismatch=!remote.isBlank() && !remote.equals(local);
+        g.drawString(font,"CLIENT  "+local,12,254,0x8fa7bc,false);
+        String server="SERVER  "+font.plainSubstrByWidth(remote.isBlank()?"—":remote,168);
+        g.drawString(font,server,W-12-font.width(server),254,mismatch?0xffc367:0x8fa7bc,false);
         pose.popPose();
     }
     @Override public boolean mouseClicked(double mx,double my,int button) {

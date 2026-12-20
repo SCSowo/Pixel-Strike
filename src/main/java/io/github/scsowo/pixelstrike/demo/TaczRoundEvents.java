@@ -63,6 +63,7 @@ final class TaczRoundEvents {
                         if(a!=p && team==RoundDemo.attacker(p)) base*=.33f;
                         set.invoke(e,Shop.mitigate(p,base,critical));
                     } else if(victim instanceof Guards.Guard g && g.t!=team && RoundDemo.botPlay()) {
+                        DamageReport.shot((net.minecraft.world.entity.Entity)bullet.invoke(e),a,g,gun.invoke(e).toString(),critical);
                         set.invoke(e,Shop.mitigateBot(g.key,base,critical));
                     }
                 } catch (ReflectiveOperationException ex) { PixelStrike.LOGGER.warn("Armor update failed",ex); }

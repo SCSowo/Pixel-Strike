@@ -63,6 +63,7 @@ public final class ArenaPackets {
     public static int open(ServerPlayer p,String msg) {
         Arena a=Arena.get(p.serverLevel());
         var n=a.current().copy();
+        n.putString("serverBuild",io.github.scsowo.pixelstrike.PixelStrike.BUILD);
         n.putInt("slot",a.selected);
         n.putBoolean("op",p.hasPermissions(2));
         n.putBoolean("active",RoundDemo.running());
@@ -94,6 +95,7 @@ public final class ArenaPackets {
     private static void handle(ServerPlayer p,Request m) {
         if (p.isRemoved()) return;
         if (m.action.equals("watch")) { RoundDemo.cycle(p,m.slot); return; }
+        if (m.action.equals("refund")) { Shop.refund(p,m.slot,m.value); return; }
         if (m.action.equals("shop") || m.action.equals("buy")) {
             Shop.request(p,m.action.equals("shop"),m.slot,m.value);
             return;

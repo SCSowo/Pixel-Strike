@@ -64,7 +64,10 @@ public final class DemoC4 {
         BlockSnapshot.clear();
     }
 
+    static void endAnimation() {animTicks=0;}
+
     public static void cancel() {
+        endAnimation();
         Defuse.end();
         deactivate();
     }
@@ -121,8 +124,11 @@ public final class DemoC4 {
             if (level.getGameTime()%10==0) Defuse.sync();
             return;
         }
+        // Keep the fuse running until the next round. finished() only scores PLANTED.
+        boolean decided=RoundDemo.resultPhase();
+        if(decided && level.getGameTime()%5==0) Defuse.sync();
         ticksLeft--;
-        if (ticksLeft > 0 && Defuse.tick()) {
+        if (!decided && ticksLeft > 0 && Defuse.tick()) {
             deactivate();
             Defuse.finish();
             level.playSound(null,center.x,center.y,center.z,SoundEvents.EXPERIENCE_ORB_PICKUP,
@@ -150,6 +156,7 @@ public final class DemoC4 {
     }
 
     private static void detonate() {
+        PixelStrike.LOGGER.info("C4 detonation afterDecision={}",RoundDemo.resultPhase());
         Defuse.end();
         active = false;
         animTicks = ANIM_TOTAL;

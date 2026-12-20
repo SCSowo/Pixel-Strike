@@ -14,12 +14,22 @@ public final class Shop {
     private static UUID half;
     private static final Map<UUID,KitRules.Armor> armor=new HashMap<>();
     static void restoreSupply(ItemStack s) { MatchSupply.restore(s,half); }
-    static void died(ServerPlayer p) { armor.remove(p.getUUID()); }
+    private static final String RECEIPT="pixelstrike:receipt";
+    static void nextRound() {accounts.values().forEach(w->w.purchases.clear());}
+    static void used(ItemStack stack) {
+        if(stack.hasTag() && stack.getTag().hasUUID(RECEIPT)) stack.getTag().remove(RECEIPT);
+    }
+    static void died(ServerPlayer p) {
+        armor.remove(p.getUUID());
+        var w=accounts.get(p.getUUID());
+        if(w!=null) w.purchases.clear();
+    }
     static void prepare(ServerPlayer p) {
         var inv=p.getInventory();
         boolean pistol=false;
         for(int i=0;i<inv.getContainerSize();i++) {
             var s=inv.getItem(i);
+            used(s);
             MatchSupply.refill(s,half);
             if(RoundLoot.gun(s) && sidearm(s)) pistol=true;
         }
@@ -71,6 +81,7 @@ public final class Shop {
                 try {
                     if(shooter.invoke(event) instanceof ServerPlayer p && RoundDemo.botPlay()
                             && RoundDemo.participant(p) && RoundDemo.inPlay(p)) {
+                        used(p.getMainHandItem());
                         Guards.sound(p,RoundDemo.attacker(p),52);
                         BehaviorLog.event(p,"fire",BehaviorLog.item(p.getMainHandItem()));
                     }
@@ -210,9 +221,16 @@ public final class Shop {
                 result.weapon().hasTag()?result.weapon().getTag().getString("GunId"):"none",a.points,a.helmet,kit);
         return result;
     }
-    static void credit(UUID id,int amount) {
+    static void balance(UUID id,CompoundTag tag) {
+        var w=accounts.get(id);
+        if(w!=null) tag.putInt("cash",w.cash);
+    }
+    static int credit(UUID id,int amount) {
         var wallet=accounts.get(id);
-        if(wallet!=null) wallet.credit(amount);
+        if(wallet==null) return 0;
+        int before=wallet.cash;
+        wallet.credit(amount);
+        return wallet.cash-before;
     }
     static void finish(UUID id,boolean won,RoundClock.Outcome result,boolean t,boolean alive,int ctKills) {
         accounts.get(id).finish(won,result,t,alive,ctKills);
@@ -291,19 +309,64 @@ public final class Shop {
             int cost=price(p,product);
             if ((slot>=0 || protection(product)) && product.key.equals(key) && allowed(p,product) && !owned(p,product)
                     && cost>0 && wallet.cash>=cost && p.containerMenu==p.inventoryMenu) {
-                if(protection(product)) armor.get(p.getUUID()).equip(key.equals("full"));
+                var a=armor.computeIfAbsent(p.getUUID(),id->new KitRules.Armor());
+                int previous=a.points;
+                boolean helmet=a.helmet;
+                UUID receipt=null;
+                if(protection(product)) a.equip(key.equals("full"));
                 else {
                     var old=p.getInventory().getItem(slot);
                     if(!old.isEmpty() && !RoundLoot.displace(p,old)) { sync(p,false); return; }
                     give(p,product,slot);
+                    receipt=UUID.randomUUID();
+                    p.getInventory().getItem(slot).getOrCreateTag().putUUID(RECEIPT,receipt);
                 }
                 RoundLoot.arrange(p);
                 BehaviorLog.event(p,"buy",product.key);
-                wallet.cash-=cost;
+                wallet.purchased(key,cost,receipt,previous,helmet,a);
                 p.inventoryMenu.broadcastChanges();
             }
         }
         sync(p,open);
+    }
+    private static int refundSlot(ServerPlayer p,Wallet.Receipt receipt) {
+        var inv=p.getInventory();
+        for(int i=0;i<inv.getContainerSize();i++) {
+            ItemStack s=inv.getItem(i);
+            if(s.isEmpty() || !issued(s) || stale(s) || s.getCount()!=1) continue;
+            var n=s.getTag();
+            if(!n.hasUUID(RECEIPT) || !receipt.token().equals(n.getUUID(RECEIPT))) continue;
+            if(receipt.key().equals("kit")) return s.is(Items.SHEARS) && !s.isDamaged()?i:-1;
+            String gun=n.getString("GunId");
+            if(!("tacz:"+receipt.key()).equals(gun) || !RoundLoot.gun(s)) return -1;
+            var supply=KitRules.supply(gun);
+            if(supply==null || n.getInt("GunCurrentAmmoCount")+(n.getBoolean("HasBulletInBarrel")?1:0)!=supply.size()
+                    || n.getInt("DummyAmmo")!=supply.reserve()) return -1;
+            return i;
+        }
+        return -1;
+    }
+    public static void refund(ServerPlayer p,int index,String key) {
+        var w=accounts.get(p.getUUID());
+        if(w==null || !RoundDemo.participant(p)) return;
+        boolean all=index==-1 && key.equals("all");
+        if(RoundDemo.buyTime(p)>0 && !p.isUsingItem() && p.containerMenu==p.inventoryMenu
+                && p.inventoryMenu.getCarried().isEmpty() && (all || (index>=0 && index<products.size()
+                && products.get(index).key.equals(key) && allowed(p,products.get(index))))) {
+            var a=armor.get(p.getUUID());
+            for(var receipt:List.copyOf(w.purchases)) {
+                if(!all && !receipt.key().equals(key)) continue;
+                int slot=receipt.equipment()?refundSlot(p,receipt):-1;
+                if(receipt.equipment() && slot<0) continue;
+                if(!w.refund(receipt,a)) continue;
+                if(slot>=0) p.getInventory().setItem(slot,ItemStack.EMPTY);
+                BehaviorLog.event(p,"refund",receipt.key());
+                if(!all) break;
+            }
+            RoundLoot.arrange(p);
+            p.inventoryMenu.broadcastChanges();
+        }
+        sync(p,false);
     }
     static void recordGear(ServerPlayer p,com.google.gson.JsonObject row) {
         var wallet=accounts.get(p.getUUID());
@@ -311,6 +374,35 @@ public final class Shop {
         if(wallet!=null) row.addProperty("cash",wallet.cash);
         row.addProperty("armor",vest==null?0:vest.points);
         row.addProperty("helmet",vest!=null && vest.helmet);
+    }
+    private static void countGear(CompoundTag counts,ItemStack stack) {
+        if(stack.isEmpty()) return;
+        String key=stack.is(Items.SHEARS)?"kit":stack.hasTag()?stack.getTag().getString("GunId"):"";
+        if(key.startsWith("tacz:")) key=key.substring(5);
+        if(!key.isEmpty()) counts.putInt(key,counts.getInt(key)+1);
+    }
+    private static CompoundTag teammateGear(ServerPlayer p) {
+        var counts=new CompoundTag();
+        for(var id:accounts.keySet()) {
+            if(!RoundDemo.livingAlly(p,id)) continue;
+            var loadout=bots.get(id);
+            if(loadout!=null) {
+                countGear(counts,loadout.weapon());
+                if(!loadout.primary().isEmpty()) countGear(counts,loadout.pistol());
+                if(loadout.kit) counts.putInt("kit",counts.getInt("kit")+1);
+            } else {
+                var mate=p.serverLevel().getServer().getPlayerList().getPlayer(id);
+                if(mate==null || !mate.isAlive()) continue;
+                for(var stack:mate.getInventory().items) countGear(counts,stack);
+                countGear(counts,mate.getOffhandItem());
+            }
+            var a=armor.get(id);
+            if(a!=null && a.points>0) {
+                String key=a.helmet?"full":"vest";
+                counts.putInt(key,counts.getInt(key)+1);
+            }
+        }
+        return counts;
     }
     static void syncAll(ServerLevel level) {
         for (var p:level.players()) if (RoundDemo.participant(p)) sync(p,false);
@@ -325,6 +417,22 @@ public final class Shop {
         var a=armor.computeIfAbsent(p.getUUID(),id->new KitRules.Armor());
         tag.putInt("armor",a.points);
         tag.putBoolean("helmet",a.helmet);
+        if(tag.getInt("ticks")>0) {
+            tag.put("teammates",teammateGear(p));
+            var refunds=new CompoundTag();
+            boolean checkedArmor=false;
+            for(var receipt:accounts.get(p.getUUID()).purchases) {
+                if(receipt.equipment()) {
+                    if(refundSlot(p,receipt)<0) continue;
+                } else {
+                    if(checkedArmor) continue;
+                    checkedArmor=true;
+                    if(!receipt.intact(a)) continue;
+                }
+                refunds.putInt(receipt.key(),receipt.paid());
+            }
+            if(!refunds.isEmpty()) tag.put("refunds",refunds);
+        }
         int blocked=0;
         var list=new ListTag();
         for (int i=0;i<products.size();i++) {

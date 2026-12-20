@@ -34,6 +34,9 @@ public final class PixelStrike {
 
     public static final Logger LOGGER = LogUtils.getLogger();
 
+    public static final String BUILD = java.util.Objects.requireNonNullElse(
+            PixelStrike.class.getPackage().getImplementationVersion(), "dev");
+
     public PixelStrike(FMLJavaModLoadingContext context) {
         IEventBus modEventBus = context.getModEventBus();
 
@@ -48,7 +51,7 @@ public final class PixelStrike {
 
     private void commonSetup(final FMLCommonSetupEvent event) {
         event.enqueueWork(io.github.scsowo.pixelstrike.demo.Shop::registerPauseHook);
-        LOGGER.info("[Pixel Strike] common setup done");
+        LOGGER.info("[Pixel Strike] common setup done build={}",BUILD);
     }
 
     @SubscribeEvent
@@ -144,6 +147,8 @@ public final class PixelStrike {
 
     @SubscribeEvent(priority=net.minecraftforge.eventbus.api.EventPriority.LOWEST)
     public void onDamage(net.minecraftforge.event.entity.living.LivingDamageEvent event) {
+        if(event.getEntity() instanceof io.github.scsowo.pixelstrike.demo.Guards.Guard bot)
+            RoundDemo.recordBotDamage(bot,event.getSource(),event.getAmount());
         if (!(event.getEntity() instanceof ServerPlayer victim)) return;
         float amount=Math.min(event.getAmount(),victim.getHealth());
         RoundDemo.recordHit(victim,event.getSource(),amount);
