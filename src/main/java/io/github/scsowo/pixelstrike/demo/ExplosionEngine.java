@@ -95,7 +95,7 @@ public final class ExplosionEngine {
             if (FLYING.contains(pos)) {
                 launchBlock(pendingLevel, pendingCenter, pos);
             }
-            pendingLevel.setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
+            BlockSnapshot.breakBlock(pendingLevel,pos);
             processed++;
         }
         if (PENDING.isEmpty()) {
@@ -161,7 +161,7 @@ public final class ExplosionEngine {
                 if (flying.state != null
                         && flying.entity.level().getBlockState(landPos).isAir()
                         && !flying.entity.level().getBlockState(below).isAir()) {
-                    flying.entity.level().setBlock(landPos, flying.state, 3);
+                    flying.entity.level().setBlock(landPos, flying.state, BlockSnapshot.TEMPORARY);
                     LANDED.computeIfAbsent((ServerLevel) flying.entity.level(), k -> new java.util.LinkedHashMap<>()).put(landPos, flying.state);
                 }
                 flying.entity.discard();
@@ -194,7 +194,7 @@ public final class ExplosionEngine {
         for (java.util.Map.Entry<BlockPos, BlockState> entry : LANDED.getOrDefault(level, java.util.Map.of()).entrySet()) {
             BlockState current = level.getBlockState(entry.getKey());
             if (current.getBlock() == entry.getValue().getBlock()) {
-                level.setBlock(entry.getKey(), Blocks.AIR.defaultBlockState(), 3);
+                level.setBlock(entry.getKey(), Blocks.AIR.defaultBlockState(), BlockSnapshot.TEMPORARY);
                 count++;
             }
         }
@@ -372,7 +372,8 @@ public final class ExplosionEngine {
                 BlockPos immutable = pos.immutable();
                 PENDING.add(immutable);
                 // 靠近爆心的方块额外标记为「会被炸飞」
-                if (distance <= 6.0 && FLYING.size() < MAX_FLYING) {
+                if (distance <= 6.0 && FLYING.size() < MAX_FLYING && !state.hasBlockEntity()
+                        && !(state.getBlock() instanceof net.minecraft.world.level.block.FallingBlock)) {
                     FLYING.add(immutable);
                 }
                 queued++;

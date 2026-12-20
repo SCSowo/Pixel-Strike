@@ -28,3 +28,13 @@ tasks.register('regressionTest') {
     dependsOn checks
     doLast { println "Passed ${checks.size()} regression suites" }
 }
+
+// Run the synthetic block tests in Forge only. Neither the class nor its template goes in the mod jar.
+sourceSets {
+    gameTest {
+        java.srcDir 'tests/forge/java'
+        resources.srcDir 'tests/forge/resources'
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+    }
+}

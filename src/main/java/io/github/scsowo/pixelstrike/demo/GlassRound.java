@@ -101,7 +101,7 @@ public final class GlassRound {
                 var state = level.getBlockState(p);
                 if (!state.is(window.original.getBlock()) || protectedGlass(state)) continue;
                 BlockSnapshot.record(level, p, window.original);
-                if (level.setBlock(p, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL | Block.UPDATE_SUPPRESS_DROPS)) {
+                if (BlockSnapshot.breakBlock(level,p)) {
                     broken.add(p);
                     states.add(Block.getId(state));
                 }
