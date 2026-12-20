@@ -56,7 +56,7 @@ __pycache__/
 /changelog.txt
 
 # Local workstation tooling
-/AGENTS.md
+/AGENTS.local.md
 /deploy.ps1
 /一键部署.cmd
 /gradle.local.properties.example
