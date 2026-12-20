@@ -71,26 +71,46 @@ public class ReviewPanelTest {
         return game;
     }
     private static void checkStrip() {
-        var points=new ArrayList<String>();
-        var tab=new Probe() {
-            @Override public void outcome(int x,int y,char reason,float scale) {
-                assert x>=65 && x<RoundStrip.WIDTH && scale==.75f;
-                assert y==(ReviewStats.attackWon(reason)?35:11);
-                points.add(reason+"@"+x);
+        class Strip extends Probe {
+            final List<Integer> slots=new ArrayList<>(),dividers=new ArrayList<>();
+            final List<String> outcomes=new ArrayList<>();
+            @Override public void fill(int x,int y,int x2,int y2,int color) {
+                super.fill(x,y,x2,y2,color);
+                if(y==18 && y2==20 && x2-x==13) slots.add(x);
+                if(y==5 && y2==33 && x2-x==1) dividers.add(x);
             }
-        };
+            @Override public void outcome(int x,int y,char reason,float scale) {
+                assert y==(ReviewStats.attackWon(reason)?28:10) && scale==.75f;
+                assert x==slots.get(outcomes.size())+6;
+                outcomes.add(reason+"@"+y);
+            }
+        }
         String history="CTHBD".repeat(5);
-        assert RoundStrip.draw(tab,0,0,"",0,null)==0 && points.isEmpty();
-        assert RoundStrip.draw(tab,0,0,history,0,null)==0;
-        var archived=new ArrayList<String>();
-        var view=new Probe() {
-            @Override public void outcome(int x,int y,char reason,float scale) {
-                archived.add(reason+"@"+(x-ReviewPanel.MAIN));
-            }
-        };
-        int hovered=RoundStrip.draw(view,ReviewPanel.MAIN,202,history,1,(x,y,width,round)->round==13);
-        assert hovered==13 && points.size()==25 && points.equals(archived);
+        var tab=new Strip();
+        assert RoundStrip.HEIGHT==39;
+        assert RoundStrip.draw(tab,0,484,0,history,0,null)==0;
+        assert tab.slots.size()==25 && tab.outcomes.size()==25;
+        assert tab.dividers.equals(List.of(270,455));
+        for(int i=0;i<25;i++)
+            assert tab.slots.get(i)==89+i*15+(i>=12?5:0)+(i>=24?5:0);
+
+        var empty=new Strip();
+        assert RoundStrip.draw(empty,0,484,0,"",0,null)==0;
+        assert empty.slots.equals(tab.slots) && empty.outcomes.isEmpty();
+        var partial=new Strip();
+        int[] clickable={0};
+        RoundStrip.draw(partial,0,484,0,"CT",0,(x,y,width,n)->{clickable[0]++;return false;});
+        assert clickable[0]==2 && partial.slots.equals(tab.slots);
+        assert partial.outcomes.equals(tab.outcomes.subList(0,2));
+
+        var archive=new Strip();
+        int hovered=RoundStrip.draw(archive,ReviewPanel.MAIN,ReviewPanel.W,0,history,1,(x,y,width,n)->n==13);
+        assert hovered==13 && archive.outcomes.equals(tab.outcomes);
+        int offset=ReviewPanel.W-484;
+        assert archive.slots.equals(tab.slots.stream().map(x->x+offset).toList());
+        assert archive.dividers.equals(tab.dividers.stream().map(x->x+offset).toList());
     }
+
     public static void main(String[] args) {
         checkStrip();
         var games=new ListTag();

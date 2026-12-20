@@ -245,8 +245,7 @@ public final class ArenaScreen extends Screen {
         String action=active?"stop":empty?"practice":"start";
         if(op) chip(g,W-128,225,116,action,active?T:ACCENT,()->request(action,""));
         String msg=n.getString("msg");
-        if(!msg.isEmpty() || !active)
-            g.drawCenteredString(font,tr(msg.isEmpty()?"seatHint":msg),W/2,254,msg.isEmpty()?MUTED:0xffd895);
+        if(!msg.isEmpty()) g.drawCenteredString(font,tr(msg),W/2,254,0xffd895);
         String local=io.github.scsowo.pixelstrike.PixelStrike.BUILD;
         String remote=n.getString("serverBuild");
         boolean mismatch=!remote.isBlank() && !remote.equals(local);

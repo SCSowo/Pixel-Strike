@@ -3,38 +3,36 @@ package io.github.scsowo.pixelstrike.client;
 import io.github.scsowo.pixelstrike.demo.RoundClock;
 import static io.github.scsowo.pixelstrike.client.UiStyle.*;
 
-/** The same two tracks in TAB and the archive. Each icon belongs to the side that won that round. */
+/** TAB's fixed slots. The archive adds hit testing only for rounds that were played. */
 final class RoundStrip {
-    static final int WIDTH=458,HEIGHT=46;
+    static final int HEIGHT=39;
+    private static final int STEP=15,MARK=13,GAP=5;
+    private static final int TRACK_WIDTH=(RoundClock.MAX_ROUNDS-1)*STEP+2*GAP+MARK;
 
     @FunctionalInterface interface Target {
         boolean hover(int left,int top,int width,int number);
     }
 
-    static int draw(ReviewPanel.Surface g,int x,int y,String history,int selected,Target target) {
-        g.fill(x,y,x+WIDTH,y+HEIGHT,0xff0e151d);
-        int n=Math.min(RoundClock.MAX_ROUNDS,history.length());
-        if(n==0) return 0;
+    static int draw(ReviewPanel.Surface g,int left,int right,int y,String history,int selected,Target target) {
+        int start=right-12-TRACK_WIDTH;
+        g.label(g.tr("tab.history"),left+13,y+14,start-left-17,0xffadbdcb);
         int preview=selected;
-        int stride=Math.min(20,382/n),start=x+65+(382-stride*n)/2;
-        for(int i=0;i<n;i++) {
-            int num=i+1,left=start+stride*i+(i<RoundClock.HALF?0:6),cx=left+stride/2;
-            if(i==RoundClock.HALF) g.fill(left-4,y+4,left-2,y+42,0xff596268);
-            boolean hover=target!=null && target.hover(left,y+1,stride,num);
-            if(hover) preview=num;
-            boolean attack=ReviewStats.attackWon(history.charAt(i)),on=hover || selected==num;
-            int color=attack?T:CT;
-            if(on) g.fill(left,y+1,left+stride,y+45,0x30b8a5ff);
-            int top=y+(attack?29:3);
-            g.fill(left+1,top,left+stride-1,top+14,attack?0xff633649:0xff2c5878);
-            int edge=y+(attack?42:3);
-            g.fill(left+1,edge,left+stride-1,edge+2,on?ACCENT:color);
-            g.outcome(cx,top+(attack?6:8),history.charAt(i),.75f);
-            if(on) g.fill(left,y+18,left+stride,y+28,ACCENT);
-            g.text(""+num,cx,y+20,stride,.85f,true,on?0xff151b23:MUTED);
+        for(int i=0;i<RoundClock.MAX_ROUNDS;i++) {
+            int x=start+i*STEP+(i>=RoundClock.HALF?GAP:0)+(i>=2*RoundClock.HALF?GAP:0);
+            if(i==RoundClock.HALF || i==2*RoundClock.HALF) g.fill(x-4,y+5,x-3,y+33,0x7898aec4);
+            if(i>=history.length()) {
+                g.fill(x,y+18,x+MARK,y+20,0x50435263);
+                continue;
+            }
+            int number=i+1;
+            boolean hover=target!=null && target.hover(x-1,y+1,STEP,number);
+            if(hover) preview=number;
+            if(hover || selected==number) g.fill(x-1,y+1,x+MARK+1,y+HEIGHT-1,0x30b8a5ff);
+            char reason=history.charAt(i);
+            boolean attack=ReviewStats.attackWon(reason);
+            g.fill(x,y+18,x+MARK,y+20,attack?T:CT);
+            g.outcome(x+6,y+(attack?28:10),reason,.75f);
         }
-        g.center(g.tr("tab.history"),x+31,y+10,56,MUTED);
-        g.text(preview==0?""+n:preview+"/"+n,x+31,y+25,57,1.2f,true,preview==0?WHITE:ACCENT);
         return preview;
     }
 }

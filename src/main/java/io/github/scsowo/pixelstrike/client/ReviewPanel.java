@@ -256,7 +256,8 @@ final class ReviewPanel {
     }
 
     private int history(Surface g,String history,boolean selectable) {
-        return RoundStrip.draw(g,MAIN,202,history,round,selectable?(x,y,w,num)->button(x,y,w,RoundStrip.HEIGHT-2,()->{
+        int top=202+(46-RoundStrip.HEIGHT)/2;
+        return RoundStrip.draw(g,MAIN,W,top,history,round,selectable?(x,y,w,num)->button(x,y,w,RoundStrip.HEIGHT-2,()->{
             round=round==num?0:num;
             part=0;
         }):null);

@@ -309,7 +309,7 @@ public final class MatchView {
         for (int i=0;i<columns.length;i++) g.drawCenteredString(font,text(labels[i]),columns[i],36,MUTED);
         section(g,mc,b,false,49,section);
         int mid=49+section;
-        RoundStrip.draw(new ReviewPainter(g,mc),(W-RoundStrip.WIDTH)/2,mid,b.history(),0,null);
+        RoundStrip.draw(new ReviewPainter(g,mc),0,W,mid,b.history(),0,null);
         if(!b.solo()) section(g,mc,b,true,mid+RoundStrip.HEIGHT,section);
         pose.popPose();
     }
