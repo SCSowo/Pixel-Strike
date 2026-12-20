@@ -26,6 +26,14 @@ public final class RadarView {
             return (int)(255*Mth.clamp((24-(world.getGameTime()-tick+partial))/20f,0,1));
         }
     }
+    // Only kind 0 survives for a living teammate in the latest server snapshot.
+    public static boolean stackPlayer(net.minecraft.world.entity.player.Player player) {
+        if(world!=player.level() || map==null || !map.getBoolean("stacking")
+                || world.getGameTime()-received>12 || ShopScreen.paused()) return false;
+        Dot dot=dots.get(player.getId());
+        return dot!=null && dot.kind==0;
+    }
+
     public static boolean groundGun(net.minecraft.world.entity.item.ItemEntity item) {
         return world!=null && world==item.level() && world.getGameTime()-received<30
                 && loot.contains(item.getId()) && io.github.scsowo.pixelstrike.demo.RoundLoot.gun(item.getItem());

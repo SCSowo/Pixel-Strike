@@ -63,6 +63,7 @@ final class TeamRadar {
             data.putInt("round",round);
             data.putBoolean("attack",t);
             data.putBoolean("planted",planted);
+            data.putBoolean("stacking",TeamStack.active());
             data.put("dots",dots);
             data.putIntArray("loot",RoundLoot.manualIds());
             data.putBoolean("locked",viewers.stream().noneMatch(RoundDemo::canTakeLoot));

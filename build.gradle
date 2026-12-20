@@ -69,6 +69,8 @@ minecraft {
         // applies to all the run configs below
         configureEach {
             workingDirectory project.file('run')
+            // Development runs use classes directories, without the jar's MixinConfigs manifest.
+            args '--mixin.config', 'pixelstrike.mixins.json'
 
             // Recommended logging data for a userdev environment
             // The markers can be added/remove as needed separated by commas.
