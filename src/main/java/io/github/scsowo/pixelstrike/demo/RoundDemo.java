@@ -301,7 +301,7 @@ public final class RoundDemo {
     }
 
     private static final Set<UUID> viewers=new HashSet<>();
-    private static boolean watchingArena(ServerPlayer p) {
+    static boolean watchingArena(ServerPlayer p) {
         return !solo && !enrolled(p) && p.serverLevel()==level && (p.getAbilities().flying || p.isSpectator())
                 && Arena.inside(arena.getIntArray("bounds"),p.blockPosition(),true);
     }
@@ -496,6 +496,7 @@ public final class RoundDemo {
     }
 
     private static void begin() {
+        RoundUtility.clear(level);
         if(DemoC4.isActive()) DemoC4.cancel();
         Director.clear();
         releaseViews();
@@ -761,6 +762,7 @@ public final class RoundDemo {
             default -> throw new IllegalStateException();
         };
         stats.finish(icon,mvp==null ? null : mvp.id());
+        if(!solo) MatchArchive.round(stats,spawns.keySet());
         changed=true;
         for (UUID id : spawns.keySet()) {
             var p = player(id);
@@ -793,6 +795,7 @@ public final class RoundDemo {
             Director.remember(Guards.isBot(id)?Guards.body(id):player(id));
         observers();
         if (paused()) { pauseTick(); return; }
+        RoundUtility.tick(level);
         if(level.getGameTime()%5==0) broadcastView();
         BehaviorLog.sample(level,clock);
         int t=0,ct=0;
@@ -904,6 +907,7 @@ public final class RoundDemo {
     }
 
     public static void reset() {
+        RoundUtility.clear(level);
         Director.clear();
         if(level!=null) for(var id:viewers) {
             var p=player(id);

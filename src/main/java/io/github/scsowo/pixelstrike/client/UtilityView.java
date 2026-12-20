@@ -1,0 +1,180 @@
+package io.github.scsowo.pixelstrike.client;
+
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.*;
+import io.github.scsowo.pixelstrike.PixelStrike;
+import io.github.scsowo.pixelstrike.demo.SmokeCloud;
+import io.github.scsowo.pixelstrike.demo.UtilityItem;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.*;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.nbt.*;
+import net.minecraft.world.item.*;
+import net.minecraft.world.phys.*;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.client.event.*;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+import org.joml.Matrix4f;
+import java.util.*;
+import static io.github.scsowo.pixelstrike.client.FogVolume.*;
+
+@Mod.EventBusSubscriber(modid=PixelStrike.MOD_ID,value=Dist.CLIENT)
+public final class UtilityView {
+    private record Flight(ItemStack stack,Vec3 pos,Vec3 velocity,int age) {}
+    private static final List<Flight> flights=new ArrayList<>();
+    private static final List<FogVolume> volumes=new ArrayList<>();
+    private static long[] flames=new long[0];
+    private static ClientLevel world;
+    private static long received,animated;
+    private static int flash;
+
+    static void clear() {
+        world=null;
+        flights.clear();
+        volumes.clear();
+        flames=new long[0];
+        flash=0;
+    }
+
+    static void accept(CompoundTag data) {
+        world=Minecraft.getInstance().level;
+        if(world==null) {clear();return;}
+        flights.clear();
+        received=animated=world.getGameTime();
+        flash=data.getInt("flash");
+        flames=data.getLongArray("fire");
+        for(var n:data.getList("throws",Tag.TAG_COMPOUND)) {
+            if(flights.size()>=24) break;
+            var t=(CompoundTag)n;
+            UtilityItem.Kind kind;
+            try {kind=UtilityItem.Kind.valueOf(t.getString("kind"));}
+            catch(IllegalArgumentException ignored) {continue;}
+            flights.add(new Flight(kind.stack(),new Vec3(t.getDouble("x"),t.getDouble("y"),t.getDouble("z")),
+                    new Vec3(t.getFloat("dx"),t.getFloat("dy"),t.getFloat("dz")),t.getInt("age")));
+        }
+        int count=0;
+        for(var n:data.getList("clouds",Tag.TAG_COMPOUND)) {
+            if(count>=12) break;
+            if(count==volumes.size()) volumes.add(new FogVolume());
+            volumes.get(count++).update(SmokeCloud.load((CompoundTag)n));
+        }
+        volumes.subList(count,volumes.size()).clear();
+    }
+
+    @SubscribeEvent public static void tick(TickEvent.ClientTickEvent e) {
+        if(e.phase!=TickEvent.Phase.END || world==null) return;
+        if(world!=Minecraft.getInstance().level || (!ShopScreen.paused() && world.getGameTime()-received>30)) {
+            clear();
+            return;
+        }
+        if(ShopScreen.paused()) return;
+        long now=world.getGameTime();
+        if(now>animated && now-received<=4) {
+            animated=now;
+            for(var volume:volumes) volume.tick();
+        }
+        var rng=world.random;
+        for(long value:flames) {
+            var p=BlockPos.of(value);
+            world.addParticle(ParticleTypes.FLAME,p.getX()+rng.nextDouble(),p.getY()+.08,
+                    p.getZ()+rng.nextDouble(),0,.035+rng.nextDouble()*.045,0);
+            if(rng.nextInt(7)==0) world.addParticle(ParticleTypes.SMOKE,p.getX()+.5,p.getY()+.35,p.getZ()+.5,0,.09,0);
+        }
+    }
+
+    private static float elapsed(float partial) {
+        return ShopScreen.paused()?0:Math.max(0,world.getGameTime()-received+partial);
+    }
+
+    @SubscribeEvent public static void flash(RenderGuiEvent.Post e) {
+        if(world==null || world!=Minecraft.getInstance().level || flash<=0) return;
+        float left=flash-elapsed(Minecraft.getInstance().getFrameTime());
+        if(left<=0) return;
+        var g=e.getGuiGraphics();
+        g.fill(0,0,g.guiWidth(),g.guiHeight(),(int)(250*Math.min(1,left/18))<<24 | 0xfff8e4);
+    }
+
+    @SubscribeEvent public static void render(RenderLevelStageEvent event) {
+        if(world==null || world!=Minecraft.getInstance().level) return;
+        var camera=event.getCamera();
+        var eye=camera.getPosition();
+        var pose=event.getPoseStack();
+        if(event.getStage()==RenderLevelStageEvent.Stage.AFTER_ENTITIES && !flights.isEmpty()) {
+            var mc=Minecraft.getInstance();
+            var out=mc.renderBuffers().bufferSource();
+            float dt=Math.min(2,elapsed(event.getPartialTick()));
+            for(var f:flights) {
+                var offset=f.pos.add(f.velocity.scale(dt)).subtract(eye);
+                pose.pushPose();
+                pose.translate(offset.x,offset.y,offset.z);
+                pose.mulPose(com.mojang.math.Axis.XP.rotationDegrees(26*(f.age+dt)));
+                pose.scale(.48f,.48f,.48f);
+                mc.getItemRenderer().renderStatic(f.stack,ItemDisplayContext.FIXED,
+                        LevelRenderer.getLightColor(world,BlockPos.containing(f.pos)),OverlayTexture.NO_OVERLAY,pose,out,world,0);
+                pose.popPose();
+            }
+            out.endBatch();
+        }
+        if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_LEVEL || volumes.isEmpty()) return;
+        volumes.sort(Comparator.comparingDouble(v->-v.cloud.center.distanceToSqr(eye)));
+        var look=camera.getLookVector();
+        int axis=Math.abs(look.x)>Math.abs(look.z)?0:2;
+        if(Math.abs(look.y)>Math.abs(look.get(axis))) axis=1;
+        RenderSystem.enableDepthTest();
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
+        RenderSystem.depthMask(false);
+        RenderSystem.disableCull();
+        try {
+            RenderSystem.setShader(GameRenderer::getPositionColorShader);
+            var buf=Tesselator.getInstance().getBuilder();
+            buf.begin(VertexFormat.Mode.QUADS,DefaultVertexFormat.POSITION_COLOR);
+            for(var volume:volumes) {
+                var center=volume.cloud.center;
+                if(event.getFrustum()!=null && !event.getFrustum().isVisible(AABB.ofSize(center,11,11,11))) continue;
+                volume.prepare();
+                var delta=center.subtract(eye);
+                pose.pushPose();
+                pose.translate(delta.x,delta.y,delta.z);
+                layers(volume,pose.last().pose(),buf,axis,look.get(axis)>0);
+                pose.popPose();
+            }
+            BufferUploader.drawWithShader(buf.end());
+        } finally {
+            RenderSystem.enableCull();
+            RenderSystem.depthMask(true);
+            RenderSystem.disableBlend();
+        }
+    }
+
+    // Traverse the dominant axis back to front. Depth testing cuts each layer
+    // at opaque geometry, including when the camera is inside the smoke.
+    private static void layers(FogVolume v,Matrix4f m,BufferBuilder b,int axis,boolean reverse) {
+        int[] stride={1,N,N*N};
+        int du=stride[(axis+1)%3],dv=stride[(axis+2)%3];
+        for(int s=0;s<N;s++) {
+            int k=reverse?N-1-s:s;
+            for(int j=0;j<N-1;j++) for(int i=0;i<N-1;i++) {
+                int at=k*stride[axis]+j*dv+i*du;
+                int c0=v.color(at),c1=v.color(at+du),c2=v.color(at+du+dv),c3=v.color(at+dv);
+                if(((c0|c1|c2|c3)>>>24)==0) continue;
+                vertex(b,m,axis,k,i,j,c0);
+                vertex(b,m,axis,k,i+1,j,c1);
+                vertex(b,m,axis,k,i+1,j+1,c2);
+                vertex(b,m,axis,k,i,j+1,c3);
+            }
+        }
+    }
+    private static void vertex(BufferBuilder b,Matrix4f m,int axis,int k,int i,int j,int color) {
+        float d=coord(k),u=coord(i),v=coord(j);
+        if(axis==0) b.vertex(m,d,u,v);
+        else if(axis==1) b.vertex(m,v,d,u);
+        else b.vertex(m,u,v,d);
+        b.color(color==0?0x92979d:color).endVertex();
+    }
+}

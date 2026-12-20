@@ -489,7 +489,7 @@ public final class RoundLoot {
         }
     }
 
-    // Only match-owned guns respond. Future utility effects can use the same impulse.
+    // Only tracked match guns respond. Block cover stops the impulse.
     public static void impulse(ServerLevel level,Vec3 origin,double radius,double strength) {
         if(world!=level || !(radius>0 && strength>0) || RoundDemo.paused()) return;
         for(var item:moving.keySet()) {

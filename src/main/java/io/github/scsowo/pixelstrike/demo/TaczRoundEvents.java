@@ -22,7 +22,9 @@ final class TaczRoundEvents {
                 if (!RoundDemo.running()) return;
                 try {
                     if (!(ammo.invoke(e) instanceof Projectile shot) || !(shot.level() instanceof ServerLevel level)) return;
-                    var pos=((BlockHitResult)hit.invoke(e)).getBlockPos();
+                    var contact=(BlockHitResult)hit.invoke(e);
+                    RoundUtility.impact(shot,contact.getLocation());
+                    var pos=contact.getBlockPos();
                     var player=shot.getOwner() instanceof ServerPlayer p?p:null;
                     if(player==null ? Guards.id(shot.getOwner())==null : !RoundDemo.protectedAt(player,pos)) return;
                     boolean playing=player==null?RoundDemo.botPlay():RoundDemo.inPlay(player);
@@ -55,6 +57,8 @@ final class TaczRoundEvents {
                     boolean human=a instanceof ServerPlayer player && RoundDemo.participant(player) && RoundDemo.inPlay(player);
                     if(!human && !(a instanceof Guards.Guard && RoundDemo.botPlay())) return;
                     boolean team=human?RoundDemo.attacker((ServerPlayer)a):((Guards.Guard)a).t;
+                    if(bullet.invoke(e) instanceof Projectile shot && victim instanceof net.minecraft.world.entity.LivingEntity targetEntity)
+                        RoundUtility.impact(shot,targetEntity.getBoundingBox().getCenter());
                     boolean critical=(boolean)head.invoke(e);
                     float base=(float)amount.invoke(e);
                     if(victim instanceof ServerPlayer p && RoundDemo.participant(p) && RoundDemo.inPlay(p)) {

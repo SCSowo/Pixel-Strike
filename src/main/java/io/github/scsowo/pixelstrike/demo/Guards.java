@@ -162,6 +162,9 @@ public final class Guards {
         @Override public boolean shouldBeSaved() { return false; }
         @Override protected boolean shouldDropLoot() { return false; }
         @Override protected boolean shouldDespawnInPeaceful() { return false; }
+        @Override public boolean hasLineOfSight(Entity target) {
+            return RoundUtility.sees(this,target.getEyePosition()) && super.hasLineOfSight(target);
+        }
         public boolean canHit(LivingEntity target) {
             return RoundDemo.botPlay() && (target instanceof Guard g && t!=g.t ||
                     target instanceof ServerPlayer p && RoundDemo.participant(p) && RoundDemo.inPlay(p) && RoundDemo.attacker(p)!=t);
@@ -170,14 +173,16 @@ public final class Guards {
             if(level().isClientSide || !isAlive() || !RoundDemo.botCombat()) return false;
             var e=source.getEntity();
             UUID killer=id(e);
-            if(e instanceof ServerPlayer p && RoundDemo.participant(p) && RoundDemo.inPlay(p) && RoundDemo.attacker(p)!=t)
+            if(e instanceof ServerPlayer p && RoundDemo.participant(p) && RoundDemo.attacker(p)!=t
+                    && (RoundDemo.inPlay(p) || source instanceof RoundUtility.Damage))
                 killer=p.getUUID();
             else if(!(e instanceof Guard other) || other.t==t) return false;
             float before=getHealth();
             boolean hit=super.hurt(source,amount);
             if(hit) {
                 RoundDemo.botHit(killer,key,before-getHealth());
-                if(!isAlive()) fallen(killer,((LivingEntity)e).getMainHandItem());
+                if(!isAlive()) fallen(killer,source instanceof RoundUtility.Damage hitBy ?
+                        hitBy.kind.stack():((LivingEntity)e).getMainHandItem());
             }
             return hit;
         }

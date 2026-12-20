@@ -11,10 +11,29 @@ public final class MatchArchive {
     private static long start;
     private static CompoundTag first;
     private static boolean saved;
+    private static final Map<UUID,int[]> rounds=new HashMap<>();
+    private static String history="";
+
+    // Snapshot after the MVP is awarded, before the next round or side swap.
+    static void round(MatchStats stats,Set<UUID> players) {
+        history=stats.history();
+        int offset=(history.length()-1)*5;
+        for(var id:players) {
+            var row=stats.row(id);
+            int[] values=rounds.computeIfAbsent(id,k->new int[RoundClock.MAX_ROUNDS*5]);
+            values[offset]=row.kills;
+            values[offset+1]=row.deaths;
+            values[offset+2]=row.assists;
+            values[offset+3]=(int)Math.round(row.damage);
+            values[offset+4]=row.awards;
+        }
+    }
 
     static void begin() {
         start=System.currentTimeMillis();
         first=null;
+        rounds.clear();
+        history="";
         saved=false;
     }
 
@@ -37,12 +56,16 @@ public final class MatchArchive {
         game.putString("map",map.isBlank()?"#"+Arena.get(level).selected:map);
         game.putLong("end",System.currentTimeMillis());
         game.putInt("seconds",(int)((game.getLong("end")-start)/1000));
+        game.putString("history",history);
         game.putInt("ct",clock.ctScore);
         game.putInt("t",clock.tScore);
         var list=new ListTag();
         for(var r:rows) {
             var n=new CompoundTag();
             n.putString("name",r.name());
+            n.putUUID("id",r.id());
+            var byRound=rounds.get(r.id());
+            if(byRound!=null) n.putIntArray("rounds",Arrays.copyOf(byRound,history.length()*5));
             n.putBoolean("attack",r.attacker());
             n.putIntArray("total",current.getIntArray(r.id().toString()));
             if(first!=null) n.putIntArray("half",first.getIntArray(r.id().toString()));

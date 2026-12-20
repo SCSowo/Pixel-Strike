@@ -12,7 +12,7 @@ final class TeamRadar {
     static boolean sees(ServerPlayer p,Vec3 target) {
         Vec3 eye=p.getEyePosition();
         Vec3 delta=target.subtract(eye);
-        if (!inCone(delta,p.getLookAngle())) return false;
+        if (!inCone(delta,p.getLookAngle()) || !RoundUtility.sees(p,target)) return false;
         return p.serverLevel().clip(new ClipContext(eye,target,ClipContext.Block.COLLIDER,
                 ClipContext.Fluid.NONE,p)).getType()==HitResult.Type.MISS;
     }

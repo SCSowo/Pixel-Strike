@@ -181,6 +181,7 @@ public final class Shop {
                     String team=json.has("team")?json.get("team").getAsString():"";
                     int price=json.get("price").getAsInt();
                     if(key.startsWith("tacz:")) key=key.substring(5);
+                    if(UtilityItem.reserved(key)) continue;
                     if(key.length()<=32 && price>0 && price<=16000 && Set.of("","CT","T").contains(team)
                             && GROUPS.contains(group) && products.size()<96 && !Set.of("vest","full","kit","all").contains(key))
                         add(group,key,price,team);
@@ -190,6 +191,8 @@ public final class Shop {
         products.add(new Product("gear","vest",650,"",new ItemStack(Items.IRON_CHESTPLATE)));
         products.add(new Product("gear","full",1000,"",new ItemStack(Items.IRON_HELMET)));
         products.add(new Product("gear","kit",400,"CT",new ItemStack(Items.SHEARS)));
+        for(var kind:UtilityItem.Kind.values())
+            products.add(new Product("gear",kind.key,kind.price,"",kind.stack()));
     }
     record BotLoadout(ItemStack primary,ItemStack pistol,boolean kit) {
         ItemStack weapon() {return primary.isEmpty()?pistol:primary;}
@@ -381,6 +384,7 @@ public final class Shop {
         }
         for (int i=0;i<p.getInventory().getContainerSize();i++) {
             var s=p.getInventory().getItem(i);
+            if(product.item.getItem() instanceof UtilityItem && s.is(product.item.getItem())) return true;
             if (product.key.equals("kit") ? s.is(Items.SHEARS) :
                     s.is(product.item.getItem()) && s.hasTag() && gunId(product.key).equals(s.getTag().getString("GunId"))) return true;
         }
@@ -423,6 +427,7 @@ public final class Shop {
             var n=s.getTag();
             if(!n.hasUUID(RECEIPT) || !receipt.token().equals(n.getUUID(RECEIPT))) continue;
             if(receipt.key().equals("kit")) return s.is(Items.SHEARS) && !s.isDamaged()?i:-1;
+            if(s.getItem() instanceof UtilityItem utility) return utility.kind.key.equals(receipt.key())?i:-1;
             String gun=n.getString("GunId");
             if(!gunId(receipt.key()).equals(gun) || !RoundLoot.gun(s)) return -1;
             var supply=MatchSupply.supply(n);
@@ -463,7 +468,8 @@ public final class Shop {
     }
     private static void countGear(CompoundTag counts,ItemStack stack) {
         if(stack.isEmpty()) return;
-        String key=stack.is(Items.SHEARS)?"kit":stack.hasTag()?stack.getTag().getString("GunId"):"";
+        String key=stack.getItem() instanceof UtilityItem utility ? utility.kind.key :
+                stack.is(Items.SHEARS)?"kit":stack.hasTag()?stack.getTag().getString("GunId"):"";
         if(key.startsWith("tacz:")) key=key.substring(5);
         if(!key.isEmpty()) counts.putInt(key,counts.getInt(key)+1);
     }

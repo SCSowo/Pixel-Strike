@@ -83,9 +83,10 @@ public final class RadarView {
         row=0;
     }
     public static void accept(CompoundTag n) {
+        if(n.getString("overlay").equals("utility")) {UtilityView.accept(n);return;}
         if(n.contains("overlay")) {MatchView.overlay(n);return;}
         var mc=Minecraft.getInstance();
-        if(n.isEmpty() || mc.level==null || mc.player==null) {clear();return;}
+        if(n.isEmpty() || mc.level==null || mc.player==null) {clear();UtilityView.clear();return;}
         if(world!=mc.level || map==null || map.getBoolean("attack")!=n.getBoolean("attack")) {
             clear(); layout(mc,n);
         }
