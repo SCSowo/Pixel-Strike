@@ -64,7 +64,8 @@ final class TeamRadar {
             data.putBoolean("attack",t);
             data.putBoolean("planted",planted);
             data.put("dots",dots);
-            data.putIntArray("loot",viewers.stream().anyMatch(RoundDemo::canTakeLoot) ? RoundLoot.manualIds() : new int[0]);
+            data.putIntArray("loot",RoundLoot.manualIds());
+            data.putBoolean("locked",viewers.stream().noneMatch(RoundDemo::canTakeLoot));
             var message=new ArenaPackets.Radar(data);
             for (var p:audience) if (solo || teams.get(p.getUUID())==t) ArenaPackets.send(p,message);
         }

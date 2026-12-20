@@ -350,9 +350,13 @@ public final class RoundDemo {
             rows.add(new MatchBoard.Row(id,names.get(id),Boolean.TRUE.equals(teams.get(id)),!out.contains(id),
                     r.kills,r.deaths,r.assists,(int)Math.round(r.damage),r.awards));
         }
-        rows.sort(Comparator.comparingInt(MatchBoard.Row::kills).reversed()
-                .thenComparing(Comparator.comparingInt(MatchBoard.Row::damage).reversed()));
+        rows.sort(Comparator.comparingInt(MatchBoard.Row::damage).reversed()
+                .thenComparing(Comparator.comparingInt(MatchBoard.Row::kills).reversed())
+                .thenComparing(Comparator.comparingInt(MatchBoard.Row::assists).reversed())
+                .thenComparing(MatchBoard.Row::name));
         boolean planted=clock.phase==PLANTED;
+        if(!solo && clock.phase==RESULT && (clock.finished() || clock.halftime(false)))
+            MatchArchive.snapshot(level,arena,rows,clock);
         var board=new MatchBoard(clock.ctScore,clock.tScore,
                 ObjectiveTime.seconds(left),clock.phase==RESULT,planted,solo,stats.history(),rows);
         for (var p:level.players()) if (enrolled(p) || viewers.contains(p.getUUID())) board.send(p);
@@ -482,6 +486,7 @@ public final class RoundDemo {
         }
         BehaviorLog.start(world,maps.selected,solo);
         clock = new RoundClock();
+        MatchArchive.begin();
         begin();
         return 1;
     }
@@ -555,7 +560,8 @@ public final class RoundDemo {
 
     static boolean canTakeLoot(ServerPlayer p) {
         return participant(p) && !paused() && !out.contains(p.getUUID()) && p.isAlive()
-                && !p.isSpectator() && (clock.phase==READY || clock.combat(solo));
+                && !p.isSpectator() && clock.phase!=RESULT
+                && (clock.phase==READY || clock.combat(solo));
     }
 
     public static boolean halftime() { return clock.halftime(solo); }

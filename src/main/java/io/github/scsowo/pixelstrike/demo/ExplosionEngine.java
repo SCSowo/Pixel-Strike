@@ -73,6 +73,7 @@ public final class ExplosionEngine {
                 center.x, center.y, center.z, wave.radius));
         float visualRadius = io.github.scsowo.pixelstrike.network.PixelStrikeNetwork.visualRadius(level, center);
         wave.schedule(level, center, visualRadius);
+        RoundLoot.impulse(level,center.add(0,.2,0),Math.min(18,wave.radius),1.1);
         damagePlayers(level, center, log, wave);
         Guards.blast(level,wave);
         int queued = queueBreak(level, center);

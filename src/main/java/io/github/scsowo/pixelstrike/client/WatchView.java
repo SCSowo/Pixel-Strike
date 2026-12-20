@@ -100,15 +100,20 @@ public final class WatchView {
         var p=focused(mc);
         if(p==null || mc.screen!=null || MatchView.held(mc) || MatchView.forced()) return;
         var g=e.getGuiGraphics();
-        int x=g.guiWidth()/2,y=g.guiHeight()-56;
+        int x=g.guiWidth()/2,y=g.guiHeight()-72;
         int color=MatchView.sideColor(p.getUUID());
-        g.fill(x-83,y,x+83,y+22,0xd8101720);
-        g.fill(x-83,y,x-81,y+22,color);
-        g.renderItem(p.getMainHandItem(),x-77,y+3);
-        g.drawString(mc.font,p.getName().getString(),x-56,y+4,color,false);
-        int hp=Math.round(100*p.getHealth()/Math.max(1,p.getMaxHealth()));
-        g.drawString(mc.font,Integer.toString(hp),x+52,y+4,0xffffffff,false);
-        g.fill(x-56,y+16,x+74,y+18,0xff37424e);
-        g.fill(x-56,y+16,x-56+130*hp/100,y+18,color);
+        int hp=Math.max(0,Math.min(100,Math.round(100*p.getHealth()/Math.max(1,p.getMaxHealth()))));
+        var stack=p.getMainHandItem();
+        String weapon=stack.isEmpty()?"—":stack.getHoverName().getString();
+        g.fillGradient(x-91,y,x+91,y+35,0xf01a2837,0xf00b121b);
+        g.fill(x-91,y,x-89,y+35,color);
+        g.renderItem(stack,x-82,y+9);
+        g.drawString(mc.font,mc.font.plainSubstrByWidth(p.getName().getString(),111),x-59,y+5,color,false);
+        String health=Integer.toString(hp);
+        g.drawString(mc.font,health,x+83-mc.font.width(health),y+5,0xffffffff,false);
+        g.drawString(mc.font,mc.font.plainSubstrByWidth(weapon,142),x-59,y+17,0xffd9e4f3,false);
+        g.fill(x-59,y+29,x+83,y+31,0xff37424e);
+        g.fill(x-59,y+29,x-59+142*hp/100,y+31,color);
     }
+    static boolean watching() {return target!=-2;}
 }

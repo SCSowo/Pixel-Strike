@@ -21,6 +21,10 @@ import java.util.*;
 @Mod.EventBusSubscriber(modid=PixelStrike.MOD_ID,value=Dist.CLIENT)
 public final class RadarView {
     private record Dot(double x,double z,int kind,long tick) {}
+    public static boolean groundGun(net.minecraft.world.entity.item.ItemEntity item) {
+        return world!=null && world==item.level() && world.getGameTime()-received<30
+                && loot.contains(item.getId()) && io.github.scsowo.pixelstrike.demo.RoundLoot.gun(item.getItem());
+    }
     private static final Set<Integer> loot=new HashSet<>();
     private static final Map<Integer,Dot> dots=new HashMap<>();
     private static ClientLevel world;
@@ -79,6 +83,7 @@ public final class RadarView {
         for (int id:n.getIntArray("loot")) loot.add(id);
         dots.values().removeIf(d -> d.kind==0);
         if(!n.getBoolean("planted")) dots.remove(-1);
+        else dots.entrySet().removeIf(e->e.getValue().kind==2 && e.getKey()!=-1);
         var list=n.getList("dots",11);
         for(int i=0;i<list.size();i++) {
             int[] d=list.getIntArray(i);
@@ -87,7 +92,7 @@ public final class RadarView {
     }
 
     static net.minecraft.world.entity.item.ItemEntity target(Minecraft mc) {
-        if (loot.isEmpty() || mc.level!=world || mc.player==null || mc.player.isSpectator()
+        if (map==null || map.getBoolean("locked") || loot.isEmpty() || mc.level!=world || mc.player==null || mc.player.isSpectator()
                 || !mc.player.isAlive() || mc.screen!=null || ShopScreen.paused() || mc.player.isUsingItem()
                 || !dots.containsKey(mc.player.getId())) return null;
         var eye=mc.player.getEyePosition();
@@ -216,6 +221,18 @@ public final class RadarView {
             int u=x+view.x(d.x),v=y+view.y(d.z);
             int alpha=(int)(255*Mth.clamp((24-(world.getGameTime()-d.tick+mc.getFrameTime()))/20f,0,1));
             int col=d.kind==2 ? 0xffca42 : ((d.kind==0)==map.getBoolean("attack") ? 0xff9bbf : 0x9cddff);
+            if(entry.getKey()==-1) {
+                int ink=alpha<<24|0xff6157;
+                if(Math.abs(selfX-u)<8 && Math.abs(selfY-v)<8) {
+                    g.renderOutline(u-7,v-7,15,15,ink);
+                } else {
+                    g.fill(u-5,v-5,u+5,v+5,alpha<<24|0x1a1014);
+                    g.fill(u-3,v-3,u+3,v+3,ink);
+                    g.fill(u-2,v-2,u+2,v,alpha<<24|0xffefe1);
+                    g.fill(u-2,v+1,u+2,v+2,alpha<<24|0x581817);
+                }
+                continue;
+            }
             int r=d.kind==2 ? 3 : 2;
             if(!large && d.kind==2 && Math.abs(selfX-u)<8 && Math.abs(selfY-v)<8) {
                 g.renderOutline(u-6,v-6,13,13,alpha<<24|col);

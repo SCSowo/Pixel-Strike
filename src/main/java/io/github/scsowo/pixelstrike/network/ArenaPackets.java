@@ -63,6 +63,7 @@ public final class ArenaPackets {
     public static int open(ServerPlayer p,String msg) {
         Arena a=Arena.get(p.serverLevel());
         var n=a.current().copy();
+        n.putBoolean("records",!MatchArchive.results(p).isEmpty());
         n.putString("serverBuild",io.github.scsowo.pixelstrike.PixelStrike.BUILD);
         n.putInt("slot",a.selected);
         n.putBoolean("op",p.hasPermissions(2));
@@ -107,6 +108,13 @@ public final class ArenaPackets {
             open(p,""); return;
         }
         switch(m.action) {
+            case "loadout" -> { Shop.loadout(p,m.slot,m.value); return; }
+            case "records" -> {
+                var tag=new CompoundTag();
+                tag.putString("msg","records");
+                tag.put("games",MatchArchive.results(p).copy());
+                send(p,new Menu(tag)); return;
+            }
             case "seat" -> {
                 if(!RoundDemo.move(p,m.slot)) {open(p,"refresh");return;}
                 MusicKit.team(p); open(p,""); return;

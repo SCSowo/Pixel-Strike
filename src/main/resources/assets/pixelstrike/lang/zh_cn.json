@@ -1,4 +1,5 @@
 {
+  "pixelstrike.menu.loadout": "出战配枪",
   "pixelstrike.menu.review": "战绩回顾",
   "pixelstrike.menu.back": "返回房间",
   "pixelstrike.menu.done": "完成",
@@ -148,7 +149,7 @@
   "pixelstrike.shop.header": "购买菜单",
   "pixelstrike.shop.gear": "装备",
   "pixelstrike.shop.kit": "拆弹器",
-  "pixelstrike.shop.smgs": "微型冲锋枪",
+  "pixelstrike.shop.smgs": "中型武器",
   "pixelstrike.shop.pistols": "手枪",
   "pixelstrike.shop.rifles": "步枪",
   "pixelstrike.shop.pause": "比赛已暂停",

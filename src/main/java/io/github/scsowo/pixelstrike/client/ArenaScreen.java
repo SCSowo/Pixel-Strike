@@ -21,6 +21,11 @@ public final class ArenaScreen extends Screen {
     }
     public static void open(CompoundTag n) {
         var mc=Minecraft.getInstance();
+        if("records".equals(n.getString("msg")) || "loadout".equals(n.getString("msg"))) {
+            if(mc.screen instanceof ArenaScreen || mc.screen instanceof PersonalScreen)
+                mc.setScreen(new PersonalScreen(n));
+            return;
+        }
         if("poll".equals(n.getString("msg"))) {
             if(mc.screen instanceof ArenaScreen a && !a.rules) {
                 if(!a.n.getBoolean("active") && n.getBoolean("active") && ShopScreen.enrolled()) {
@@ -206,9 +211,13 @@ public final class ArenaScreen extends Screen {
         g.fill(12,215,480,216,0xff28384b);
         if(!active && !"-".equals(n.getString("team"))) chip(g,12,225,76,"leave",T,()->request("leave",""));
         String msg=n.getString("msg");
-        if(!msg.isEmpty()) g.drawString(font,font.plainSubstrByWidth(tr(msg).getString(),MatchView.reviewable()?170:247),95,231,0xffd895,false);
-        else if(!active) g.drawString(font,font.plainSubstrByWidth(tr("seatHint").getString(),MatchView.reviewable()?170:247),95,231,0x96acc3,false);
-        if(!active && MatchView.reviewable()) chip(g,272,225,84,"review",CT,()->MatchView.review(this));
+        if(!msg.isEmpty()) g.drawString(font,font.plainSubstrByWidth(tr(msg).getString(),82),95,231,0xffd895,false);
+        else if(!active) g.drawString(font,font.plainSubstrByWidth(tr("seatHint").getString(),82),95,231,0x96acc3,false);
+        if(!active) {
+            chip(g,184,225,80,"loadout",MINT,()->PersonalScreen.load("CT".equals(n.getString("team"))?30:0,""));
+            if(n.getBoolean("records")) chip(g,272,225,84,"review",CT,()->request("records",""));
+            else if(MatchView.reviewable()) chip(g,272,225,84,"review",CT,()->MatchView.review(this));
+        }
         boolean empty=n.getInt("nt")+n.getInt("nc")==0;
         if(op) chip(g,364,225,116,active?"stop":empty?"practice":"start",active?T:MINT,()->request(active?"stop":empty?"practice":"start",""));
         if(active && ShopScreen.enrolled()) chip(g,12,225,95,"shop",MINT,()->request("shop",""));

@@ -401,7 +401,7 @@ public final class RoundLoot {
                 e.setCanceled(true);
                 return;
             }
-            if(!current(item.getItem()) || !DropRules.autoPickup(RoundDemo.inPlay(p) && p.isAlive()
+            if(!current(item.getItem()) || !DropRules.autoPickup(RoundDemo.inPlay(p) && !RoundDemo.resultPhase() && p.isAlive()
                     && !p.isSpectator() && p.getInventory().getFreeSlot()>=0,RoundDemo.attacker(p),
                     carries(p),DemoC4.isActive())) e.setCanceled(true);
         } else if(item.getPersistentData().getBoolean(MANUAL) && picking!=item) e.setCanceled(true);
@@ -486,6 +486,24 @@ public final class RoundLoot {
                 item.getPersistentData().remove(MANUAL);
                 item.setNoPickUpDelay();
             }
+        }
+    }
+
+    // Only match-owned guns respond. Future utility effects can use the same impulse.
+    public static void impulse(ServerLevel level,Vec3 origin,double radius,double strength) {
+        if(world!=level || !(radius>0 && strength>0) || RoundDemo.paused()) return;
+        for(var item:moving.keySet()) {
+            if(!item.isAlive() || !gun(item.getItem())) continue;
+            var to=item.position().add(0,.12,0);
+            var delta=to.subtract(origin);
+            double distance=delta.length();
+            if(distance>=radius || level.clip(new ClipContext(origin,to,ClipContext.Block.COLLIDER,
+                    ClipContext.Fluid.NONE,item)).getType()!=HitResult.Type.MISS) continue;
+            double force=Math.min(1.25,strength*(1-distance/radius));
+            var push=new Vec3(delta.x,0,delta.z).normalize().scale(force).add(0,.32*force,0);
+            item.setDeltaMovement(item.getDeltaMovement().add(push));
+            item.hasImpulse=true;
+            item.hurtMarked=true;
         }
     }
 

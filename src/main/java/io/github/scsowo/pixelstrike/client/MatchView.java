@@ -148,6 +148,19 @@ public final class MatchView {
         return WHITE;
     }
 
+    public static Boolean glow(net.minecraft.world.entity.Entity entity) {
+        var mc=Minecraft.getInstance();
+        if(board==null || board.solo() || world==null || mc.level!=world || mc.player==null
+                || entity==mc.player || entity.level()!=world || world.getGameTime()-received>60) return null;
+        MatchBoard.Row self=null,other=null;
+        for(var row:board.rows()) {
+            if(row.id().equals(mc.player.getUUID())) self=row;
+            if(row.id().equals(entity.getUUID())) other=row;
+        }
+        if(self==null || other==null) return null;
+        return other.alive() && self.attacker()==other.attacker() && entity!=mc.getCameraEntity();
+    }
+
     static int awards(java.util.UUID id) {
         if(board!=null && world==Minecraft.getInstance().level)
             for(var row:board.rows()) if(row.id().equals(id)) return row.awards();

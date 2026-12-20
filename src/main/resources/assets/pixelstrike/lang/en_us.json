@@ -1,4 +1,5 @@
 {
+  "pixelstrike.menu.loadout": "Loadout",
   "pixelstrike.menu.review": "Last match",
   "pixelstrike.menu.back": "Back",
   "pixelstrike.menu.done": "Done",
@@ -148,7 +149,7 @@
   "pixelstrike.shop.header": "BUY MENU",
   "pixelstrike.shop.gear": "GEAR",
   "pixelstrike.shop.kit": "Defuse Kit",
-  "pixelstrike.shop.smgs": "SMGs",
+  "pixelstrike.shop.smgs": "Mid-tier",
   "pixelstrike.shop.pistols": "PISTOLS",
   "pixelstrike.shop.rifles": "RIFLES",
   "pixelstrike.shop.pause": "MATCH PAUSED",

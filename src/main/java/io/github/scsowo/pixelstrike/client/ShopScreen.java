@@ -69,7 +69,7 @@ public final class ShopScreen extends Screen {
         return state.contains(c.key) ? state.getInt(c.key) : c.price;
     }
     static void armor(GuiGraphics g,Minecraft mc) {
-        if (!enrolled() || mc.player==null || !mc.player.isAlive() ||
+        if (WatchView.watching() || !enrolled() || mc.player==null || !mc.player.isAlive() ||
                 mc.options.hideGui || mc.screen!=null || MatchView.held(mc)) return;
         int x=g.guiWidth()/2-91,y=g.guiHeight()-67;
         g.fill(x,y,x+40,y+14,0xc4121922);
@@ -139,7 +139,7 @@ public final class ShopScreen extends Screen {
         g.drawCenteredString(font,Integer.toString(hp),189,y+3,color);
     }
     private boolean enabled(Card c) {
-        return state.getInt("ticks")>0 && state.getInt("cash")>=price(c) && (state.getInt("blocked")&(1<<c.index))==0;
+        return state.getInt("ticks")>0 && state.getInt("cash")>=price(c) && !state.getCompound("unavailable").getBoolean(c.key) && (c.index>=32 || (state.getInt("blocked")&(1<<c.index))==0);
     }
     private boolean over(Card c,double mx,double my) {
         int l=x+w*c.col,t=y+40+h*c.row;
