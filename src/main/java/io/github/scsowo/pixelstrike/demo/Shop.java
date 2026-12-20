@@ -69,6 +69,18 @@ public final class Shop {
     private record Product(String group,String key,int price,String team,ItemStack item) {}
     private static final List<Product> products=new ArrayList<>();
 
+    // Only send the catalog model. A player's inventory stack may contain private or mutable data.
+    static void putIcon(CompoundTag tag,String prefix,String weapon) {
+        if(weapon.isEmpty()) return;
+        for(var product:products) {
+            var stack=product.item;
+            if(stack.hasTag() && weapon.equals(stack.getTag().getString("GunId"))) {
+                tag.put(prefix+"icon",stack.save(new CompoundTag()));
+                return;
+            }
+        }
+    }
+
     public static void registerPauseHook() {
         if (!ModList.get().isLoaded("tacz")) return;
         TaczRoundEvents.register();

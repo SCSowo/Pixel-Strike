@@ -56,7 +56,7 @@ public final class RoundDemo {
         if(running() || i<0 || i>=10) return;
         if(add && seats[i]==null) {
             seats[i]=UUID.randomUUID();
-            Guards.ids.add(seats[i]);
+            Guards.roster.add(seats[i]);
             teams.put(seats[i],i<5);
         } else if(!add && Guards.ids.remove(seats[i])) {
             teams.remove(seats[i]);
@@ -254,7 +254,7 @@ public final class RoundDemo {
     }
 
     public static void recordBotDamage(Guards.Guard bot,net.minecraft.world.damagesource.DamageSource source,float hp) {
-        if(source.getEntity() instanceof ServerPlayer)
+        if(source.getEntity() instanceof net.minecraft.world.entity.LivingEntity)
             DamageReport.hit(bot,source,100*Math.min(hp,bot.getHealth())/Math.max(1,bot.getMaxHealth()));
     }
     public static void recordHit(ServerPlayer p,net.minecraft.world.damagesource.DamageSource source,float hp) {
@@ -291,7 +291,9 @@ public final class RoundDemo {
         if (id!=null) {
             Director.cut(teams.get(victim.getUUID()),id);
             kills.merge(id,1,Integer::sum);
-            income(id,Wallet.reward(DamageReport.last(victim)),"击败敌人");
+            String weapon=DamageReport.last(victim.getUUID());
+            income(id,Wallet.reward(weapon),"击败敌人");
+            sendFrag(id,victim.getUUID(),weapon);
             if (RoundLoot.carries(victim)) carrierKills.merge(id,1,Integer::sum);
         }
         if(id==null && killer!=victim && enrolled(killer) && !solo) income(killer.getUUID(),-300,"击败队友");
@@ -410,6 +412,7 @@ public final class RoundDemo {
     }
 
     public static boolean running() { return clock.phase != OFF; }
+    public static boolean switched() {return running() && clock.switched();}
     public static int assign(ServerPlayer p, boolean attacker) {
         if (running()) return 0;
         if(Objects.equals(teams.get(p.getUUID()),attacker)) return 1;
@@ -678,23 +681,30 @@ public final class RoundDemo {
         if(killer!=null) {
             Director.cut(teams.get(id),killer);
             kills.merge(killer,1,Integer::sum);
-            String weapon=RoundLoot.blade(gun)?"knife":BehaviorLog.item(gun);
+            String weapon=DamageReport.last(id);
+            if(weapon.isEmpty()) weapon=RoundLoot.blade(gun)?"knife":BehaviorLog.item(gun);
             income(killer,Wallet.reward(weapon),"击败敌人");
-            if(Guards.isBot(killer)) {
-                var tag=new CompoundTag();
-                tag.putString("overlay","frag");
-                tag.putString("killer",names.getOrDefault(killer,"AI"));
-                tag.putString("victim",names.getOrDefault(id,"AI"));
-                tag.putBoolean("attack",Boolean.TRUE.equals(teams.get(killer)));
-                tag.putString("gun",weapon);
-                for(var p:level.players()) if(enrolled(p)||watchingArena(p))
-                    ArenaPackets.send(p,new ArenaPackets.Radar(tag));
-            }
+            sendFrag(killer,id,weapon);
         }
         DamageReport.death(killer,id);
         stats.death(id,killer);
         events.death(id,killer,level.getGameTime(),false,teams);
         changed=true;
+    }
+    public static boolean usesKillFeed(ServerPlayer p) {
+        return botPlay() && !solo && (enrolled(p) || watchingArena(p));
+    }
+
+    private static void sendFrag(UUID killer,UUID victim,String weapon) {
+        var tag=new CompoundTag();
+        tag.putString("overlay","frag");
+        tag.putString("killer",names.getOrDefault(killer,"AI"));
+        tag.putString("victim",names.getOrDefault(victim,"AI"));
+        tag.putBoolean("attack",Boolean.TRUE.equals(teams.get(killer)));
+        tag.putString("gun",weapon);
+        Shop.putIcon(tag,"",weapon);
+        for(var p:level.players()) if(usesKillFeed(p))
+            ArenaPackets.send(p,new ArenaPackets.Radar(tag));
     }
     static void botHit(UUID from,UUID to,float hp) {
         if(botPlay() && hp>0) {

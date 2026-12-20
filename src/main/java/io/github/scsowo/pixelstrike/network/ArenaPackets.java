@@ -73,7 +73,7 @@ public final class ArenaPackets {
         n.putInt("nt",RoundDemo.count(true));
         n.putInt("nc",RoundDemo.count(false));
 
-        n.putInt("skill",Guards.skill);
+        n.putBoolean("swapped",RoundDemo.switched());
         for(int i=0;i<10;i++) {
             var id=RoundDemo.seat(i);
             if(id==null) continue;
@@ -81,14 +81,19 @@ public final class ArenaPackets {
             if(Guards.isBot(id)) {
                 n.putBoolean("bot"+i,true);
                 n.putInt("number"+i,Guards.number(id));
+                n.putInt("skill"+i,Guards.skill(id));
                 continue;
             }
             var who=p.getServer().getPlayerList().getPlayer(id);
             if(who!=null) n.putString("p"+i,who.getGameProfile().getName());
         }
         var waiting=new net.minecraft.nbt.ListTag();
-        for(var who:p.serverLevel().players()) if(!RoundDemo.participant(who) && "-".equals(RoundDemo.team(who)))
+        var viewers=new net.minecraft.nbt.ListTag();
+        for(var who:p.serverLevel().players()) if(!RoundDemo.participant(who) && "-".equals(RoundDemo.team(who))) {
             waiting.add(net.minecraft.nbt.StringTag.valueOf(who.getGameProfile().getName()));
+            viewers.add(net.minecraft.nbt.NbtUtils.createUUID(who.getUUID()));
+        }
+        n.put("benchIds",viewers);
         n.put("bench",waiting);
         send(p,new Menu(n));
         return 1;
@@ -129,7 +134,7 @@ public final class ArenaPackets {
         var n=a.current().copy();
         switch(m.action) {
             case "swap" -> RoundDemo.swap();
-            case "skill" -> Guards.skill=(Guards.skill+1)%3;
+            case "skill" -> Guards.cycleSkill(m.value);
             case "bot" -> {
                 if(m.value.matches("[+-][0-9]")) RoundDemo.bot(m.value.charAt(1)-48,m.value.startsWith("+"));
             }

@@ -13,6 +13,9 @@ record ReviewPainter(GuiGraphics graphics,Minecraft mc) implements ReviewPanel.S
     @Override public void fill(int x,int y,int x2,int y2,int color) {
         graphics.fill(x,y,x2,y2,color);
     }
+    @Override public void logo(int x,int y,int size) {
+        UiStyle.logo(graphics,x,y,size);
+    }
     @Override public void art(int x,int y,int u,int v,int w,int h) {
         graphics.blit(ATLAS,x,y,(float)u,(float)v,w,h,36,16);
     }

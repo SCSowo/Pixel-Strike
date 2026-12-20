@@ -13,6 +13,9 @@ public class ReviewPanelTest {
             assert x>=0 && y>=0 && x2<=ReviewPanel.W && y2<=ReviewPanel.H;
             assert x<x2 && y<y2;
         }
+        @Override public void logo(int x,int y,int size) {
+            assert x>=0 && y>=0 && x+size<=ReviewPanel.LEFT && y+size<=30;
+        }
         @Override public void art(int x,int y,int u,int v,int w,int h) {
             assert u>=0 && v>=0 && u+w<=36 && v+h<=16;
             assert x>=0 && y>=0 && x+w<=ReviewPanel.W && y+h<=ReviewPanel.H;
@@ -67,7 +70,29 @@ public class ReviewPanelTest {
         game.put("rows",rows);
         return game;
     }
+    private static void checkStrip() {
+        var points=new ArrayList<String>();
+        var tab=new Probe() {
+            @Override public void outcome(int x,int y,char reason,float scale) {
+                assert x>=65 && x<RoundStrip.WIDTH && scale==.75f;
+                assert y==(ReviewStats.attackWon(reason)?35:11);
+                points.add(reason+"@"+x);
+            }
+        };
+        String history="CTHBD".repeat(5);
+        assert RoundStrip.draw(tab,0,0,"",0,null)==0 && points.isEmpty();
+        assert RoundStrip.draw(tab,0,0,history,0,null)==0;
+        var archived=new ArrayList<String>();
+        var view=new Probe() {
+            @Override public void outcome(int x,int y,char reason,float scale) {
+                archived.add(reason+"@"+(x-ReviewPanel.MAIN));
+            }
+        };
+        int hovered=RoundStrip.draw(view,ReviewPanel.MAIN,202,history,1,(x,y,width,round)->round==13);
+        assert hovered==13 && points.size()==25 && points.equals(archived);
+    }
     public static void main(String[] args) {
+        checkStrip();
         var games=new ListTag();
         for(int i=0;i<12;i++) games.add(game());
         var closed=new boolean[1];

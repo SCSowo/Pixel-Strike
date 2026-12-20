@@ -6,7 +6,9 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.*;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.*;
+import java.util.UUID;
+import static io.github.scsowo.pixelstrike.client.UiStyle.*;
 import net.minecraft.network.chat.Component;
 
 public final class ArenaScreen extends Screen {
@@ -59,7 +61,8 @@ public final class ArenaScreen extends Screen {
     private int age;
     private record Hit(int x,int y,int w,int h,Runnable action) {}
     private final java.util.List<Hit> hits=new java.util.ArrayList<>();
-    private static final int W=492,H=268,T=0xffff93b6,CT=0xff88d5ff,MINT=0xff71efd0;
+    private static final int W=550,H=268;
+    private int viewerPage;
     private float scale;
     private double mouseX,mouseY;
     private void page(boolean settings) {
@@ -105,8 +108,7 @@ public final class ArenaScreen extends Screen {
         if(!rules) { room(g,mx,my);return; }
         int h=228;
         g.fillGradient(x,y,x+302,y+h,0xf21a2532,0xf210151f);
-        g.fill(x,y,x+151,y+1,0xff9cddff);
-        g.fill(x+151,y,x+302,y+1,0xffff9bbf);
+        g.fill(x,y,x+302,y+1,ACCENT);
         g.drawString(font,tr("rules"),x+8,y+9,0xffffff,false);
         g.drawString(font,tr("side",n.getString("team")),x+205,y+9,0xb7cadd,false);
         if(edit()) {
@@ -134,37 +136,73 @@ public final class ArenaScreen extends Screen {
     }
     private void chip(GuiGraphics g,int x,int y,int w,String key,int color,Runnable fn) {
         boolean over=hover(x,y,w,19);
-        boolean primary=key.equals("start") || key.equals("train") || key.equals("stop");
-        g.fill(x,y,x+w,y+19,primary?(over?0xffffffff:color):(over?0xff33485d:0xff1f3043));
+        boolean primary=key.equals("start") || key.equals("practice") || key.equals("stop");
+        g.fill(x,y,x+w,y+19,primary?(over?0xffffffff:color):(over?0xff443d60:0xff242e40));
         g.drawCenteredString(font,tr(key),x+w/2,y+6,primary?0x101b28:color);
         hits.add(new Hit(x,y,w,19,fn));
     }
-    private void seat(GuiGraphics g,int i,int x,int y,int color) {
-        boolean bot=n.getBoolean("bot"+i);
-        boolean taken=n.hasUUID("u"+i);
-        boolean self=taken && minecraft.player.getUUID().equals(n.getUUID("u"+i));
-        boolean free=!taken && !bot && !n.getBoolean("active");
-        boolean over=free && hover(x,y,170,25);
-        g.fill(x,y,x+170,y+25,self?0xff284556:over?0xff283b51:taken||bot?0xff1b2b3c:0xff121e2e);
-        if(self || over) g.fill(x,y,x+2,y+25,self?MINT:color);
-        g.drawString(font,"0"+(i%5+1),x+6,y+9,0x758ba3,false);
-        if(taken && !bot) {
-            var id=n.getUUID("u"+i);
-            var info=minecraft.getConnection().getPlayerInfo(id);
-            var skin=info==null?net.minecraft.client.resources.DefaultPlayerSkin.getDefaultSkin(id):info.getSkinLocation();
-            PlayerFaceRenderer.draw(g,skin,x+24,y+4,17);
-            g.drawString(font,font.plainSubstrByWidth(n.getString("p"+i),96),x+47,y+9,0xffffff,false);
-            if(self) g.drawString(font,tr("me"),x+147,y+9,MINT,false);
-        } else if(bot) {
-            if(edit()) chip(g,x+146,y+3,20,"minus",T,()->request("bot","-"+i));
-            PlayerFaceRenderer.draw(g,net.minecraft.client.resources.DefaultPlayerSkin.getDefaultSkin(n.getUUID("u"+i)),x+24,y+4,17);
-            g.drawString(font,"AI "+n.getInt("number"+i)+"  /  "+tr("skill"+n.getInt("skill")).getString(),x+47,y+9,color,false);
+    private void row(GuiGraphics g,int x,int y,int number,UUID id,String name,boolean over) {
+        boolean self=minecraft.player.getUUID().equals(id);
+        g.fill(x,y,x+170,y+25,self?SELECTED:over?0xff302e48:id==null?0xff141d2b:0xff1e293a);
+        if(self || over) g.fill(x,y,x+2,y+25,ACCENT);
+        g.drawString(font,(number<10?"0":"")+number,x+6,y+9,0x8292a8,false);
+        if(id==null) return;
+        MatchView.face(g,minecraft,id,x+24,y+4,17);
+        g.drawString(font,font.plainSubstrByWidth(name,self?95:118),x+47,y+9,WHITE,false);
+        if(self) g.drawString(font,tr("me"),x+147,y+9,ACCENT,false);
+    }
+
+    private void seat(GuiGraphics g,int i,int x,int y) {
+        var id=n.hasUUID("u"+i)?n.getUUID("u"+i):null;
+        boolean bot=id!=null && n.getBoolean("bot"+i);
+        boolean free=id==null && !n.getBoolean("active");
+        int width=edit()?126:170;
+        boolean over=free && hover(x,y,width,25);
+        row(g,x,y,i%5+1,id,bot?"":n.getString("p"+i),over);
+        if(bot) {
+            int level=n.getInt(n.contains("skill"+i)?"skill"+i:"skill");
+            var label="AI "+n.getInt("number"+i)+" ("+tr("skill"+level).getString()+")";
+            if(edit()) {
+                if(hover(x+44,y+3,99,19)) g.fill(x+44,y+3,x+143,y+22,0xff443d60);
+                hits.add(new Hit(x+44,y+3,99,19,()->request("skill",id.toString().replace("-",""))));
+                g.drawString(font,">",x+133,y+9,ACCENT,false);
+                chip(g,x+146,y+3,20,"minus",T,()->request("bot","-"+i));
+            }
+            g.drawString(font,font.plainSubstrByWidth(label,edit()?84:118),x+47,y+9,edit()?ACCENT:WHITE,false);
         } else if(free) {
-            g.drawCenteredString(font,over?tr("take"):Component.literal("+"),x+(edit()?70:85),y+9,over?color:0x647c97);
-            if(edit()) chip(g,x+127,y+3,40,"add",CT,()->request("bot","+"+i));
-            hits.add(new Hit(x,y,edit()?126:170,25,()->PixelStrikeNetwork.CHANNEL.sendToServer(new ArenaPackets.Request("seat",i,""))));
+            g.drawCenteredString(font,over?tr("take"):Component.literal("+"),x+(edit()?70:85),y+9,over?ACCENT:0x647c97);
+            if(edit()) chip(g,x+127,y+3,40,"add",ACCENT,()->request("bot","+"+i));
+            hits.add(new Hit(x,y,width,25,()->PixelStrikeNetwork.CHANNEL.sendToServer(new ArenaPackets.Request("seat",i,""))));
         }
     }
+
+    private void header(GuiGraphics g,int x,String label,int color) {
+        g.fill(x,45,x+170,65,(color&0xffffff)|0x23000000);
+        g.fill(x,45,x+2,65,color);
+        g.drawString(font,label,x+8,51,color,false);
+    }
+
+    private void spectators(GuiGraphics g,int x) {
+        var names=n.getList("bench",Tag.TAG_STRING);
+        var ids=n.getList("benchIds",Tag.TAG_INT_ARRAY);
+        int last=Math.max(0,(names.size()-1)/5);
+        viewerPage=Math.min(viewerPage,last);
+        header(g,x,tr("bench",names.size()).getString(),MUTED);
+        if(viewerPage>0) chip(g,x+126,45,20,"prev",ACCENT,()->viewerPage--);
+        if(viewerPage<last) chip(g,x+149,45,20,"next",ACCENT,()->viewerPage++);
+        for(int i=0;i<5;i++) {
+            int j=viewerPage*5+i;
+            UUID id=null;
+            String name=j<names.size()?names.getString(j):"";
+            if(j<ids.size() && ids.getIntArray(j).length==4) id=NbtUtils.loadUUID(ids.get(j));
+            else if(!name.isEmpty()) {
+                var info=minecraft.getConnection().getPlayerInfo(name);
+                id=info==null?net.minecraft.core.UUIDUtil.createOfflinePlayerUUID(name):info.getProfile().getId();
+            }
+            row(g,x,69+28*i,j+1,id,name,false);
+        }
+    }
+
     private void room(GuiGraphics g,int mx,int my) {
         hits.clear();
         var pose=g.pose();
@@ -174,58 +212,46 @@ public final class ArenaScreen extends Screen {
         pose.scale(scale,scale,1);
         mouseX=(mx-ox)/scale; mouseY=(my-oy)/scale;
         boolean active=n.getBoolean("active"),op=n.getBoolean("op");
-        int bots=0; for(int i=0;i<10;i++) if(n.getBoolean("bot"+i)) bots++;
-        g.fillGradient(0,0,W,H,0xfa152335,0xfa09111e);
-        g.fill(0,0,W,1,MINT);
-        for(int i=0;i<3;i++) g.fill(13+i*5,12+i*2,16+i*5,30-i*2,MINT);
-        g.drawString(font,"PIXEL STRIKE",34,10,0xf2f8ff,false);
-        g.drawString(font,tr(active?"live":"room"),34,23,MINT,false);
-        g.fill(130,10,131,33,0xff36485f);
-        g.drawString(font,tr("slot",slot),142,10,0x89a3bc,false);
+        g.fillGradient(0,0,W,H,0xfa172132,0xfa0c111c);
+        g.fill(0,0,W,1,ACCENT);
+        UiStyle.logo(g,12,7,28);
+        g.drawString(font,"PIXEL STRIKE",46,10,WHITE,false);
+        g.drawString(font,tr(active?"live":"room"),46,23,ACCENT,false);
+        g.fill(140,10,141,33,0xff36485f);
+        g.drawString(font,tr("slot",slot),153,10,MUTED,false);
         String map=n.getString("name");
-        g.drawString(font,font.plainSubstrByWidth(map.isBlank()?tr(slot==0?"test":"unnamed").getString():map,153),142,23,0xffffff,false);
+        g.drawString(font,font.plainSubstrByWidth(map.isBlank()?tr(slot==0?"test":"unnamed").getString():map,205),153,23,WHITE,false);
         if(edit()) {
-            chip(g,316,12,74,"swap",0xffcee4ff,()->request("swap",""));
-            chip(g,396,12,84,"rules",MINT,()->page(true));
+            chip(g,368,12,81,"swap",WHITE,()->request("swap",""));
+            chip(g,457,12,81,"rules",ACCENT,()->page(true));
         }
         for(int k=0;k<2;k++) {
-            int x=12+178*k,c=k==0?T:CT;
-            g.fill(x,45,x+170,65,(c&0xffffff)|0x23000000);
-            g.fill(x,45,x+2,65,c);
-            g.drawString(font,tr(k==0?"attack":"defend"),x+8,51,c,false);
-            int total=k==0?n.getInt("nt"):n.getInt("nc");
-            g.drawString(font,total+" / 5",x+136,51,c,false);
-            for(int i=0;i<5;i++) seat(g,5*k+i,x,69+28*i,c);
+            int x=12+178*k,side=n.getBoolean("swapped")?1-k:k;
+            int color=side==0?T:CT;
+            header(g,x,(k==0?ReviewStats.Team.A:ReviewStats.Team.B).label(),color);
+            int total=n.getInt(side==0?"nt":"nc");
+            g.drawString(font,total+" / 5",x+136,51,color,false);
+            for(int i=0;i<5;i++) seat(g,5*side+i,x,69+28*i);
         }
-        var bench=n.getList("bench",8);
-        g.fill(368,45,480,206,0xff101c2b);
-        g.drawString(font,tr("bench",bench.size()),375,51,0xb7cce2,false);
-        for(int i=0;i<Math.min(bench.size(),edit()?5:9);i++)
-            g.drawString(font,font.plainSubstrByWidth(bench.getString(i),97),375,71+i*14,0xaac2d8,false);
-        if(edit()) {
-            g.fill(375,144,473,145,0xff36485f);
-            g.drawString(font,tr("practiceLabel"),375,152,0xe4edff,false);
-            chip(g,374,165,100,"skill"+n.getInt("skill"),CT,()->request("skill",""));
-            g.drawCenteredString(font,tr("guards",bots),424,191,0x8da7bf);
-        }
-        g.fill(12,215,480,216,0xff28384b);
-        if(!active && !"-".equals(n.getString("team"))) chip(g,12,225,76,"leave",T,()->request("leave",""));
-        String msg=n.getString("msg");
-        if(!msg.isEmpty()) g.drawString(font,font.plainSubstrByWidth(tr(msg).getString(),82),95,231,0xffd895,false);
-        else if(!active) g.drawString(font,font.plainSubstrByWidth(tr("seatHint").getString(),82),95,231,0x96acc3,false);
+        spectators(g,368);
+        g.fill(12,215,W-12,216,0xff30394b);
         if(!active) {
-            chip(g,184,225,80,"loadout",MINT,()->PersonalScreen.load("CT".equals(n.getString("team"))?30:0,""));
-            if(n.getBoolean("records")) chip(g,272,225,84,"review",CT,()->request("records",""));
-            else if(MatchView.reviewable()) chip(g,272,225,84,"review",CT,()->MatchView.review(this));
-        }
+            if(!"-".equals(n.getString("team"))) chip(g,12,225,81,"leave",T,()->request("leave",""));
+            chip(g,101,225,81,"loadout",ACCENT,()->PersonalScreen.load("CT".equals(n.getString("team"))?30:0,""));
+            if(n.getBoolean("records")) chip(g,190,225,81,"review",ACCENT,()->request("records",""));
+            else if(MatchView.reviewable()) chip(g,190,225,81,"review",ACCENT,()->MatchView.review(this));
+        } else if(ShopScreen.enrolled()) chip(g,12,225,95,"shop",ACCENT,()->request("shop",""));
         boolean empty=n.getInt("nt")+n.getInt("nc")==0;
-        if(op) chip(g,364,225,116,active?"stop":empty?"practice":"start",active?T:MINT,()->request(active?"stop":empty?"practice":"start",""));
-        if(active && ShopScreen.enrolled()) chip(g,12,225,95,"shop",MINT,()->request("shop",""));
+        String action=active?"stop":empty?"practice":"start";
+        if(op) chip(g,W-128,225,116,action,active?T:ACCENT,()->request(action,""));
+        String msg=n.getString("msg");
+        if(!msg.isEmpty() || !active)
+            g.drawCenteredString(font,tr(msg.isEmpty()?"seatHint":msg),W/2,254,msg.isEmpty()?MUTED:0xffd895);
         String local=io.github.scsowo.pixelstrike.PixelStrike.BUILD;
         String remote=n.getString("serverBuild");
         boolean mismatch=!remote.isBlank() && !remote.equals(local);
-        g.drawString(font,"CLIENT  "+local,12,254,0x8fa7bc,false);
-        String server="SERVER  "+font.plainSubstrByWidth(remote.isBlank()?"—":remote,168);
+        g.drawString(font,"CLIENT  "+font.plainSubstrByWidth(local,80),12,254,0x8fa7bc,false);
+        String server="SERVER  "+font.plainSubstrByWidth(remote.isBlank()?"—":remote,80);
         g.drawString(font,server,W-12-font.width(server),254,mismatch?0xffc367:0x8fa7bc,false);
         pose.popPose();
     }

@@ -24,8 +24,12 @@ public final class Guards {
         event.put(TYPE.get(),Mob.createMobAttributes().add(net.minecraft.world.entity.ai.attributes.Attributes.FOLLOW_RANGE,184)
                 .add(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED,.27).build());
     }
-    public static int skill=1;
-    static final Set<UUID> ids=new LinkedHashSet<>();
+    static final BotRoster roster=new BotRoster();
+    static final Set<UUID> ids=roster.ids();
+    public static int skill(UUID id) {return roster.skill(id);}
+    public static void cycleSkill(String compactId) {
+        if(!RoundDemo.running()) roster.cycle(compactId);
+    }
     private static final Map<UUID,Guard> live=new LinkedHashMap<>();
     public static int number(UUID id) {return ids.stream().toList().indexOf(id)+1;}
     public static boolean isBot(UUID id) {return ids.contains(id);}
@@ -57,7 +61,7 @@ public final class Guards {
     }
     static void spawn(net.minecraft.server.level.ServerLevel w,UUID id,boolean t,Vec3 pos,CompoundTag arena,String name) {
         var g=new Guard(TYPE.get(),w);
-        g.key=id; g.t=t;
+        g.key=id; g.t=t; g.skill=skill(id);
         var vest=new ItemStack(Items.LEATHER_CHESTPLATE);
         ((DyeableLeatherItem)vest.getItem()).setColor(vest,t?0xe34c73:0x3384cb);
         g.setItemSlot(EquipmentSlot.CHEST,vest);
@@ -85,7 +89,7 @@ public final class Guards {
         if(w.addFreshEntity(g)) {
             live.put(id,g);
             g.gun=new BotGun(g);
-            PixelStrike.LOGGER.info("AI spawn {} start={} goal={} skill={}",name,g.blockPosition(),g.goal,skill);
+            PixelStrike.LOGGER.info("AI spawn {} start={} goal={} skill={}",name,g.blockPosition(),g.goal,g.skill);
         } else PixelStrike.LOGGER.warn("AI spawn rejected {} {}",name,pos);
     }
     // Remember a sound position, never the emitting entity.
@@ -135,6 +139,7 @@ public final class Guards {
         Shop.BotLoadout loadout;
         BotGun gun;
         int shots,hits,reloads,stalls;
+        private int skill;
         private Vec3 lastPosition;
         private int stuckTicks, retryAfter, until, loudUntil, heard, searches, pickups, swaps;
         private int skipLoot,nextPath, nextPatrol, guardUntil, lastCheck, detourUntil;

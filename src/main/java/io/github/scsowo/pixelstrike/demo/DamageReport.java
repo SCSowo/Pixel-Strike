@@ -37,7 +37,7 @@ final class DamageReport {
         shots.values().removeIf(s->s.tick!=now);
         shots.put(bullet.getUUID(),new Shot(from.getUUID(),to.getUUID(),gun,head,now));
     }
-    static String last(ServerPlayer victim) { return lastWeapon.getOrDefault(victim.getUUID(),""); }
+    static String last(UUID victim) { return lastWeapon.getOrDefault(victim,""); }
     static void hit(LivingEntity p,DamageSource damage,float hp) {
         if(!RoundDemo.botPlay() || !(hp>0) || (p instanceof ServerPlayer who && (!RoundDemo.inPlay(who) || !RoundDemo.participant(who)))) return;
         var from=damage.getEntity() instanceof ServerPlayer a ? a:null;
@@ -80,6 +80,7 @@ final class DamageReport {
         taken.getOrDefault(victim,Map.of()).forEach((key,e)->{if(killer.equals(key.id)) e.death=true;});
     }
     private static void put(CompoundTag n,String prefix,Line line) {
+        Shop.putIcon(n,prefix,line.weapon);
         n.putString(prefix+"weapon",line.weapon.substring(line.weapon.indexOf(':')+1).replace('_',' ').toUpperCase(Locale.ROOT));
         n.putInt(prefix+"hp",Math.round(line.hp));
         n.putInt(prefix+"hits",line.hits);

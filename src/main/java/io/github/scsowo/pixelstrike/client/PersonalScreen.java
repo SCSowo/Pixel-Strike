@@ -9,7 +9,7 @@ import net.minecraft.world.item.ItemStack;
 import java.util.*;
 
 final class PersonalScreen extends Screen {
-    private static final int W=540,H=296,BLUE=0xff97d9ff,PINK=0xffff9abb,MINT=0xff72ead1,
+    private static final int W=540,H=296,BLUE=0xff97d9ff,PINK=0xffff9abb,PRICE=0xff72ead1,
             TEXT=0xffe8f2ff,DIM=0xffa1b6c9;
     private final CompoundTag data;
     private final ReviewPanel review;
@@ -63,7 +63,7 @@ final class PersonalScreen extends Screen {
     }
     private void box(GuiGraphics g,int x,int y,int w,int h,boolean active,int color,Runnable run) {
         boolean hover=u>=x && u<x+w && v>=y && v<y+h;
-        g.fill(x,y,x+w,y+h,hover?0xff30465a:active?0xff243c50:0xff142537);
+        g.fill(x,y,x+w,y+h,hover?0xff30465a:active?UiStyle.SELECTED:0xff142537);
         if(active) g.fill(x,y,x+2,y+h,color);
         if(hover) click=run;
     }
@@ -90,7 +90,7 @@ final class PersonalScreen extends Screen {
         pose.pushPose();
         pose.translate(x,y,0); pose.scale(scale,scale,1);
         g.fillGradient(0,0,W,H,0xfd122234,0xfd08111d);
-        g.fill(0,0,W,1,MINT);
+        g.fill(0,0,W,1,UiStyle.ACCENT);
         g.drawString(font,title,14,14,TEXT,false);
         tab(g,"ESC",483,8,44,false,DIM,this::onClose);
         loadout(g);
@@ -104,7 +104,7 @@ final class PersonalScreen extends Screen {
         for(int i=0;i<3;i++) {
             int k=i;
             tab(g,Component.translatable("pixelstrike.shop."+GROUP[i]).getString(),195+i*88,8,85,
-                    group==i,color,()->load(side*30+k*10,""));
+                    group==i,UiStyle.ACCENT,()->load(side*30+k*10,""));
         }
         var pool=new ArrayList<CompoundTag>();
         var slots=new CompoundTag[5];
@@ -118,7 +118,7 @@ final class PersonalScreen extends Screen {
         for(int i=0;i<5;i++) {
             int k=i,y=62+44*i;
             if(slots[i]==null) {g.fill(12,y,186,y+40,0xff101c29);continue;}
-            box(g,12,y,174,40,i==selected,color,()->selected=k);
+            box(g,12,y,174,40,i==selected,UiStyle.ACCENT,()->selected=k);
             weapon(g,slots[i],16,y,164);
         }
         for(int i=0;i<10 && page*10+i<pool.size();i++) {
@@ -138,6 +138,6 @@ final class PersonalScreen extends Screen {
         var stack=ItemStack.of(entry.getCompound("stack"));
         g.renderItem(stack,x+6,y+12);
         label(g,stack.getHoverName().getString(),x+30,y+8,w-32,TEXT);
-        label(g,"$"+entry.getInt("price"),x+30,y+23,w-32,MINT);
+        label(g,"$"+entry.getInt("price"),x+30,y+23,w-32,PRICE);
     }
 }
