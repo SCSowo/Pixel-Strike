@@ -1,6 +1,7 @@
 package io.github.scsowo.pixelstrike.client;
 
 import io.github.scsowo.pixelstrike.demo.RoundClock;
+import io.github.scsowo.pixelstrike.client.ReviewStats.Team;
 import net.minecraft.nbt.*;
 import java.time.*;
 import java.time.format.DateTimeFormatter;
@@ -11,7 +12,8 @@ final class ReviewPanel {
     static final int W=640,H=356,LEFT=174,MAIN=182;
     private static final int GOLD=0xffffc456,WHITE=0xfff3f5f7,MUTED=0xffa6b4c0,
             CT=0xff98d7ff,T=0xffff9bbf,WIN=0xff89e5b1,LOSS=0xffff938c;
-    private static final int[] COLUMNS={366,410,454,598,500};
+    private static final int RATING=5;
+    private static final int[] COLUMNS={349,390,432,538,472,607};
     private static final String[] LABELS={"kills","deaths","assists","damage","mvp"};
     private static final String[] PERIODS={"全场","上半场","下半场"};
     private static final DateTimeFormatter DATE=DateTimeFormatter.ofPattern("MM/dd  HH:mm");
@@ -21,7 +23,6 @@ final class ReviewPanel {
         void fill(int x,int y,int x2,int y2,int color);
         void art(int x,int y,int u,int v,int w,int h);
         void face(UUID id,int x,int y,int size);
-        void teamIcon(int x,int y,boolean ct);
         void outcome(int x,int y,char reason,float scale);
         void text(String s,int x,int y,int width,float scale,boolean centered,int color);
         String tr(String key,Object... values);
@@ -36,7 +37,7 @@ final class ReviewPanel {
     private final ListTag games;
     private final Runnable close;
     private final List<Control> controls=new ArrayList<>();
-    private int selected,part,round,sort=3;
+    private int selected,part,round,sort=RATING;
     private boolean ascending;
     private double mx,my;
     private record Control(int x,int y,int w,int h,Runnable action) {
@@ -72,11 +73,15 @@ final class ReviewPanel {
     int selected() {return selected;}
     int round() {return round;}
 
-    private static int theme(CompoundTag game) {
-        int hash=game.getString("map").hashCode();
-        // A stable decorative theme, independent of the date and list order.
-        return (hash^(hash>>>5))&3;
+    private static int teamColor(CompoundTag game,Team team,int period,int view) {
+        if(period==0 && view==0) return WHITE;
+        int number=view>0?view:period==1?1:RoundClock.HALF+1;
+        return team.attacking(game,number)?T:CT;
     }
+    private static int ratingColor(int value) {
+        return value<0?MUTED:value>=120?WIN:value<80?LOSS:WHITE;
+    }
+
     private static String mapName(Surface g,CompoundTag game) {
         String name=game.getString("map");
         return name.isBlank()?g.tr("tab.final"):name;
@@ -98,7 +103,7 @@ final class ReviewPanel {
 
     private void library(Surface g) {
         int page=selected/PER_PAGE,pages=(games.size()+PER_PAGE-1)/PER_PAGE;
-        g.art(5,7,12,336,24,16);
+        g.art(5,7,12,0,24,16);
         g.text(g.tr("menu.review"),35,10,69,1.25f,false,WHITE);
         if(pages>1) {
             for(int dir:new int[]{-1,1}) {
@@ -114,26 +119,24 @@ final class ReviewPanel {
         for(int i=0;i<PER_PAGE && i+page*PER_PAGE<games.size();i++) {
             int index=page*PER_PAGE+i,y=32+47*i;
             var game=games.getCompound(index);
-            int theme=theme(game);
             var rows=game.getList("rows",Tag.TAG_COMPOUND);
             int self=game.getInt("self");
             boolean member=self>=0 && self<rows.size();
-            boolean attack=member && rows.getCompound(self).getBoolean("attack");
-            int t=game.getInt("t"),ct=game.getInt("ct");
-            boolean won=attack==(t>ct),active=index==selected;
+            int a=ReviewStats.score(game,Team.A,0,0),b=ReviewStats.score(game,Team.B,0,0);
+            boolean won=member && (ReviewStats.team(game,rows.getCompound(self))==Team.A)==(a>b);
+            boolean active=index==selected;
             boolean hover=button(0,y,LEFT,44,()->select(index));
-            g.art(0,y,(theme%2)*LEFT,248+theme/2*44,LEFT,44);
-            g.fill(0,y,LEFT,y+44,active?0x18ffbf40:hover?0x12ffffff:0x5a080c12);
+            g.fill(0,y,LEFT,y+44,active?0xff332f26:hover?0xff293540:0xff18212a);
             if(active) {
                 g.fill(0,y,4,y+44,GOLD);
                 g.fill(0,y+43,LEFT,y+44,0x99ffc456);
             }
-            g.text(mapName(g,game),51,y+8,73,1.1f,false,active?GOLD:WHITE);
+            g.text(mapName(g,game),12,y+8,105,1.1f,false,active?GOLD:WHITE);
             if(game.contains("end"))
-                g.label(DATE.format(Instant.ofEpochMilli(game.getLong("end")).atZone(ZoneId.systemDefault())),51,y+27,73,MUTED);
+                g.label(DATE.format(Instant.ofEpochMilli(game.getLong("end")).atZone(ZoneId.systemDefault())),12,y+27,105,MUTED);
             int outcome=member?(won?WIN:LOSS):WHITE;
-            g.text((attack?t:ct)+":"+(attack?ct:t),148,y+7,48,1.35f,true,WHITE);
-            if(member) g.center(result(g,won),148,y+27,47,outcome);
+            g.text(a+":"+b,145,y+7,52,1.35f,true,WHITE);
+            if(member) g.center(result(g,won),145,y+27,52,outcome);
         }
     }
 
@@ -159,12 +162,14 @@ final class ReviewPanel {
 
     private void banner(Surface g,CompoundTag game,CompoundTag self,int period,int view) {
         int mid=(W+MAIN)/2;
-        g.art(MAIN,32,0,theme(game)*62,W-MAIN,62);
-        int ct=ReviewStats.score(game,false,period,view),t=ReviewStats.score(game,true,period,view);
-        for(int dir:new int[]{-1,1}) {
-            int color=dir<0?CT:T,score=dir<0?ct:t;
-            g.teamIcon(mid+dir*108,62,dir<0);
-            g.text(dir<0?"CT":"T",mid+dir*72,54,33,1.55f,true,color);
+        g.fill(MAIN,32,W,94,0xff18212a);
+        g.fill(MAIN,32,W,33,0xff34404c);
+        int a=ReviewStats.score(game,Team.A,period,view),b=ReviewStats.score(game,Team.B,period,view);
+        for(var team:Team.values()) {
+            int dir=team==Team.A?-1:1,score=team==Team.A?a:b;
+            int color=teamColor(game,team,period,view);
+            int x=mid+dir*117;
+            g.text(team.label(),x,52,106,1.65f,true,color);
             g.text(score<0?"-":""+score,mid+dir*30,44,46,3.25f,true,color);
         }
         g.fill(mid-2,51,mid+2,55,0xfff1e5c7);
@@ -174,7 +179,7 @@ final class ReviewPanel {
         if(view>0) caption=g.tr("tab.round",view);
         else if(period>0) caption=PERIODS[period];
         else if(!self.isEmpty()) {
-            boolean won=self.getBoolean("attack")==(t>ct);
+            boolean won=(ReviewStats.team(game,self)==Team.A)==(a>b);
             caption=result(g,won);
             accent=won?WIN:LOSS;
         }
@@ -183,34 +188,36 @@ final class ReviewPanel {
         g.center(caption,mid,76,72,accent);
     }
 
-    private void profile(Surface g,CompoundTag self,int period,int view) {
+    private void profile(Surface g,CompoundTag game,CompoundTag self,int period,int view) {
         if(self.isEmpty()) return;
-        int color=ReviewStats.attack(self,period,view)?T:CT;
+        int color=teamColor(game,ReviewStats.team(game,self),period,view);
         g.fill(0,314,LEFT,H,0xff202932);
         g.fill(0,314,3,H,color);
         avatar(g,self,10,321,28,color);
-        g.label(self.getString("name"),46,322,120,GOLD);
+        g.label(self.getString("name"),46,322,79,GOLD);
         String kda=ReviewStats.stat(self,period,view,0)+" / "+ReviewStats.stat(self,period,view,1)
                 +" / "+ReviewStats.stat(self,period,view,2);
-        g.label(kda,46,338,85,WHITE);
-        g.art(134,337,0,336,11,11);
-        g.center(""+ReviewStats.stat(self,period,view,4),158,338,22,GOLD);
+        g.label(kda,46,338,79,WHITE);
+        int rating=ReviewStats.rating(game,self,period,view);
+        g.fill(126,321,127,349,0xff42515c);
+        g.center("Rating",150,322,43,MUTED);
+        g.text(ReviewStats.displayRating(rating),150,337,43,1.25f,true,ratingColor(rating));
     }
 
-    private void team(Surface g,List<CompoundTag> rows,CompoundTag self,boolean attack,int period,int view,int max) {
-        int y=attack?248:94,color=attack?T:CT;
-        g.fill(MAIN,y,W,y+18,attack?0xff432936:0xff20394d);
+    private void team(Surface g,CompoundTag game,List<CompoundTag> rows,CompoundTag self,Team team,int period,int view,int max) {
+        int y=team==Team.A?94:248,color=teamColor(game,team,period,view);
+        g.fill(MAIN,y,W,y+18,color==WHITE?0xff2b3640:color==T?0xff432936:0xff20394d);
         g.fill(MAIN,y,MAIN+3,y+18,color);
-        g.label(attack?"T":"CT",MAIN+10,y+5,28,color);
-        g.label(g.tr("tab.player"),MAIN+47,y+5,86,color);
+        g.label(team.label(),MAIN+10,y+5,44,color);
+        g.label(g.tr("tab.player"),MAIN+61,y+5,86,color);
         for(int i=0;i<COLUMNS.length;i++) {
-            int k=i,x=COLUMNS[i],w=i==3?72:42;
+            int k=i,x=COLUMNS[i],w=i==3?72:i==RATING?60:40;
             boolean hover=button(x-w/2,y,w,18,()->{
                 ascending=sort==k && !ascending;
                 sort=k;
             });
             if(hover) g.fill(x-w/2,y,x+w/2,y+18,0x23ffffff);
-            g.center(g.tr("tab."+LABELS[i]),x,y+5,w-4,i==sort?GOLD:WHITE);
+            g.center(i==RATING?"Rating":g.tr("tab."+LABELS[i]),x,y+5,w-2,i==sort?GOLD:WHITE);
             if(i==sort) {
                 g.fill(x-4,y+(ascending?16:14),x+4,y+(ascending?17:15),GOLD);
                 g.fill(x-2,y+15,x+2,y+16,GOLD);
@@ -218,7 +225,7 @@ final class ReviewPanel {
         }
         int count=0;
         for(var row:rows) {
-            if(ReviewStats.attack(row,period,view)!=attack) continue;
+            if(ReviewStats.team(game,row)!=team) continue;
             if(count==5) break;
             int top=y+18+count++*18;
             boolean mine=row==self;
@@ -228,18 +235,20 @@ final class ReviewPanel {
             if(mine) g.fill(MAIN,top,MAIN+3,top+17,GOLD);
             g.center("0"+count,MAIN+13,top+5,20,mine?GOLD:0xff81929d);
             avatar(g,row,MAIN+26,top+2,14,color);
-            g.label(row.getString("name"),MAIN+47,top+5,111,mine?GOLD:WHITE);
+            g.label(row.getString("name"),MAIN+47,top+5,98,mine?GOLD:WHITE);
             for(int i=0;i<3;i++) g.center(""+ReviewStats.stat(row,period,view,i),COLUMNS[i],top+5,40,
                     mine?GOLD:i==sort?WHITE:0xffc3cdd4);
             int mvp=ReviewStats.stat(row,period,view,4);
             if(mvp>0) {
-                g.art(488,top+4,0,336,11,11);
-                g.center(""+mvp,507,top+5,16,GOLD);
-            } else g.center("-",500,top+5,22,0xff70808e);
+                g.art(459,top+4,0,0,11,11);
+                g.center(""+mvp,479,top+5,16,GOLD);
+            } else g.center("-",472,top+5,22,0xff70808e);
             int damage=ReviewStats.stat(row,period,view,3);
-            g.fill(531,top+7,573,top+11,0xff091119);
-            if(damage>0) g.fill(531,top+7,531+Math.max(1,Math.round(42f*damage/max)),top+11,mine?GOLD:color);
-            g.center(""+damage,605,top+5,54,mine?GOLD:color);
+            g.fill(496,top+7,526,top+11,0xff091119);
+            if(damage>0) g.fill(496,top+7,496+Math.max(1,Math.round(30f*damage/max)),top+11,mine?GOLD:color);
+            g.center(""+damage,550,top+5,43,mine?GOLD:color);
+            int rating=ReviewStats.rating(game,row,period,view);
+            g.center(ReviewStats.displayRating(rating),COLUMNS[RATING],top+5,55,ratingColor(rating));
         }
     }
 
@@ -298,11 +307,12 @@ final class ReviewPanel {
         int period=view==0?part:0;
         heading(g,game,halves,view);
         banner(g,game,self,period,view);
-        profile(g,self,period,view);
-        var order=Comparator.<CompoundTag>comparingInt(r->ReviewStats.stat(r,period,view,sort));
+        profile(g,game,self,period,view);
+        var order=Comparator.<CompoundTag>comparingInt(r->sort==RATING
+                ?ReviewStats.rating(game,r,period,view):ReviewStats.stat(r,period,view,sort));
         rows.sort(ascending?order:order.reversed());
         int max=Math.max(1,rows.stream().mapToInt(r->ReviewStats.stat(r,period,view,3)).max().orElse(1));
-        team(g,rows,self,false,period,view,max);
-        team(g,rows,self,true,period,view,max);
+        team(g,game,rows,self,Team.A,period,view,max);
+        team(g,game,rows,self,Team.B,period,view,max);
     }
 }

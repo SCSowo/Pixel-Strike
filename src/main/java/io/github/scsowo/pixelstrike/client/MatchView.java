@@ -56,6 +56,7 @@ public final class MatchView {
         game.putInt("ct",last.ct());
         game.putInt("t",last.t());
         game.putInt("self",-1);
+        game.putBoolean("solo",last.solo());
         game.putString("history",last.history());
         var rows=new net.minecraft.nbt.ListTag();
         for(var r:last.rows()) {

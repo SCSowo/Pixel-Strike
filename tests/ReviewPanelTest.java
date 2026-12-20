@@ -5,18 +5,19 @@ import java.util.*;
 
 public class ReviewPanelTest {
     static class Probe implements ReviewPanel.Surface {
-        int ct,t,icons;
+        int a,b,icons;
+        String scoreA,scoreB,personalRating,firstRating;
+        final Set<String> topPlayers=new HashSet<>();
         String firstName,caption;
         @Override public void fill(int x,int y,int x2,int y2,int color) {
             assert x>=0 && y>=0 && x2<=ReviewPanel.W && y2<=ReviewPanel.H;
             assert x<x2 && y<y2;
         }
         @Override public void art(int x,int y,int u,int v,int w,int h) {
-            assert u>=0 && v>=0 && u+w<=458 && v+h<=352;
+            assert u>=0 && v>=0 && u+w<=36 && v+h<=16;
             assert x>=0 && y>=0 && x+w<=ReviewPanel.W && y+h<=ReviewPanel.H;
         }
         @Override public void face(UUID id,int x,int y,int size) {}
-        @Override public void teamIcon(int x,int y,boolean defender) {if(defender) ct++;else t++;}
         @Override public void outcome(int x,int y,char reason,float scale) {
             assert "CBTHD".indexOf(reason)>=0;
             if(y>200) icons++;
@@ -24,6 +25,13 @@ public class ReviewPanelTest {
         @Override public void text(String s,int x,int y,int w,float scale,boolean center,int color) {
             if(y==117 && x==229) firstName=s;
             if(y==76) caption=s;
+            if(y==44 && x==381) scoreA=s;
+            if(y==44 && x==441) scoreB=s;
+            if(y==117 && x==607) firstRating=s;
+            if(y==337 && x==150) personalRating=s;
+            if(s.equals("Team A")) a++;
+            if(s.equals("Team B")) b++;
+            if(y<202 && x==229 && s.startsWith("Player")) topPlayers.add(s);
             assert y>=0 && y+8*scale<=ReviewPanel.H;
             assert x-(center?w/2:0)>=0 && x+(center?w/2:w)<=ReviewPanel.W;
         }
@@ -34,7 +42,8 @@ public class ReviewPanelTest {
     private static Probe draw(ReviewPanel panel,int x,int y) {
         var p=new Probe();
         panel.render(p,x,y);
-        assert p.ct==1 && p.t==1;
+        assert p.a==2 && p.b==2;
+        assert p.topPlayers.equals(Set.of("Player0","Player1","Player2","Player3","Player4"));
         return p;
     }
     private static CompoundTag game() {
@@ -63,6 +72,12 @@ public class ReviewPanelTest {
         var panel=new ReviewPanel(games,()->closed[0]=true);
         var first=draw(panel,-1,-1);
         assert first.icons==25 && first.firstName.equals("Player4");
+        assert first.scoreA.equals("13") && first.scoreB.equals("12");
+        assert first.personalRating.equals("0.78") && first.firstRating.equals("0.81");
+        assert panel.click(607,101);
+        assert draw(panel,-1,-1).firstName.equals("Player0");
+        assert panel.click(607,250);
+        assert draw(panel,-1,-1).firstName.equals("Player4");
         assert panel.click(366,100);
         assert draw(panel,-1,-1).firstName.equals("Player0");
         assert panel.click(366,250);
@@ -72,7 +87,9 @@ public class ReviewPanelTest {
         assert panel.click(623,224) && panel.round()==25;
         assert draw(panel,-1,-1).caption.equals("tab.round25");
         assert panel.click(480,15) && panel.round()==0;
-        assert draw(panel,-1,-1).firstName.equals("Player5");
+        assert draw(panel,-1,-1).firstName.equals("Player0");
+        assert panel.click(546,15);
+        draw(panel,-1,-1);
         assert panel.click(110,55) && panel.round()==0;
         panel.move(-1);
         assert panel.selected()==5;

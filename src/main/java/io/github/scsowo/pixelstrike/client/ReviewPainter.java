@@ -14,10 +14,7 @@ record ReviewPainter(GuiGraphics graphics,Minecraft mc) implements ReviewPanel.S
         graphics.fill(x,y,x2,y2,color);
     }
     @Override public void art(int x,int y,int u,int v,int w,int h) {
-        graphics.blit(ATLAS,x,y,(float)u,(float)v,w,h,458,352);
-    }
-    @Override public void teamIcon(int x,int y,boolean ct) {
-        RoundBanner.icon(graphics,x,y,ct,2f);
+        graphics.blit(ATLAS,x,y,(float)u,(float)v,w,h,36,16);
     }
     @Override public void outcome(int x,int y,char reason,float scale) {
         RoundBanner.outcome(graphics,x,y,reason,scale);

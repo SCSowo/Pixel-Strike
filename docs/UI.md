@@ -6,6 +6,18 @@ F6 房间看 ArenaScreen，购买看 ShopScreen，TAB 排版看 BoardLayout 和 
 
 观战卡由 `WatchView` 显示头像、当前武器和生命值。`UtilityView` 在世界渲染时绘制投掷物和烟雾，`FogVolume` 按主视轴从远到近绘制 33 层，同一体素的四个顶点使用相同颜色，明暗分级，透明度连续变化。保留场景深度测试。验证时检查烟内视角、斜角穿烟和多团重叠。
 
-F6 战绩回顾和仅保存在客户端的上场比赛共用 `PersonalScreen`、`ReviewPanel` 和 `ReviewPainter`。比分两侧复用 `RoundBanner.icon` 的原版剪刀和 TNT，时间线复用 `RoundBanner.outcome`。图集 `textures/gui/review.png` 只包含按地图名称选择的装饰场景、星标和标题纹样。左栏可滚轮切换比赛，点击表头可调整排序，悬停回合号预览，点击固定，再次点击返回全场。缺少逐回合统计时只呈现已有信息。
+## 对局回顾
 
-`ReviewStats` 计算换边与分段统计。新记录由 `MatchArchive` 在每回合评完 MVP 后保存累计值，点选底部回合图标时按相邻两次累计值计算当回合数据。第 13 回合起，比分和队伍按换边后的阵营展示。旧记录缺少 `history` 时隐藏逐回合选择，缺少 `half` 时仅显示全场。
+F6 战绩回顾和仅保存在客户端的上场比赛共用 `PersonalScreen`、`ReviewPanel` 和 `ReviewPainter`。列表显示存档中的场地名称或槽位，图集只提供标题纹样和 MVP 星标。中间的回合条仍按当时的攻守方显示胜负，图标沿用 `RoundBanner.outcome`。滚轮切换比赛，悬停回合号预览，点击固定，再次点击返回全场。
+
+Team A 是开局进攻的队伍，Team B 是开局防守的队伍。队员和比分顺序在全场、半场和单回合间保持一致。全场使用中性色，分段时用粉色和淡蓝色标记当时的攻守方。第 12 回合结束后，`RoundClock.switchSides` 会交换双方比分，`RoundDemo.switchTeams` 会交换阵营。`ReviewStats` 按终局阵营还原队伍，按每回合实际阵营归集胜场。单人练习不换边。
+
+## Rating
+
+回顾默认按队内 Rating 从高到低排列，点击表头可切换顺序。Rating 只影响显示。选定范围内的统计量分别为击杀 K、死亡 D、助攻 A、总伤害 DMG、MVP 次数和回合数 R。Pixel Strike 的计算式为
+
+`max(0, 0.60 + (0.50 × (K − D) + 0.30 × A + 0.004 × DMG + 0.40 × MVP) / R)`
+
+先汇总再保留两位小数。击杀与死亡相等、每回合平均 75 伤害、0.2 次助攻、0.1 次 MVP 时为 1.00。达到 1.20 显示绿色，低于 0.80 显示红色。
+
+`MatchArchive` 在每回合评完 MVP 后保存累计值，单回合统计取相邻累计值之差。旧记录缺少 `history` 时以双方终局比分之和计算回合数，仍可计算全场 Rating。缺少 `half` 时隐藏半场选项，缺少 `rounds` 时禁用单回合选择。数据不足以计算时显示短横线。
