@@ -1,0 +1,30 @@
+// Standalone main methods, including Java assertions. Terrain fixtures stay local.
+def cases = fileTree('tests') {
+    include '*Test.java'
+    exclude 'TerrainTest.java', 'GlassRulesTest.java'
+}.files.sort { it.name }
+def output = layout.buildDirectory.dir('regression-classes')
+def dependenciesForTests = sourceSets.main.output + sourceSets.main.compileClasspath
+def compileCases = tasks.register('compileRegression', JavaCompile) {
+    dependsOn 'classes'
+    source cases
+    classpath = dependenciesForTests
+    destinationDirectory.set(output)
+}
+def checks = cases.collect { sourceFile ->
+    def name = sourceFile.name - '.java'
+    def declaration = (sourceFile.getText('UTF-8') =~ /(?m)^package\s+([\w.]+);/)
+    def qualified = declaration.find() ? declaration.group(1) + '.' + name : name
+    tasks.register("run${name}", JavaExec) {
+        dependsOn compileCases
+        classpath = files(output) + dependenciesForTests
+        mainClass.set(qualified)
+        enableAssertions = true
+        if (name == 'ArenaTest') workingDir project.file('build')
+    }
+}
+tasks.register('regressionTest') {
+    group = 'verification'
+    dependsOn checks
+    doLast { println "Passed ${checks.size()} regression suites" }
+}
