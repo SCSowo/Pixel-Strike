@@ -21,6 +21,7 @@ public class FogVolumeTest {
         volume.prepare();
         assert volume.color(center)==0;
         assert volume.color(center+3)>>>24>0;
+        assert (volume.color(center+3)>>>8&15)==0 : "voxel shade must be quantized";
         assert volume.color(0)==0;
         for(int i=0;i<3;i++) volume.tick();
         volume.prepare();

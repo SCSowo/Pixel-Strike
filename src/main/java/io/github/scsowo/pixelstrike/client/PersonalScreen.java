@@ -6,25 +6,26 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.nbt.*;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
-import java.time.*;
-import java.time.format.DateTimeFormatter;
 import java.util.*;
 
 final class PersonalScreen extends Screen {
     private static final int W=540,H=296,BLUE=0xff97d9ff,PINK=0xffff9abb,MINT=0xff72ead1,
             TEXT=0xffe8f2ff,DIM=0xffa1b6c9;
     private final CompoundTag data;
-    private final boolean archive;
-    private int selected,section,page;
+    private final ReviewPanel review;
+    private final Screen parent;
+    private int selected,page;
     private double u,v;
     private Runnable click;
-    private static final DateTimeFormatter DATE=DateTimeFormatter.ofPattern("MM/dd  HH:mm");
     private static final String[] GROUP={"pistols","smgs","rifles"};
 
-    PersonalScreen(CompoundTag data) {
+    PersonalScreen(CompoundTag data) {this(data,null);}
+    PersonalScreen(CompoundTag data,Screen parent) {
         super(Component.translatable("pixelstrike.menu."+("records".equals(data.getString("msg"))?"review":"loadout")));
         this.data=data;
-        archive="records".equals(data.getString("msg"));
+        this.parent=parent;
+        review="records".equals(data.getString("msg"))
+                ?new ReviewPanel(data.getList("games",Tag.TAG_COMPOUND),this::onClose):null;
         selected=data.getInt("code")%10;
     }
     static void load(int code,String key) {
@@ -32,11 +33,25 @@ final class PersonalScreen extends Screen {
     }
     @Override public boolean isPauseScreen(){return false;}
     @Override public void onClose(){
+        if(parent!=null) {minecraft.setScreen(parent);return;}
         super.onClose();
         PixelStrikeNetwork.CHANNEL.sendToServer(new ArenaPackets.Request("open",0,""));
     }
     @Override public void tick(){if(ShopScreen.enrolled()) minecraft.setScreen(null);}
+    private float reviewScale() {
+        return Math.min((width-12f)/ReviewPanel.W,(height-12f)/ReviewPanel.H);
+    }
+    private double localX(double x) {return (x-width*.5)/reviewScale()+ReviewPanel.W*.5;}
+    private double localY(double y) {return (y-height*.5)/reviewScale()+ReviewPanel.H*.5;}
+    @Override public boolean mouseScrolled(double x,double y,double amount) {
+        if(review!=null && localX(x)>=0 && localX(x)<ReviewPanel.LEFT && amount!=0) {
+            review.move(amount<0?1:-1);
+            return true;
+        }
+        return super.mouseScrolled(x,y,amount);
+    }
     @Override public boolean mouseClicked(double x,double y,int button) {
+        if(review!=null) return button==0 && review.click(localX(x),localY(y));
         if(button!=0 || click==null) return false;
         var run=click;
         click=null;
@@ -58,6 +73,16 @@ final class PersonalScreen extends Screen {
     }
     @Override public void render(GuiGraphics g,int mx,int my,float partial) {
         renderBackground(g);
+        if(review!=null) {
+            float s=reviewScale();
+            var pose=g.pose();
+            pose.pushPose();
+            pose.translate((width-ReviewPanel.W*s)/2,(height-ReviewPanel.H*s)/2,0);
+            pose.scale(s,s,1);
+            review.render(new ReviewPainter(g,minecraft),localX(mx),localY(my));
+            pose.popPose();
+            return;
+        }
         float scale=Math.min(1.25f,Math.min((width-12f)/W,(height-12f)/H));
         float x=(width-W*scale)/2,y=(height-H*scale)/2;
         u=(mx-x)/scale; v=(my-y)/scale; click=null;
@@ -68,7 +93,7 @@ final class PersonalScreen extends Screen {
         g.fill(0,0,W,1,MINT);
         g.drawString(font,title,14,14,TEXT,false);
         tab(g,"ESC",483,8,44,false,DIM,this::onClose);
-        if(archive) records(g); else loadout(g);
+        loadout(g);
         pose.popPose();
     }
     private void loadout(GuiGraphics g) {
@@ -114,102 +139,5 @@ final class PersonalScreen extends Screen {
         g.renderItem(stack,x+6,y+12);
         label(g,stack.getHoverName().getString(),x+30,y+8,w-32,TEXT);
         label(g,"$"+entry.getInt("price"),x+30,y+23,w-32,MINT);
-    }
-    private int round;
-    private void selectGame(int index) {
-        selected=index;
-        page=index/6;
-        section=round=0;
-    }
-    private int value(CompoundTag row,int index) {
-        return ReviewStats.stat(row,section,round,index);
-    }
-    private void records(GuiGraphics g) {
-        var games=data.getList("games",Tag.TAG_COMPOUND);
-        if(games.isEmpty()) return;
-        for(int i=0;i<6 && page*6+i<games.size();i++) {
-            int k=page*6+i,y=36+i*42;
-            var game=games.getCompound(k);
-            var self=game.getList("rows",Tag.TAG_COMPOUND).getCompound(game.getInt("self"));
-            int t=game.getInt("t"),ct=game.getInt("ct");
-            boolean attack=self.getBoolean("attack"),won=attack==(t>ct);
-            int accent=won?MINT:PINK;
-            box(g,12,y,146,39,k==selected,accent,()->selectGame(k));
-            label(g,game.getString("map"),19,y+6,84,TEXT);
-            String score=(attack?t:ct)+" : "+(attack?ct:t);
-            g.drawString(font,score,151-font.width(score),y+6,accent,false);
-            label(g,DATE.format(Instant.ofEpochMilli(game.getLong("end")).atZone(ZoneId.systemDefault())),19,y+22,85,DIM);
-            label(g,won?"胜利":"败北",123,y+22,34,accent);
-        }
-        if(page>0) tab(g,"<",100,8,26,false,DIM,()->selectGame((page-1)*6));
-        if((page+1)*6<games.size()) tab(g,">",132,8,26,false,DIM,()->selectGame((page+1)*6));
-        var game=games.getCompound(selected);
-        int secs=game.getInt("seconds");
-        label(g,game.getString("map"),172,13,93,TEXT);
-        label(g,String.format(Locale.ROOT,"%d:%02d",secs/60,secs%60),268,13,45,DIM);
-        var list=game.getList("rows",Tag.TAG_COMPOUND);
-        var self=list.getCompound(game.getInt("self"));
-        var rows=new ArrayList<CompoundTag>();
-        for(var n:list) rows.add((CompoundTag)n);
-        if(rows.isEmpty()) return;
-        boolean halves=rows.stream().allMatch(r->r.getIntArray("half").length==5);
-        for(int i=0;i<(halves?3:1);i++) {
-            int k=i;
-            tab(g,List.of("全场","上半场","下半场").get(i),316+i*53,8,50,round==0 && section==i,MINT,
-                    ()->{section=k;round=0;});
-        }
-
-        g.fillGradient(170,34,528,58,0xff233950,0xff162a3c);
-        if(self.hasUUID("id")) MatchView.face(g,minecraft,self.getUUID("id"),175,38,16);
-        label(g,self.getString("name"),196,42,91,MINT);
-        label(g,value(self,0)+" / "+value(self,1)+" / "+value(self,2),291,42,84,TEXT);
-        if(round>0) label(g,Component.translatable("pixelstrike.tab.round",round).getString(),375,42,67,DIM);
-        for(int side=0;side<2;side++) {
-            int color=side==0?BLUE:PINK;
-            int score=ReviewStats.score(game,side==1,section,round);
-            String text=side==0?"CT":"T";
-            if(score>=0) text+=" "+score;
-            g.drawCenteredString(font,text,462+side*43,42,color);
-        }
-
-        int[] columns={330,367,404,450,505};
-        String[] labels={"击杀","死亡","助攻","伤害","MVP"};
-        rows.sort(Comparator.<CompoundTag>comparingInt(r->value(r,3)).reversed());
-        int max=Math.max(1,value(rows.get(0),3));
-        for(int side=0;side<2;side++) {
-            int y=61+side*101,color=side==0?BLUE:PINK;
-            g.fill(170,y,528,y+15,0x30000000|(color&0xffffff));
-            label(g,(side==0?"CT":"T")+"    玩家",177,y+3,136,color);
-            for(int i=0;i<5;i++) g.drawCenteredString(font,labels[i],columns[i],y+3,DIM);
-            y+=16;
-            for(var row:rows) {
-                if(ReviewStats.attack(row,section,round)!=(side==1)) continue;
-                boolean mine=row==self;
-                g.fill(170,y,528,y+15,mine?0xff294560:0xff132233);
-                g.fill(170,y,172,y+15,mine?MINT:color);
-                if(row.hasUUID("id")) MatchView.face(g,minecraft,row.getUUID("id"),176,y+2,11);
-                label(g,row.getString("name"),192,y+3,116,mine?MINT:TEXT);
-                g.fill(425,y+13,425+(int)(50.0*value(row,3)/max),y+14,color);
-                for(int i=0;i<5;i++) g.drawCenteredString(font,""+value(row,i),columns[i],y+3,i==3?color:TEXT);
-                y+=16;
-            }
-        }
-        String history=game.getString("history");
-        if(history.isEmpty()) return;
-        label(g,Component.translatable("pixelstrike.tab.history").getString(),171,271,39,DIM);
-        for(int i=0;i<Math.min(history.length(),25);i++) {
-            int n=i+1,x=213+12*i+(i>=12?5:0)+(i>=24?5:0);
-            char reason=history.charAt(i);
-            int color=ReviewStats.attackWon(reason)?PINK:BLUE;
-            box(g,x,264,11,23,round==n,color,()->{round=round==n?0:n;section=0;});
-            g.fill(x,285,x+11,287,color);
-            RoundBanner.outcome(g,x+5,272,reason,.6f);
-            var pose=g.pose();
-            pose.pushPose();
-            pose.translate(x+5.5f,278,0);
-            pose.scale(.65f,.65f,1);
-            g.drawCenteredString(font,""+n,0,0,round==n?MINT:TEXT);
-            pose.popPose();
-        }
     }
 }

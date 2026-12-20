@@ -159,22 +159,23 @@ public final class UtilityView {
         int du=stride[(axis+1)%3],dv=stride[(axis+2)%3];
         for(int s=0;s<N;s++) {
             int k=reverse?N-1-s:s;
-            for(int j=0;j<N-1;j++) for(int i=0;i<N-1;i++) {
-                int at=k*stride[axis]+j*dv+i*du;
-                int c0=v.color(at),c1=v.color(at+du),c2=v.color(at+du+dv),c3=v.color(at+dv);
-                if(((c0|c1|c2|c3)>>>24)==0) continue;
-                vertex(b,m,axis,k,i,j,c0);
-                vertex(b,m,axis,k,i+1,j,c1);
-                vertex(b,m,axis,k,i+1,j+1,c2);
-                vertex(b,m,axis,k,i,j+1,c3);
+            for(int j=0;j<N;j++) for(int i=0;i<N;i++) {
+                int color=v.color(k*stride[axis]+j*dv+i*du);
+                if((color>>>24)==0) continue;
+                // Flat faces span half a sample either side of the density point.
+                // Interpolating adjacent corners would blur the block silhouette.
+                vertex(b,m,axis,k,i,j,color);
+                vertex(b,m,axis,k,i+1,j,color);
+                vertex(b,m,axis,k,i+1,j+1,color);
+                vertex(b,m,axis,k,i,j+1,color);
             }
         }
     }
     private static void vertex(BufferBuilder b,Matrix4f m,int axis,int k,int i,int j,int color) {
-        float d=coord(k),u=coord(i),v=coord(j);
+        float d=coord(k),u=coord(i)-STEP*.5f,v=coord(j)-STEP*.5f;
         if(axis==0) b.vertex(m,d,u,v);
         else if(axis==1) b.vertex(m,v,d,u);
         else b.vertex(m,u,v,d);
-        b.color(color==0?0x92979d:color).endVertex();
+        b.color(color).endVertex();
     }
 }

@@ -29,7 +29,7 @@ public final class MatchView {
     private record Frag(String from,String gun,String to,boolean attacker,long time) {}
     private static final java.util.Deque<Frag> feed=new java.util.ArrayDeque<>();
     static void face(GuiGraphics g,Minecraft mc,java.util.UUID id,int x,int y,int size) {
-        var info=mc.getConnection().getPlayerInfo(id);
+        var info=mc.getConnection()==null?null:mc.getConnection().getPlayerInfo(id);
         PlayerFaceRenderer.draw(g,info==null?DefaultPlayerSkin.getDefaultSkin(id):info.getSkinLocation(),x,y,size);
     }
     private static String weapon(String id) {
@@ -51,16 +51,29 @@ public final class MatchView {
     static boolean reviewable() {return last!=null;}
     static void review(net.minecraft.client.gui.screens.Screen parent) {
         if(last==null) return;
-        var saved=last;
-        Minecraft.getInstance().setScreen(new net.minecraft.client.gui.screens.Screen(Component.literal("战绩回顾")) {
-            @Override public void render(GuiGraphics g,int x,int y,float partial) {
-                renderBackground(g);
-                draw(g,Minecraft.getInstance(),saved,true);
-                g.drawCenteredString(font,"战绩回顾    /    ESC 返回",width/2,Math.max(3,height/12-7),WHITE);
-            }
-            @Override public boolean isPauseScreen() {return false;}
-            @Override public void onClose() {minecraft.setScreen(parent);}
-        });
+        var mc=Minecraft.getInstance();
+        var game=new net.minecraft.nbt.CompoundTag();
+        game.putInt("ct",last.ct());
+        game.putInt("t",last.t());
+        game.putInt("self",-1);
+        game.putString("history",last.history());
+        var rows=new net.minecraft.nbt.ListTag();
+        for(var r:last.rows()) {
+            var row=new net.minecraft.nbt.CompoundTag();
+            row.putUUID("id",r.id());
+            row.putString("name",r.name());
+            row.putBoolean("attack",r.attacker());
+            row.putIntArray("total",new int[]{r.kills(),r.deaths(),r.assists(),r.damage(),r.awards()});
+            if(mc.player!=null && r.id().equals(mc.player.getUUID())) game.putInt("self",rows.size());
+            rows.add(row);
+        }
+        game.put("rows",rows);
+        var games=new net.minecraft.nbt.ListTag();
+        games.add(game);
+        var data=new net.minecraft.nbt.CompoundTag();
+        data.putString("msg","records");
+        data.put("games",games);
+        mc.setScreen(new PersonalScreen(data,parent));
     }
     private static boolean finalScore(MatchBoard b) {
         return b!=null && b.result() && Math.max(b.ct(),b.t())>=RoundClock.TARGET;
@@ -250,7 +263,7 @@ public final class MatchView {
         g.pose().pushPose();
         try {
             g.pose().setIdentity();
-            draw(g,mc,board,false);
+            draw(g,mc,board);
             g.flush();
         } finally {
             g.pose().popPose();
@@ -261,20 +274,20 @@ public final class MatchView {
                     e.getGuiGraphics().guiWidth(),e.getGuiGraphics().guiHeight());
         }
     }
-    private static void draw(GuiGraphics g,Minecraft mc,MatchBoard b,boolean review) {
+    private static void draw(GuiGraphics g,Minecraft mc,MatchBoard b) {
         var font=mc.font;
         int ct=(int)b.rows().stream().filter(r -> !r.attacker()).count();
         int slots=Math.max(b.solo() ? 1 : 5,Math.max(ct,b.rows().size()-ct));
         int section=slots*17+14;
         int h=51+section*(b.solo() ? 1 : 2)+41;
-        var layout=BoardLayout.fit(g.guiWidth(),g.guiHeight(),h,review,ShopScreen.hasReport());
+        var layout=BoardLayout.fit(g.guiWidth(),g.guiHeight(),h,false,ShopScreen.hasReport());
         float s=layout.scale();
         long now=net.minecraft.Util.getMillis();
         if (opened<0) opened=now;
         float slide=Math.max(0,1-(now-opened)/140f);
         var pose=g.pose();
         pose.pushPose();
-        if(!review) ShopScreen.report(g,mc,layout);
+        ShopScreen.report(g,mc,layout);
         pose.translate(layout.left(),layout.top()-Math.round(8*slide*slide*s),250);
         pose.scale(s,s,1);
         g.fillGradient(0,0,W,h,0xf3111924,0xf1090d16);
