@@ -117,9 +117,14 @@ public final class Guards {
         for(var g:live.values()) if(g.t) {g.pack=pack; return;}
     }
     static boolean defuse(boolean free) {
+        boolean sounded=false;
         for(var g:live.values()) if(!g.t && g.isAlive()) {
-            if(!free || !g.closeToBomb()) g.progress=0;
-            else if(++g.progress>=(g.loadout.kit()?100:200)) {RoundDemo.botDefused(g.key);return true;}
+            if(!free || !g.closeToBomb()) {g.progress=0;continue;}
+            int duration=g.loadout.kit()?HoldClock.KIT_DURATION:HoldClock.DURATION;
+            // Several defenders can arrive at the same tick. Play only one set of tool sounds.
+            if(!sounded) C4Sound.defuse((net.minecraft.server.level.ServerLevel)g.level(),g.progress,duration);
+            sounded=true;
+            if(++g.progress>=duration) {RoundDemo.botDefused(g.key);return true;}
         }
         return false;
     }
@@ -363,6 +368,7 @@ public final class Guards {
                         && scavenge()) return;
                 if(site==null || RoundDemo.atSite(blockPosition())) {
                     hold("plant");
+                    C4Sound.plant(w,position(),progress);
                     if(++progress>=C4Item.PLANT_TICKS) DemoC4.plant(w,key,position().add(0,.5,0),DemoC4.DEFAULT_SECONDS);
                 } else {progress=0;travel("plant-route",goal,1.4);}
                 return;

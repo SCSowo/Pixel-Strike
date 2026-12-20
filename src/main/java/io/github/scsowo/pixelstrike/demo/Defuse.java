@@ -61,10 +61,9 @@ public final class Defuse {
         if (message.action() != ObjectivePackets.PRESS || owner != null || !valid(player) || !aimed(player)) return;
         owner = player;
         RoundDemo.attempt(player);
-        level.playSound(null, DemoC4.center().x, DemoC4.center().y, DemoC4.center().z,
-                net.minecraft.sounds.SoundEvents.TRIPWIRE_CLICK_ON, net.minecraft.sounds.SoundSource.BLOCKS,0.8f,1.2f);
         clock.start(player.getOffhandItem().is(Items.SHEARS)
                 || player.getInventory().items.stream().anyMatch(stack -> stack.is(Items.SHEARS)));
+        C4Sound.defuse(level,0,clock.duration());
         player.setSprinting(false);
         sync();
     }
@@ -90,6 +89,7 @@ public final class Defuse {
                 if (!done) sync();
                 return done;
             }
+            C4Sound.defuse(level,clock.progress(),clock.duration());
             owner.setSprinting(false);
         }
         if (DemoC4.ticksLeft() % 10 == 0) sync();
