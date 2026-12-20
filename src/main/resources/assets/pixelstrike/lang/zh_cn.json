@@ -1,5 +1,6 @@
 {
   "pixelstrike.menu.loadout": "出战配枪",
+  "pixelstrike.menu.musicKit": "音乐盒",
   "pixelstrike.menu.review": "战绩回顾",
   "pixelstrike.menu.back": "返回房间",
   "pixelstrike.menu.done": "完成",
@@ -66,6 +67,7 @@
   "pixelstrike.tab.assists": "助攻数",
   "pixelstrike.tab.damage": "伤害",
   "pixelstrike.tab.mvp": "MVP",
+  "pixelstrike.tab.lossBonus": "战败补偿",
   "pixelstrike.tab.history": "回合",
   "pixelstrike.tab.alive": "存活：%s/%s",
   "pixelstrike.menu.title": "选择队伍",

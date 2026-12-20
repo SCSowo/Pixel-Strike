@@ -37,22 +37,24 @@ public class PauseShopTest {
         clock.plant();
         assert Wallet.window(clock)==0;
         var w=new Wallet();
-        assert w.cash==800;
+        assert w.cash==800 && w.lossLevel()==1;
         var time=RoundClock.Outcome.TIME;
         for (int amount:new int[]{1900,2400,2900,3400,3400}) {
             int old=w.cash;
+            assert amount==1400+500*w.lossLevel();
             w.finish(false,time,true,false,0);
             assert w.cash==old+amount;
         }
         w.finish(true,time,false,true,0);
-        assert w.cash==16000;
+        assert w.cash==16000 && w.lossLevel()==3;
         w.cash=0;
         w.finish(false,time,true,false,0);
         assert w.cash==2900;
         w.finish(false,time,true,true,0);
-        assert w.cash==2900;
+        assert w.cash==2900 && w.lossLevel()==4;
         w=new Wallet();
         w.finish(true,time,false,true,3);
+        assert w.lossLevel()==0;
         assert w.cash==4200;
         w.finish(false,RoundClock.Outcome.DEFUSED,true,false,0);
         assert w.cash==6200;

@@ -83,7 +83,7 @@ final class ReviewPanel {
         return value<0?MUTED:value>=120?WIN:value<80?LOSS:WHITE;
     }
 
-    private static String mapName(Surface g,CompoundTag game) {
+    static String mapName(Surface g,CompoundTag game) {
         String name=game.getString("map");
         if(!name.isBlank()) return name;
         if(!game.contains("slot",Tag.TAG_INT)) return g.tr("tab.final");

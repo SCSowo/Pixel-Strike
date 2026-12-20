@@ -21,8 +21,22 @@ final class TeamRadar {
         return delta.lengthSqr()<=160*160 && facing.dot(delta.normalize())>=0.64;
     }
 
-    private static void add(ListTag dots,int id,Vec3 pos,int kind) {
+    static void add(ListTag dots,int id,Vec3 pos,int kind) {
         dots.add(new IntArrayTag(new int[]{id,(int)Math.round(pos.x*8),(int)Math.round(pos.z*8),kind}));
+    }
+
+    // Only RoundDemo's non-participant audience may receive the full set of dots.
+    static void broadcast(CompoundTag arena,List<ServerPlayer> audience,ListTag dots,int round) {
+        var data=arena.copy();
+        data.remove("corner");
+        data.putInt("round",round);
+        data.putBoolean("broadcast",true);
+        data.putBoolean("locked",true);
+        data.putBoolean("planted",DemoC4.isActive());
+        if(DemoC4.isActive()) add(dots,-1,DemoC4.center(),2);
+        data.put("dots",dots);
+        var message=new ArenaPackets.Radar(data);
+        for(var viewer:audience) ArenaPackets.send(viewer,message);
     }
 
     static void send(CompoundTag arena,List<ServerPlayer> audience,List<ServerPlayer> alive,

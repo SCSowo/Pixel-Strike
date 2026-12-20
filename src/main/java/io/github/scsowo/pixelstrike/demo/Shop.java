@@ -274,9 +274,21 @@ public final class Shop {
                 result.weapon().hasTag()?result.weapon().getTag().getString("GunId"):"none",a.points,a.helmet,kit);
         return result;
     }
+    // Teammates advance together, including players who saved on a timeout. Never expose balances here.
+    static void lossLevels(CompoundTag tag,Map<UUID,Boolean> teams) {
+        for(var side:teams.entrySet()) {
+            String key=side.getValue()?"tLoss":"ctLoss";
+            if(tag.contains(key)) continue;
+            var wallet=accounts.get(side.getKey());
+            if(wallet!=null) tag.putInt(key,wallet.lossLevel());
+        }
+    }
+
     static void balance(UUID id,CompoundTag tag) {
         var w=accounts.get(id);
         if(w!=null) tag.putInt("cash",w.cash);
+        var vest=armor.get(id);
+        if(vest!=null) tag.putInt("armor",vest.points);
     }
     static int credit(UUID id,int amount) {
         var wallet=accounts.get(id);
@@ -515,6 +527,7 @@ public final class Shop {
         var tag=new CompoundTag();
         tag.putBoolean("paused",RoundDemo.paused());
         tag.putInt("cash",accounts.get(p.getUUID()).cash);
+        tag.put("board",RoundDemo.boardInfo(p));
         RoundDemo.report(p,tag);
         tag.putInt("ticks",RoundDemo.buyTime(p));
         tag.putString("team",RoundDemo.team(p));

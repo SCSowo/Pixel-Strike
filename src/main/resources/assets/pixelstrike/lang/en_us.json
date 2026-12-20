@@ -1,5 +1,6 @@
 {
   "pixelstrike.menu.loadout": "Loadout",
+  "pixelstrike.menu.musicKit": "Music Kit",
   "pixelstrike.menu.review": "Last match",
   "pixelstrike.menu.back": "Back",
   "pixelstrike.menu.done": "Done",
@@ -66,6 +67,7 @@
   "pixelstrike.tab.assists": "Assists",
   "pixelstrike.tab.damage": "DMG",
   "pixelstrike.tab.mvp": "MVP",
+  "pixelstrike.tab.lossBonus": "Loss Bonus",
   "pixelstrike.tab.history": "rounds",
   "pixelstrike.tab.alive": "Alive: %s/%s",
   "pixelstrike.menu.title": "CHOOSE TEAM",

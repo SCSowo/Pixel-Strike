@@ -13,9 +13,23 @@ final class RoundStrip {
         boolean hover(int left,int top,int width,int number);
     }
 
+    static void drawBoard(ReviewPanel.Surface g,int right,int y,String history,int ct,int t) {
+        boolean show=ct>=0 && ct<=4 && t>=0 && t<=4;
+        draw(g,0,show?right-50:right,y,history,0,null);
+        if(!show) return;
+        g.fill(right-57,y+5,right-56,y+33,0x7898aec4);
+        g.text(g.tr("tab.lossBonus"),right-31,y+15,50,.9f,true,WHITE);
+        for(int i=0;i<4;i++) {
+            int x=right-52+i*11;
+            g.fill(x,y+7,x+9,y+9,i<ct?CT:0xff414b56);
+            g.fill(x,y+29,x+9,y+31,i<t?T:0xff414b56);
+        }
+    }
+
     static int draw(ReviewPanel.Surface g,int left,int right,int y,String history,int selected,Target target) {
         int start=right-12-TRACK_WIDTH;
-        g.label(g.tr("tab.history"),left+13,y+14,start-left-17,0xffadbdcb);
+        if(start-left<52) g.text(g.tr("tab.history"),left+7,y+15,start-left-9,.8f,false,0xffadbdcb);
+        else g.label(g.tr("tab.history"),left+13,y+14,start-left-17,0xffadbdcb);
         int preview=selected;
         for(int i=0;i<RoundClock.MAX_ROUNDS;i++) {
             int x=start+i*STEP+(i>=RoundClock.HALF?GAP:0)+(i>=2*RoundClock.HALF?GAP:0);

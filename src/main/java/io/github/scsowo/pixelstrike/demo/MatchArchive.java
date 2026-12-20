@@ -73,6 +73,11 @@ public final class MatchArchive {
         return copy;
     }
 
+    static void putMap(CompoundTag target,CompoundTag arena) {
+        target.putInt("slot",slot);
+        target.putString("map",arena.getString("name"));
+    }
+
     static void snapshot(ServerLevel level,CompoundTag arena,List<MatchBoard.Row> rows,RoundClock clock) {
         if(saved || (!clock.finished() && first!=null)) return;
         var current=new CompoundTag();
@@ -80,8 +85,7 @@ public final class MatchArchive {
         if(!clock.finished()) {first=current;return;}
         saved=true;
         var game=new CompoundTag();
-        game.putInt("slot",slot);
-        game.putString("map",arena.getString("name"));
+        putMap(game,arena);
         game.putLong("end",System.currentTimeMillis());
         game.putInt("seconds",(int)((game.getLong("end")-start)/1000));
         game.putString("history",history);

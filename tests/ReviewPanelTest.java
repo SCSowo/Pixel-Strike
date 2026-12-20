@@ -74,8 +74,14 @@ public class ReviewPanelTest {
         class Strip extends Probe {
             final List<Integer> slots=new ArrayList<>(),dividers=new ArrayList<>();
             final List<String> outcomes=new ArrayList<>();
+            int ct,t,segments;
             @Override public void fill(int x,int y,int x2,int y2,int color) {
                 super.fill(x,y,x2,y2,color);
+                if(x2-x==9 && y2-y==2) {
+                    segments++;
+                    if(y==7 && color==UiStyle.CT) ct++;
+                    if(y==29 && color==UiStyle.T) t++;
+                }
                 if(y==18 && y2==20 && x2-x==13) slots.add(x);
                 if(y==5 && y2==33 && x2-x==1) dividers.add(x);
             }
@@ -94,6 +100,16 @@ public class ReviewPanelTest {
         for(int i=0;i<25;i++)
             assert tab.slots.get(i)==89+i*15+(i>=12?5:0)+(i>=24?5:0);
 
+        for(int ct=0;ct<=4;ct++) {
+            var live=new Strip();
+            RoundStrip.drawBoard(live,484,0,history,ct,4-ct);
+            assert live.ct==ct && live.t==4-ct && live.segments==8;
+            assert live.outcomes.equals(tab.outcomes);
+            assert live.slots.equals(tab.slots.stream().map(x->x-50).toList());
+        }
+        var legacy=new Strip();
+        RoundStrip.drawBoard(legacy,484,0,history,-1,2);
+        assert legacy.segments==0 && legacy.slots.equals(tab.slots);
         var empty=new Strip();
         assert RoundStrip.draw(empty,0,484,0,"",0,null)==0;
         assert empty.slots.equals(tab.slots) && empty.outcomes.isEmpty();

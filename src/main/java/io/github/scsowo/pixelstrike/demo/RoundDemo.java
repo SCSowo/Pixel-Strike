@@ -266,6 +266,14 @@ public final class RoundDemo {
         return !solo && !id.equals(p.getUUID()) && !out.contains(id) && teams.containsKey(id)
                 && teams.get(id).equals(teams.get(p.getUUID()));
     }
+    static CompoundTag boardInfo(ServerPlayer viewer) {
+        var info=new CompoundTag();
+        MatchArchive.putMap(info,arena);
+        info.putBoolean("nevada",MusicKit.nevada(viewer));
+        if(!solo) Shop.lossLevels(info,teams);
+        return info;
+    }
+
     static void report(ServerPlayer p,CompoundTag tag) {
         if(clock.phase==READY) {
             tag.put("report",DamageReport.previous(p.getUUID()));
@@ -304,16 +312,21 @@ public final class RoundDemo {
 
     private static final Set<UUID> viewers=new HashSet<>();
     static boolean watchingArena(ServerPlayer p) {
-        return !solo && !enrolled(p) && p.serverLevel()==level && (p.getAbilities().flying || p.isSpectator())
+        return running() && !solo && !enrolled(p) && p.serverLevel()==level && (p.getAbilities().flying || p.isSpectator())
                 && Arena.inside(arena.getIntArray("bounds"),p.blockPosition(),true);
     }
+    private static void endBroadcast(ServerPlayer p) {
+        MatchBoard.EMPTY.send(p);
+        ArenaPackets.send(p,new ArenaPackets.Radar(new CompoundTag()));
+    }
+
     private static void broadcastView() {
         var audience=level.players().stream().filter(RoundDemo::watchingArena).toList();
         var current=new HashSet<UUID>();
         for(var p:audience) current.add(p.getUUID());
         for(var id:viewers) if(!current.contains(id)) {
             var p=player(id);
-            if(p!=null && !enrolled(p)) MatchBoard.EMPTY.send(p);
+            if(p!=null && !enrolled(p)) endBroadcast(p);
         }
         if(!current.equals(viewers)) changed=true;
         viewers.clear();viewers.addAll(current);
@@ -321,17 +334,35 @@ public final class RoundDemo {
         var data=new CompoundTag();
         data.putString("overlay","tv");
         data.putString("map",arena.getString("name"));
-        for(var id:spawns.keySet()) {
-            net.minecraft.world.entity.LivingEntity e=Guards.isBot(id)?Guards.body(id):player(id);
-            if(e==null || !e.isAlive() || out.contains(id)) continue;
+        data.putBoolean("swapped",clock.switched());
+        data.putBoolean("paused",paused());
+        var dots=new net.minecraft.nbt.ListTag();
+        // Keep lobby order even when TAB re-sorts by damage or a player is eliminated.
+        int position=0;
+        for(int i=0;i<seats.length;i++) {
+            if(i==5) position=0;
+            UUID id=seats[i];
+            if(id==null || !spawns.containsKey(id)) continue;
             var row=new CompoundTag();
-            row.putInt("hp",Math.round(100*e.getHealth()/Math.max(1,e.getMaxHealth())));
-            row.putString("gun",BehaviorLog.item(e.getMainHandItem()));
+            row.putInt("position",position++);
+            data.put(id.toString(),row);
+            net.minecraft.world.entity.LivingEntity e=Guards.isBot(id)?Guards.body(id):player(id);
+            if(e==null || e.level()!=level || !e.isAlive() || out.contains(id)) continue;
+            row.putInt("hp",Math.max(1,Math.round(100*e.getHealth()/Math.max(1,e.getMaxHealth()))));
+            TeamRadar.add(dots,e.getId(),e.position(),teams.get(id)?1:0);
+            var hand=e.getMainHandItem();
+            String gun=RoundLoot.blade(hand)?"knife":BehaviorLog.item(hand);
+            row.putString("gun",gun);
+            Shop.putIcon(row,"",gun);
             row.putBoolean("carrier",e instanceof Guards.Guard g?RoundLoot.current(g.pack):RoundLoot.carries((ServerPlayer)e));
             Shop.balance(id,row);
-            data.put(id.toString(),row);
         }
-        for(var p:audience) ArenaPackets.send(p,new ArenaPackets.Radar(data));
+        TeamRadar.broadcast(arena,audience,dots,clock.tScore+clock.ctScore);
+        for(var p:audience) {
+            var packet=data.copy();
+            packet.put("board",boardInfo(p));
+            ArenaPackets.send(p,new ArenaPackets.Radar(packet));
+        }
     }
     private static void income(UUID id,int value,String reason) {
         int paid=Shop.credit(id,value);
@@ -804,9 +835,9 @@ public final class RoundDemo {
         if(botPlay()) for(var id:spawns.keySet()) if(!out.contains(id))
             Director.remember(Guards.isBot(id)?Guards.body(id):player(id));
         observers();
+        if(level.getGameTime()%5==0) broadcastView();
         if (paused()) { pauseTick(); return; }
         RoundUtility.tick(level);
-        if(level.getGameTime()%5==0) broadcastView();
         BehaviorLog.sample(level,clock);
         int t=0,ct=0;
         boolean ready=true;
@@ -921,7 +952,7 @@ public final class RoundDemo {
         Director.clear();
         if(level!=null) for(var id:viewers) {
             var p=player(id);
-            if(p!=null) MatchBoard.EMPTY.send(p);
+            if(p!=null) endBroadcast(p);
         }
         viewers.clear();
         BehaviorLog.finish();

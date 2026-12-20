@@ -19,3 +19,11 @@ PixelStrikeNetwork 的 main 通道当前要求两端协议 15。ObjectivePackets
 房间菜单沿用 `bench` 名称列表，新增同序 `benchIds`、`swapped` 和每个机器人席位的 `skill0` 至 `skill9`。OP 在开局前通过 `skill` 请求发送去掉连字符的 32 位机器人 UUID。服务端核对地图槽位及现有机器人，过期请求不影响补位者。
 
 `overlay=frag` 保留 `gun` 字符串并可附带 `icon`。伤害报告的 `outicon` 和 `icon` 分别用于造成、受到伤害的武器。只发送商店模板，不发送玩家手持堆栈。安装 GD656 时，仅在内置战斗播报启用期间对本场参赛者和场内观战者抑制其重复播报。C4 操作声使用原版位置音效包。以上变更沿用协议 15。
+
+## 音乐盒、记分板和场内观战
+
+F6 菜单仅向可切换的玩家发送 `nevada`。缺少此字段时隐藏选择器。`music` 请求只接受 `nevada` 和 `windward`，服务端再次检查参赛状态，复用 `MusicKit.select` 保存并试听，用 `poll` 回传选择。重复选择不重播。
+
+参赛者的 `Store` 和观众的 `overlay=tv` 附带可选 `board`，包含 `slot`、`map`、接收者的 `nevada` 和多人对局的 `ctLoss`、`tLoss`（0 至 4）。缺少字段时省略对应信息。档位只读，沿用 `Wallet.finish` 的结算规则。未改动 `MatchBoard` 二进制格式和协议号。
+
+`RoundDemo` 每 5 tick 重新判断场内观众，暂停时照常检查。仅向符合条件的非参赛者发送 `broadcast=true` 的全图及 `overlay=tv`。全图使用 CT 为 0、T 为 1 的实时点位，不保留消失的点，不启用拾取和双架。转播包含 `paused`、`swapped`、按队内座次计算的 `position` 及存活选手的护甲、资金、生命、持包状态和武器。缺少座次时按记分板顺序排列。离场和结束时同步清空记分板与雷达。

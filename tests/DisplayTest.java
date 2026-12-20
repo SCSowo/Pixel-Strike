@@ -8,7 +8,7 @@ public class DisplayTest {
             for(int factor=1;factor<=9;factor++) {
                 int width=(size[0]+factor-1)/factor,height=(size[1]+factor-1)/factor;
                 if(width<320 || height<240) continue;
-                for(int h:new int[]{123,290}) {
+                for(int h:new int[]{123,133,290,300}) {
                     var layout=BoardLayout.fit(width,height,h,false,true);
                     assert layout.left()>=layout.sidebar() && layout.top()>0;
                     assert layout.left()+484*layout.scale()<=width;

@@ -34,6 +34,7 @@ public final class ArenaScreen extends Screen {
                     mc.setScreen(null); return;
                 }
                 n.putString("msg",a.n.getString("msg"));
+                if(!n.contains("nevada")) a.musicOpen=false;
                 a.n=n;
                 a.slot=n.getInt("slot");
             }
@@ -57,7 +58,7 @@ public final class ArenaScreen extends Screen {
         button(dx,dy,w,tr(key),()->request(key,""));
     }
     private boolean edit() { return n.getBoolean("op") && !n.getBoolean("active"); }
-    private boolean rules;
+    private boolean rules,musicOpen;
     private int age;
     private record Hit(int x,int y,int w,int h,Runnable action) {}
     private final java.util.List<Hit> hits=new java.util.ArrayList<>();
@@ -203,6 +204,36 @@ public final class ArenaScreen extends Screen {
         }
     }
 
+    private void musicPicker(GuiGraphics g) {
+        int x=279,y=225,w=102;
+        boolean current=n.getBoolean("nevada");
+        g.fill(x,y,x+w,y+19,musicOpen?SELECTED:hover(x,y,w,19)?0xff443d60:0xff242e40);
+        disc(g,current,x+5,y+1);
+        g.drawCenteredString(font,tr("musicKit"),x+54,y+6,ACCENT);
+        g.drawString(font,musicOpen?"−":"+",x+w-14,y+6,ACCENT,false);
+        if(!musicOpen) {
+            hits.add(new Hit(x,y,w,19,()->musicOpen=true));
+            return;
+        }
+
+        // A click outside the menu dismisses it without activating the seat behind it.
+        hits.clear();
+        int width=226;
+        g.fill(x-2,y-55,x+width+2,y-4,0xff090e18);
+        for(int i=0;i<2;i++) {
+            int top=y-53+i*24;
+            boolean nevada=i==0,selected=nevada==current;
+            g.fill(x,top,x+width,top+23,hover(x,top,width,23)?0xff443d60:selected?SELECTED:0xff242e40);
+            if(selected) g.fill(x,top,x+2,top+23,ACCENT);
+            disc(g,nevada,x+5,top+3);
+            g.drawString(font,font.plainSubstrByWidth(music(nevada).getString(),width-31),x+26,top+7,selected?ACCENT:WHITE,false);
+            hits.add(new Hit(x,top,width,23,()->{
+                musicOpen=false;
+                if(!selected) request("music",nevada?"nevada":"windward");
+            }));
+        }
+    }
+
     private void room(GuiGraphics g,int mx,int my) {
         hits.clear();
         var pose=g.pose();
@@ -246,6 +277,7 @@ public final class ArenaScreen extends Screen {
         if(op) chip(g,W-128,225,116,action,active?T:ACCENT,()->request(action,""));
         String msg=n.getString("msg");
         if(!msg.isEmpty()) g.drawCenteredString(font,tr(msg),W/2,254,0xffd895);
+        if(n.contains("nevada")) musicPicker(g);
         String local=io.github.scsowo.pixelstrike.PixelStrike.BUILD;
         String remote=n.getString("serverBuild");
         boolean mismatch=!remote.isBlank() && !remote.equals(local);
@@ -260,12 +292,15 @@ public final class ArenaScreen extends Screen {
             mouseX=(mx-(width-W*scale)/2)/scale; mouseY=(my-(height-H*scale)/2)/scale;
             for(var hit:hits) if(hover(hit.x,hit.y,hit.w,hit.h)) {
                 hit.action.run();
+                hits.clear();
                 return true;
             }
+            if(musicOpen) {musicOpen=false;hits.clear();return true;}
         }
         return false;
     }
     @Override public void onClose() {
+        if(musicOpen) {musicOpen=false;hits.clear();return;}
         if(rules) page(false); else super.onClose();
     }
     public boolean isPauseScreen() { return false; }

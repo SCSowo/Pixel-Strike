@@ -87,7 +87,8 @@ public final class RadarView {
         if(n.contains("overlay")) {MatchView.overlay(n);return;}
         var mc=Minecraft.getInstance();
         if(n.isEmpty() || mc.level==null || mc.player==null) {clear();UtilityView.clear();return;}
-        if(world!=mc.level || map==null || map.getBoolean("attack")!=n.getBoolean("attack")) {
+        if(world!=mc.level || map==null || map.getBoolean("attack")!=n.getBoolean("attack")
+                || map.getBoolean("broadcast")!=n.getBoolean("broadcast")) {
             clear(); layout(mc,n);
         }
         if (map!=null && n.getInt("round")!=map.getInt("round")) dots.clear();
@@ -95,7 +96,8 @@ public final class RadarView {
         map=n;
         loot.clear();
         for (int id:n.getIntArray("loot")) loot.add(id);
-        dots.values().removeIf(d -> d.kind==0);
+        if(n.getBoolean("broadcast")) dots.clear();
+        else dots.values().removeIf(d -> d.kind==0);
         if(!n.getBoolean("planted")) dots.remove(PLANTED_C4);
         else dots.entrySet().removeIf(e->e.getValue().kind==2 && e.getKey()!=PLANTED_C4);
         var list=n.getList("dots",11);
@@ -195,7 +197,7 @@ public final class RadarView {
         var mc=Minecraft.getInstance();
         if(world==null || world!=mc.level || mc.player==null || mc.options.hideGui || mc.screen!=null) return;
         GuiGraphics g=e.getGuiGraphics();
-        boolean large=MatchView.held(mc) || ArenaKeys.MAP.isDown();
+        boolean large=map.getBoolean("broadcast") || MatchView.held(mc) || ArenaKeys.MAP.isDown();
         int w=Math.min(130,Math.min(g.guiHeight()/3,g.guiWidth()/4));
         int x=7,y=23;
         var focus=mc.player.isSpectator() && mc.getCameraEntity() instanceof net.minecraft.world.entity.LivingEntity p ? p : mc.player;

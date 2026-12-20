@@ -14,7 +14,8 @@ record WeaponIcon(ItemStack item,String key) {
         if(item.isEmpty()) {
             for(var kind:UtilityItem.Kind.values()) if(kind.key.equals(key)) item=kind.stack();
             if(item.isEmpty()) item=switch(key) {
-                case "knife" -> new ItemStack(Items.IRON_SWORD);
+                case "knife","iron_sword" -> new ItemStack(Items.IRON_SWORD);
+                case "shears" -> new ItemStack(Items.SHEARS);
                 case "c4","explosion" -> new ItemStack(Items.TNT);
                 case "fall","fallingblock","anvil" -> new ItemStack(Items.ANVIL);
                 case "infire","onfire","lava" -> new ItemStack(Items.FIRE_CHARGE);
