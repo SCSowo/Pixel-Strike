@@ -3,6 +3,7 @@ package io.github.scsowo.pixelstrike.client;
 import io.github.scsowo.pixelstrike.demo.Arena;
 import io.github.scsowo.pixelstrike.demo.SpawnPoints;
 import io.github.scsowo.pixelstrike.demo.BotRoster;
+import io.github.scsowo.pixelstrike.demo.MatchSeats;
 import io.github.scsowo.pixelstrike.demo.Soundtrack;
 import io.github.scsowo.pixelstrike.network.*;
 import net.minecraft.client.Minecraft;
@@ -24,6 +25,7 @@ public class ArenaScreen extends Screen {
         super(title);
         n=tag;
         slot=n.getInt("slot");
+        teamPage=tag.getInt("seat")/MatchSeats.PAGE;
     }
     public static void open(CompoundTag n) {
         var mc=Minecraft.getInstance();
@@ -97,6 +99,7 @@ public class ArenaScreen extends Screen {
         if(manager==null || !n.getBoolean("op")) return new ArenaScreen(n);
         ArenaScreen next=new ManagementScreen(n);
         next.rules=manager.rules && next.edit();
+        if(next.casual()) next.teamPage=manager.teamPage;
         return next;
     }
     void request(String action,String value) {
@@ -117,6 +120,8 @@ public class ArenaScreen extends Screen {
     private final java.util.List<Hit> hits=new java.util.ArrayList<>();
     private static final int W=550,H=268;
     private int viewerPage;
+    int teamPage;
+    boolean casual() {return n.getInt("teamSize")==MatchSeats.CASUAL;}
     private float scale;
     private double mouseX,mouseY;
     void page(boolean settings) {
@@ -223,7 +228,7 @@ public class ArenaScreen extends Screen {
         boolean bot=id!=null && n.getBoolean("bot"+i);
         boolean free=id==null && !n.getBoolean("active");
         boolean over=free && !edit() && hover(x,y,170,25);
-        row(g,x,y,i%5+1,id,bot?"":n.getString("p"+i),over);
+        row(g,x,y,MatchSeats.number(i),id,bot?"":n.getString("p"+i),over);
         if(bot) {
             int level=n.getInt(n.contains("skill"+i)?"skill"+i:"skill");
             String label=BotRoster.label(n.getString("p"+i),n.getInt("number"+i));
@@ -327,22 +332,30 @@ public class ArenaScreen extends Screen {
         g.drawString(font,this instanceof ManagementScreen?title:tr(active?"live":"room"),46,23,ACCENT,false);
         g.fill(140,10,141,33,0xff36485f);
         g.drawString(font,tr("slot",slot),153,10,MUTED,false);
+        if(n.contains("teamSize"))
+            g.drawString(font,tr(casual()?"casual":"competitive"),209,10,ACCENT,false);
         String map=n.getString("name");
         String name=map.isBlank()?tr(slot==0?"test":"unnamed").getString():map;
-        g.drawString(font,MapScreen.shorten(font,name,205),153,23,WHITE,false);
+        g.drawString(font,MapScreen.shorten(font,name,casual()?123:205),153,23,WHITE,false);
+        if(casual()) {
+            if(teamPage>0) chip(g,280,12,20,"prev",ACCENT,()->teamPage=0);
+            g.drawCenteredString(font,(teamPage+1)+" / 2",319,18,WHITE);
+            if(teamPage<1) chip(g,340,12,20,"next",ACCENT,()->teamPage=1);
+        } else teamPage=0;
         for(int k=0;k<2;k++) {
             int x=12+178*k,side=n.getBoolean("swapped")?1-k:k;
+            int first=teamPage*MatchSeats.PAGE+side*MatchSeats.COMPETITIVE;
             int color=side==0?T:CT;
             header(g,x,(k==0?ReviewStats.Team.A:ReviewStats.Team.B).label(),color);
-            if(naming()) for(int i=side*5;i<side*5+5;i++) if(n.getBoolean("bot"+i)) {
+            if(naming()) for(int i=first;i<first+MatchSeats.COMPETITIVE;i++) if(n.getBoolean("bot"+i)) {
                 int anchor=i;
-                chip(g,x+64,45,64,"botPool",ACCENT,
+                chip(g,x+54,45,64,"botPool",ACCENT,
                         ()->minecraft.setScreen(new BotNameScreen(this,n,anchor,true)));
                 break;
             }
-            int total=n.getInt(side==0?"nt":"nc");
-            g.drawString(font,total+" / 5",x+136,51,color,false);
-            for(int i=0;i<5;i++) seat(g,5*side+i,x,69+28*i);
+            String total=n.getInt(side==0?"nt":"nc")+" / "+(casual()?MatchSeats.CASUAL:MatchSeats.COMPETITIVE);
+            g.drawString(font,total,x+164-font.width(total),51,color,false);
+            for(int i=0;i<MatchSeats.COMPETITIVE;i++) seat(g,first+i,x,69+28*i);
         }
         g.fill(12,215,W-12,216,0xff30394b);
         controls(g,active);

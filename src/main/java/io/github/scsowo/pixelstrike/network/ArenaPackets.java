@@ -129,9 +129,11 @@ public final class ArenaPackets {
         n.putInt("nc",RoundDemo.count(false));
 
         n.putBoolean("swapped",RoundDemo.switched());
-        for(int i=0;i<10;i++) {
+        n.putInt("teamSize",RoundDemo.teamSize());
+        for(int i=0;i<RoundDemo.teamSize()*2;i++) {
             var id=RoundDemo.seat(i);
             if(id==null) continue;
+            if(id.equals(p.getUUID())) n.putInt("seat",i);
             n.putUUID("u"+i,id);
             if(Guards.isBot(id)) {
                 n.putBoolean("bot"+i,true);
@@ -221,6 +223,10 @@ public final class ArenaPackets {
         if (m.slot!=a.selected) { open(p,"refresh"); return; }
         var n=a.current().copy();
         switch(m.action) {
+            case "teamSize" -> {
+                if(m.value.equals("5") || m.value.equals("10")) RoundDemo.teamSize(Integer.parseInt(m.value));
+                open(p,"");return;
+            }
             case "botName","botRandom","botPro","botReset" -> {
                 open(p,RoundDemo.nameBots(p,m.action,m.value)?"saved":"");
                 return;
@@ -228,7 +234,7 @@ public final class ArenaPackets {
             case "swap" -> RoundDemo.swap();
             case "skill" -> Guards.cycleSkill(m.value);
             case "bot" -> {
-                if(m.value.matches("[+-][0-9]")) RoundDemo.bot(m.value.charAt(1)-48,m.value.startsWith("+"));
+                if(m.value.matches("[+-][0-9]{1,2}")) RoundDemo.bot(Integer.parseInt(m.value.substring(1)),m.value.startsWith("+"));
             }
             case "selectMap" -> { open(p,a.selectPlayable(m.value)?"":"refresh"); return; }
             case "prev","next" -> {

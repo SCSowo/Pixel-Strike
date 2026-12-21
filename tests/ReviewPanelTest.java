@@ -174,6 +174,24 @@ public class ReviewPanelTest {
         old.putInt("slot",2);
         var unnamed=draw(panel,-1,-1);
         assert unnamed.firstSlot.equals("menu.unnamed") && unnamed.heading.equals(unnamed.firstSlot);
+        var ten=game();
+        var roster=ten.getList("rows",Tag.TAG_COMPOUND);
+        for(int i=0;i<10;i++) {
+            var extra=roster.getCompound(i).copy();
+            extra.putString("name","Player"+(10+i));
+            roster.add(extra);
+        }
+        var expanded=new ListTag();
+        expanded.add(ten);
+        var casual=new ReviewPanel(expanded,()->{});
+        var page1=new Probe();
+        casual.render(page1,-1,-1);
+        assert casual.click(297,101);
+        var page2=new Probe();
+        casual.render(page2,-1,-1);
+        assert page1.topPlayers.size()==5 && page2.topPlayers.size()==5;
+        assert Collections.disjoint(page1.topPlayers,page2.topPlayers);
+        assert casual.click(297,251);
         old.putInt("slot",0);
         var test=draw(panel,-1,-1);
         assert test.firstSlot.equals("menu.test") && test.heading.equals(test.firstSlot);

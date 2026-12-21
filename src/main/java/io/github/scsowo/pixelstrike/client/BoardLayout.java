@@ -2,10 +2,24 @@ package io.github.scsowo.pixelstrike.client;
 
 /** Calculate both panels in GUI units so their physical size follows the viewport. */
 record BoardLayout(int left,int top,float scale,int sidebar,int reportY) {
+    record Broadcast(float scale,int top,int radarY,int radarSize) {}
+    static final int CARD_STEP=34;
+    static Broadcast broadcast(int width,int height,int slots) {
+        int radar=Math.min(130,Math.min(height/3,width/4));
+        float scale=Math.min(1f,Math.min(width/560f,height/360f));
+        if(slots<=5) return new Broadcast(scale,(int)(height/scale)-5*CARD_STEP-26,23,radar);
+        // Keep the left cards below the radar and the right cards above the gun HUD.
+        radar=Math.min(radar,height/4);
+        int bottom=height-Math.min(46,height/7);
+        scale=Math.min(scale,(bottom-radar-16f)/(slots*CARD_STEP));
+        return new Broadcast(scale,(int)(bottom/scale)-slots*CARD_STEP,7,radar);
+    }
+
     static BoardLayout fit(int width,int height,int tableHeight,boolean review,boolean report) {
         int radar=Math.min(130,Math.min(height/3,width/4));
         int sidebar=review?4:Math.max(radar+14,report?Math.round(width*.28f):0);
-        float scale=Math.min(Math.min(width*.67f/484,height*.76f/tableHeight),(width-sidebar-6)/484f);
+        float fraction=tableHeight>320?.90f:.76f;
+        float scale=Math.min(Math.min(width*.67f/484,height*fraction/tableHeight),(width-sidebar-6)/484f);
         if(tableHeight<200) scale=Math.min(scale,height/300f);
         int left=Math.max(sidebar,Math.round((width-484*scale)/2));
         return new BoardLayout(left,Math.round((height-tableHeight*scale)/2),scale,sidebar,radar+31);

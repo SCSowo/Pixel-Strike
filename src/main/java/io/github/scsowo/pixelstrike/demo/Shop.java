@@ -378,7 +378,22 @@ public final class Shop {
                 result.weapon().hasTag()?result.weapon().getTag().getString("GunId"):"none",a.points,a.helmet,kit,utilities);
         return result;
     }
-    // Teammates advance together, including players who saved on a timeout. Never expose balances here.
+    // Filter at the source. Death cameras retain their owner's team, even in spectator mode.
+    static CompoundTag boardCash(Map<UUID,Boolean> teams,UUID viewer,boolean audience) {
+        return boardCash(accounts,teams,viewer,audience);
+    }
+    static CompoundTag boardCash(Map<UUID,Wallet> wallets,Map<UUID,Boolean> teams,UUID viewer,boolean audience) {
+        var balances=new CompoundTag();
+        var side=teams.get(viewer);
+        for(var entry:wallets.entrySet()) {
+            var id=entry.getKey();
+            if(id.equals(viewer) || (side==null?audience:side.equals(teams.get(id))))
+                balances.putInt(id.toString(),entry.getValue().cash);
+        }
+        return balances;
+    }
+
+    // Teammates advance together, including players who saved on a timeout.
     static void lossLevels(CompoundTag tag,Map<UUID,Boolean> teams) {
         for(var side:teams.entrySet()) {
             String key=side.getValue()?"tLoss":"ctLoss";

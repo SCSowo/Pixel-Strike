@@ -7,6 +7,7 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import io.github.scsowo.pixelstrike.demo.MatchSeats;
 
 import static io.github.scsowo.pixelstrike.client.UiStyle.*;
 
@@ -44,9 +45,22 @@ final class ManagementScreen extends ArenaScreen {
                 ()->PersonalScreen.botRequest("botPool",side*2,""));
         tool(g,184,knife,Component.translatable("pixelstrike.knives.slot"),edit(),
                 ()->PersonalScreen.knife("knives",side,""));
+        if(edit() && n.contains("teamSize")) {
+            mode(g,12,MatchSeats.COMPETITIVE,"competitive");
+            mode(g,190,MatchSeats.CASUAL,"casual");
+        }
         boolean empty=n.getInt("nt")+n.getInt("nc")==0;
         String action=active?"stop":empty?"practice":"start";
         chip(g,368,225,170,action,active?T:ACCENT,()->request(action,""));
+    }
+
+    private void mode(GuiGraphics g,int x,int size,String key) {
+        boolean selected=n.getInt("teamSize")==size;
+        boolean enabled=n.getInt("nt")<=size && n.getInt("nc")<=size && !selected;
+        g.fill(x,225,x+170,244,selected?SELECTED:enabled && hover(x,225,170,19)?0xff443d60:0xff242e40);
+        if(selected) g.fill(x,242,x+170,244,ACCENT);
+        g.drawCenteredString(font,tr(key).getString()+"  "+size+"v"+size,x+85,231,selected?ACCENT:enabled?WHITE:MUTED);
+        if(enabled) hit(x,225,170,19,()->request("teamSize",Integer.toString(size)));
     }
 
     private void tool(GuiGraphics g,int y,ItemStack icon,Component text,boolean enabled,Runnable action) {

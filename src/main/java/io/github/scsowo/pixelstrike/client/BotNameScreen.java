@@ -1,6 +1,7 @@
 package io.github.scsowo.pixelstrike.client;
 
 import io.github.scsowo.pixelstrike.demo.BotRoster;
+import io.github.scsowo.pixelstrike.demo.MatchSeats;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
@@ -31,7 +32,7 @@ final class BotNameScreen extends Screen {
         this.seat=seat;
         this.group=group;
         id=data.getUUID("u"+seat);
-        ink=seat<5?T:CT;
+        ink=MatchSeats.attacker(seat)?T:CT;
         teams=data.getList("lineups",Tag.TAG_COMPOUND);
     }
 
@@ -138,8 +139,9 @@ final class BotNameScreen extends Screen {
         g.fillGradient(left,top,left+w,top+heightOfPanel(),0xff192337,0xff0d1321);
         g.fill(left,top,left+w,top+1,ink);
         if(group) {
-            String team=(seat<5?ReviewStats.Team.A:ReviewStats.Team.B).label();
+            String team=(MatchSeats.attacker(seat)?ReviewStats.Team.A:ReviewStats.Team.B).label();
             g.drawString(font,team,left+12,top+14,ink,false);
+            if(room.casual()) g.drawString(font,seat<MatchSeats.PAGE?"01–05":"06–10",left+155,top+14,MUTED,false);
         } else {
             MatchView.face(g,minecraft,id,left+12,top+8,20);
             g.drawString(font,BotRoster.label("",data.getInt("number"+seat)),left+48+font.width(getTitle()),top+14,ink,false);

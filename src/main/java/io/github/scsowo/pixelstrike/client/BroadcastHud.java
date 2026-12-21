@@ -15,7 +15,7 @@ import static io.github.scsowo.pixelstrike.client.UiStyle.*;
 
 /** Full information for a free camera. Participant and elimination cameras never use this snapshot. */
 final class BroadcastHud {
-    private static final int WIDTH=142,STEP=34;
+    private static final int WIDTH=142;
     private static final ItemStack VEST=new ItemStack(Items.IRON_CHESTPLATE);
     private final CompoundTag data;
     private final Map<UUID,WeaponIcon> weapons=new HashMap<>();
@@ -24,14 +24,10 @@ final class BroadcastHud {
 
     CompoundTag boardInfo() {return data.getCompound("board");}
 
-    static float scale(int width,int height) {
-        return Math.min(1f,Math.min(width/560f,height/360f));
-    }
-
-    void draw(GuiGraphics g,Minecraft mc,MatchBoard board,int width,int height) {
+    void draw(GuiGraphics g,Minecraft mc,MatchBoard board,int width,int top) {
         var ui=new ReviewPainter(g,mc);
         boolean aAttacks=!data.getBoolean("swapped");
-        int mid=width/2,top=height-5*STEP-26;
+        int mid=width/2;
         int a=0,b=0,aliveA=0,aliveB=0;
         for(var row:board.rows()) {
             boolean left=row.attacker()==aAttacks;
@@ -43,7 +39,7 @@ final class BroadcastHud {
                 if(left) aliveA++;
                 else aliveB++;
             }
-            card(g,mc,row,n,hp,left, left?6:width-WIDTH-6,top+index*STEP);
+            card(g,mc,row,n,hp,left, left?6:width-WIDTH-6,top+index*BoardLayout.CARD_STEP);
         }
 
         g.fill(mid-126,5,mid+126,39,0xf20d1523);

@@ -202,6 +202,9 @@ public final class RadarView {
         boolean large=map.getBoolean("broadcast") || MatchView.held(mc) || ArenaKeys.MAP.isDown();
         int w=Math.min(130,Math.min(g.guiHeight()/3,g.guiWidth()/4));
         int x=7,y=23;
+        var broadcast=map.getBoolean("broadcast") && !MatchView.held(mc) && !MatchView.forced()
+                ?MatchView.broadcastLayout(g):null;
+        if(broadcast!=null) {w=broadcast.radarSize();y=broadcast.radarY();}
         var focus=mc.player.isSpectator() && mc.getCameraEntity() instanceof net.minecraft.world.entity.LivingEntity p ? p : mc.player;
         var here=focus.getPosition(mc.getFrameTime());
         var view=RadarWindow.view(left,top,size,w,large,here.x,here.z);

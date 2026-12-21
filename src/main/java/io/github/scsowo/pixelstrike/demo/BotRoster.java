@@ -84,7 +84,7 @@ public final class BotRoster {
             var bot=bots.get(seats[first+i]);
             if(bot==null || bot.manual) continue;
             bot.name=switch(action) {
-                case "botRandom" -> names.remove(names.size()-1);
+                case "botRandom" -> names.isEmpty()?"":names.remove(names.size()-1);
                 case "botPro" -> lineup.get(i);
                 default -> "";
             };

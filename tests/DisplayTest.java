@@ -8,7 +8,12 @@ public class DisplayTest {
             for(int factor=1;factor<=9;factor++) {
                 int width=(size[0]+factor-1)/factor,height=(size[1]+factor-1)/factor;
                 if(width<320 || height<240) continue;
-                for(int h:new int[]{123,133,290,300}) {
+                for(int slots=6;slots<=10;slots++) {
+                    var tv=BoardLayout.broadcast(width,height,slots);
+                    assert tv.scale()>0 && tv.top()*tv.scale()>tv.radarY()+tv.radarSize()+2;
+                    assert (tv.top()+slots*BoardLayout.CARD_STEP)*tv.scale()<=height-32;
+                }
+                for(int h:new int[]{123,133,290,300,360,415}) {
                     var layout=BoardLayout.fit(width,height,h,false,true);
                     assert layout.left()>=layout.sidebar() && layout.top()>0;
                     assert layout.left()+484*layout.scale()<=width;

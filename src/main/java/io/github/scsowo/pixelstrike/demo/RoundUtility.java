@@ -155,13 +155,26 @@ public final class RoundUtility {
         }
     }
 
+    // Forge 1.20.1's knockback event has no source. Scope the veto to one flame damage call.
+    private static final ThreadLocal<ServerPlayer> flameVictim=new ThreadLocal<>();
+    @SubscribeEvent public static void onKnockback(net.minecraftforge.event.entity.living.LivingKnockBackEvent event) {
+        if(event.getEntity()==flameVictim.get()) event.setCanceled(true);
+    }
+
     private static void hurt(ServerLevel level,LivingEntity owner,LivingEntity target,float amount,Kind kind,Vec3 at) {
         if(owner instanceof Guards.Guard bot && !bot.canHit(target)) return;
         if(owner instanceof ServerPlayer player && target!=owner && target instanceof ServerPlayer teammate && RoundDemo.livingAlly(player,teammate.getUUID()))
             amount*=.33f;
         var damage=level.damageSources();
         var base=kind==Kind.HE?damage.explosion(owner,owner):damage.indirectMagic(owner,owner);
-        target.hurt(new Damage(base,owner,kind,at),amount);
+        var source=new Damage(base,owner,kind,at);
+        if(kind!=Kind.FIRE || !(target instanceof ServerPlayer player)) {
+            target.hurt(source,amount);
+            return;
+        }
+        flameVictim.set(player);
+        try {target.hurt(source,amount);}
+        finally {flameVictim.remove();}
     }
 
     static void detonate(ServerLevel level,LivingEntity owner,Kind kind,Vec3 at) {
