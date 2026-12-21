@@ -1,8 +1,9 @@
 package io.github.scsowo.pixelstrike.client;
 
 import net.minecraft.Util;
+import io.github.scsowo.pixelstrike.demo.BlockNote;
 import io.github.scsowo.pixelstrike.demo.KitScore;
-import io.github.scsowo.pixelstrike.demo.NevadaScore;
+import io.github.scsowo.pixelstrike.demo.Soundtrack;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
@@ -12,7 +13,7 @@ import net.minecraft.util.RandomSource;
 import java.util.*;
 
 public final class RecordPlayer {
-    private static List<NevadaScore.Note> notes=List.of();
+    private static List<BlockNote> notes=List.of();
     private static final List<SimpleSoundInstance> active=new ArrayList<>();
     private static final RandomSource random=RandomSource.create();
     private static int index;
@@ -23,12 +24,12 @@ public final class RecordPlayer {
         var mc=Minecraft.getInstance();
         active.forEach(mc.getSoundManager()::stop);
         active.clear();
-        notes=NevadaScore.notes(track);
+        notes=Soundtrack.score(track);
         quietUntil=0;
         cleared=false;
         if(!notes.isEmpty()) quietUntil=notes.get(notes.size()-1).millis()+1000L;
         else for(var cue:KitScore.Cue.values()) {
-            if(!track.equals("windward:"+cue.name())) continue;
+            if(!track.equals(Soundtrack.WINDWARD.track(cue.name()))) continue;
             var score=KitScore.notes(cue);
             quietUntil=score.get(score.size()-1).tick()*50L+1000L;
             break;
@@ -65,12 +66,15 @@ public final class RecordPlayer {
             if(elapsed-note.millis()>110) continue; // skip stale hits after a stalled frame
             var sound=switch(note.voice()) {
                 case HARP -> SoundEvents.NOTE_BLOCK_HARP;
+                case BELL -> SoundEvents.NOTE_BLOCK_BELL;
                 case PLING -> SoundEvents.NOTE_BLOCK_PLING;
                 case FLUTE -> SoundEvents.NOTE_BLOCK_FLUTE;
                 case BASS -> SoundEvents.NOTE_BLOCK_BASS;
                 case KICK -> SoundEvents.NOTE_BLOCK_BASEDRUM;
                 case SNARE -> SoundEvents.NOTE_BLOCK_SNARE;
                 case HAT -> SoundEvents.NOTE_BLOCK_HAT;
+                case BIT -> SoundEvents.NOTE_BLOCK_BIT;
+                case GUITAR -> SoundEvents.NOTE_BLOCK_GUITAR;
             };
             var instance=new SimpleSoundInstance(sound.value().getLocation(),SoundSource.RECORDS,
                     note.gain(),note.pitch(),random,false,0,SoundInstance.Attenuation.NONE,0,0,0,true);

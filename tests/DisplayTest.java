@@ -26,6 +26,18 @@ public class DisplayTest {
         assert full.span()==256 && full.x(100)==0 && full.y(176)==400;
         var small=RadarWindow.view(-16,-16,32,128,false,0,0);
         assert small.span()==32 && small.x(0)==64;
+        for(int pixels:new int[]{80,130,168}) {
+            var radar=RadarWindow.view(0,0,72,pixels,true,0,0);
+            for(int p:new int[]{0,pixels/2,pixels}) {
+                var labels=new java.util.ArrayList<RadarWindow.Icon>();
+                for(int i=0;i<4;i++) {
+                    var label=radar.label(p,p,labels);
+                    assert label.x()>=9 && label.x()<=pixels-9;
+                    assert label.y()>=7 && label.y()<=pixels-7;
+                    for(int j=0;j<i;j++) assert Math.abs(labels.get(j).y()-label.y())>=14;
+                }
+            }
+        }
         // Planting at the camera position must leave room for both the arrow and the C4.
         for(boolean large:new boolean[]{false,true}) {
             for(int pixels:new int[]{80,104,130}) {

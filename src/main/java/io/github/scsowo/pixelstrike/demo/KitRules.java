@@ -1,22 +1,24 @@
 package io.github.scsowo.pixelstrike.demo;
 
 public final class KitRules {
-    public record Supply(int size,int spares) {
-        public int reserve() { return size*spares; }
+    public record Supply(int size,int reserve) {
         public int remaining(int before,int after) {
             return Math.max(0,Math.min(after,before-size));
         }
     }
+    private static Supply magazines(int size,int spares) {
+        return new Supply(size,size*spares);
+    }
     public static Supply supply(String key) {
         return switch(key) {
-            case "tacz:glock_17" -> new Supply(20,3);
-            case "tacz:m1911","tacz:cz75" -> new Supply(12,2);
-            case "tacz:deagle" -> new Supply(7,3);
-            case "tacz:ump45" -> new Supply(25,3);
-            case "tacz:hk_mp5a5","tacz:ak47","tacz:aug" -> new Supply(30,3);
-            case "tacz:p90" -> new Supply(50,2);
-            case "tacz:m4a1" -> new Supply(30,4);
-            case "tacz:ai_awp" -> new Supply(5,2);
+            case "tacz:glock_17" -> magazines(20,3);
+            case "tacz:m1911","tacz:cz75" -> magazines(12,2);
+            case "tacz:deagle" -> magazines(7,3);
+            case "tacz:ump45" -> magazines(25,3);
+            case "tacz:hk_mp5a5","tacz:ak47","tacz:aug" -> magazines(30,3);
+            case "tacz:p90" -> magazines(50,2);
+            case "tacz:m4a1" -> magazines(30,4);
+            case "tacz:ai_awp" -> magazines(5,2);
             default -> null;
         };
     }

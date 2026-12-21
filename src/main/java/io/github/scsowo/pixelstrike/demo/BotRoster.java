@@ -2,21 +2,93 @@ package io.github.scsowo.pixelstrike.demo;
 
 import java.util.*;
 
-/** A seat can change sides or occupants. Difficulty belongs to the bot until it leaves. */
-final class BotRoster {
-    private final Map<UUID,Integer> levels=new LinkedHashMap<>();
+/** Names and difficulty follow the bot across rounds and side switches, never the seat. */
+public final class BotRoster {
+    public static final int NAME_LIMIT=16, TEAM_LIMIT=24;
+    public static final List<String> RANDOM_NAMES=List.of(
+            "Nova","Echo","Scout","River","Frost","Kite","Flint","Ash","Sage","Bolt");
 
-    Set<UUID> ids() {return levels.keySet();}
-    void add(UUID id) {levels.putIfAbsent(id,1);}
-    int skill(UUID id) {return levels.getOrDefault(id,1);}
+    private static final class Bot {
+        int skill=1;
+        String name="";
+        boolean manual;
+    }
+    private final Map<UUID,Bot> bots=new LinkedHashMap<>();
+    Set<UUID> ids() {return bots.keySet();}
+    void add(UUID id) {bots.computeIfAbsent(id,key->new Bot());}
+    int skill(UUID id) {return bots.containsKey(id)?bots.get(id).skill:1;}
+    String nickname(UUID id) {return bots.containsKey(id)?bots.get(id).name:"";}
 
-    // Request.value is limited to 32 characters. An old click cannot change a replacement bot.
+    public static String label(String name,int number) {
+        return name.isEmpty()?"AI "+number:name;
+    }
+
+    // Only resolve current bot identities. An old click must not edit a replacement.
+    private UUID find(String compactId) {
+        for(var id:ids()) if(id.toString().replace("-","").equals(compactId)) return id;
+        return null;
+    }
     void cycle(String compactId) {
-        for(var entry:levels.entrySet()) {
-            if(entry.getKey().toString().replace("-","").equals(compactId)) {
-                entry.setValue((entry.getValue()+1)%3);
-                return;
-            }
+        var bot=bots.get(find(compactId));
+        if(bot!=null) bot.skill=(bot.skill+1)%3;
+    }
+    private static boolean valid(String value,int limit) {
+        return value.length()<=limit && value.codePoints().noneMatch(c->c=='§' || Character.isISOControl(c)
+                || Character.getType(c)==Character.FORMAT || Character.getType(c)==Character.SURROGATE
+                || Character.getType(c)==Character.LINE_SEPARATOR || Character.getType(c)==Character.PARAGRAPH_SEPARATOR);
+    }
+    boolean rename(String key,String name) {
+        var bot=bots.get(find(key));
+        if(bot==null || !valid(name,NAME_LIMIT)) return false;
+        bot.name=name.strip();
+        bot.manual=!bot.name.isEmpty();
+        return true;
+    }
+
+    public static Map<String,List<String>> lineups(List<? extends String> config) {
+        Map<String,List<String>> teams=new LinkedHashMap<>();
+        for(var entry:config) {
+            String[] parts=entry.split("[|]",-1);
+            if(parts.length!=6) continue;
+            Arrays.setAll(parts,i->parts[i].strip());
+            if(parts[0].isEmpty() || !valid(parts[0],TEAM_LIMIT)) continue;
+            var players=List.of(parts).subList(1,6);
+            var seen=new TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
+            if(players.stream().allMatch(n->!n.isEmpty() && valid(n,NAME_LIMIT) && seen.add(n)))
+                teams.putIfAbsent(parts[0],players);
+            if(teams.size()==64) break;
         }
+        return teams;
+    }
+
+    // An existing bot identifies the selected team, including after a swap.
+    boolean assign(UUID[] seats,String key,String action,List<String> lineup,Collection<String> players) {
+        var anchor=find(key);
+        int seat=anchor==null?-1:Arrays.asList(seats).indexOf(anchor);
+        if(seat<0) return false;
+        int first=seat/5*5;
+        var names=new ArrayList<>(RANDOM_NAMES);
+        if(action.equals("botRandom")) {
+            var taken=new TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
+            taken.addAll(players);
+            for(int i=0;i<seats.length;i++) {
+                var bot=bots.get(seats[i]);
+                if(bot!=null && (bot.manual || i/5!=seat/5)) taken.add(bot.name);
+            }
+            names.removeIf(taken::contains);
+            Collections.shuffle(names);
+        } else if(action.equals("botPro")) {
+            if(lineup==null || lineup.size()!=5) return false;
+        } else if(!action.equals("botReset")) return false;
+        for(int i=0;i<5;i++) {
+            var bot=bots.get(seats[first+i]);
+            if(bot==null || bot.manual) continue;
+            bot.name=switch(action) {
+                case "botRandom" -> names.remove(names.size()-1);
+                case "botPro" -> lineup.get(i);
+                default -> "";
+            };
+        }
+        return true;
     }
 }

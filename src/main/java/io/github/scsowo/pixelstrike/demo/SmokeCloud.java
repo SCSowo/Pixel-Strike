@@ -28,6 +28,25 @@ public final class SmokeCloud {
         return ((y+R)*SIZE+z+R)*SIZE+x+R;
     }
 
+    // A grenade can rest inside the unoccupied part of a pane, stair or slab.
+    // Move only into adjacent air with an unobstructed path from the actual impact.
+    static SmokeCloud spreadFrom(Vec3 at,Predicate<BlockPos> open,Predicate<Vec3> visible) {
+        var cell=BlockPos.containing(at);
+        if(open.test(cell)) return spread(cell,open);
+        BlockPos nearest=null;
+        double best=Double.POSITIVE_INFINITY;
+        for(var side:Direction.values()) {
+            var p=cell.relative(side);
+            var center=Vec3.atCenterOf(p);
+            double distance=at.distanceToSqr(center);
+            if(distance<best && open.test(p) && visible.test(center)) {
+                best=distance;
+                nearest=p;
+            }
+        }
+        return nearest==null?null:spread(nearest,open);
+    }
+
     static SmokeCloud spread(BlockPos start,Predicate<BlockPos> open) {
         if(!open.test(start)) return null;
         var seen=new BitSet(CELLS);

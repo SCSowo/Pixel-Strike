@@ -57,12 +57,15 @@ public final class UtilityView {
             flights.add(new Flight(kind.stack(),new Vec3(t.getDouble("x"),t.getDouble("y"),t.getDouble("z")),
                     new Vec3(t.getFloat("dx"),t.getFloat("dy"),t.getFloat("dz")),t.getInt("age")));
         }
+        int previousCount=volumes.size();
         int count=0;
         for(var n:data.getList("clouds",Tag.TAG_COMPOUND)) {
             if(count>=12) break;
             if(count==volumes.size()) volumes.add(new FogVolume());
             volumes.get(count++).update(SmokeCloud.load((CompoundTag)n));
         }
+        if(count!=previousCount)
+            PixelStrike.LOGGER.debug("[Pixel Strike] smoke received, active={}",count);
         volumes.subList(count,volumes.size()).clear();
     }
 
@@ -99,7 +102,19 @@ public final class UtilityView {
         g.fill(0,0,g.guiWidth(),g.guiHeight(),(int)(250*Math.min(1,left/18))<<24 | 0xfff8e4);
     }
 
+    static boolean burning(Vec3 pos) {
+        if(world==null || world!=Minecraft.getInstance().level) return false;
+        for(long cell:flames) {
+            if(pos.distanceToSqr(BlockPos.getX(cell)+.5,BlockPos.getY(cell)+.08,BlockPos.getZ(cell)+.5)<1.8)
+                return true;
+        }
+        return false;
+    }
+
     @SubscribeEvent public static void render(RenderLevelStageEvent event) {
+        // Forge 47 passes the projection stack at AFTER_LEVEL. Draw the local guide and smoke
+        // with the same world view, even if no utility sync has arrived for this match yet.
+        if(event.getStage()==RenderLevelStageEvent.Stage.AFTER_PARTICLES) ThrowGuide.render(event);
         if(world==null || world!=Minecraft.getInstance().level) return;
         var camera=event.getCamera();
         var eye=camera.getPosition();
@@ -120,7 +135,7 @@ public final class UtilityView {
             }
             out.endBatch();
         }
-        if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_LEVEL || volumes.isEmpty()) return;
+        if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_PARTICLES || volumes.isEmpty()) return;
         volumes.sort(Comparator.comparingDouble(v->-v.cloud.center.distanceToSqr(eye)));
         var look=camera.getLookVector();
         int axis=Math.abs(look.x)>Math.abs(look.z)?0:2;

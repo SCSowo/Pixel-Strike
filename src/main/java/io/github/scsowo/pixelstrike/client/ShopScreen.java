@@ -37,6 +37,7 @@ public final class ShopScreen extends Screen {
     public static boolean enrolled() { return world!=null && world==Minecraft.getInstance().level && !state.isEmpty(); }
     static CompoundTag boardInfo() {return state.getCompound("board");}
     static boolean paused() { return enrolled() && state.getBoolean("paused"); }
+    static boolean canThrow() { return enrolled() && state.getBoolean("canThrow"); }
     public static void accept(CompoundTag tag) {
         var mc=Minecraft.getInstance();
         if(!enrolled() || tag.isEmpty() || !tag.getString("team").equals(state.getString("team"))) deltaUntil=0;
@@ -69,7 +70,8 @@ public final class ShopScreen extends Screen {
         return super.keyPressed(key,scan,mods);
     }
     private int price(Card c) {
-        return state.contains(c.key) ? state.getInt(c.key) : c.price;
+        return (c.key.equals("vest") || c.key.equals("full")) && state.contains(c.key)
+                ? state.getInt(c.key) : c.price;
     }
     static void armor(GuiGraphics g,Minecraft mc) {
         if (WatchView.watching() || !enrolled() || mc.player==null || !mc.player.isAlive() ||

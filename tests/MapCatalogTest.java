@@ -1,0 +1,78 @@
+package io.github.scsowo.pixelstrike.demo;
+
+import net.minecraft.nbt.CompoundTag;
+import java.util.Arrays;
+import java.util.Set;
+
+public class MapCatalogTest {
+    private static CompoundTag map(String name,int x,int z) {
+        var n=new CompoundTag();
+        n.putString("name",name);
+        n.putIntArray("t",new int[]{x-10,x-10,-50,-50,z,z});
+        n.putIntArray("ct",new int[]{x+10,x+10,-50,-50,z,z});
+        n.putIntArray("a",new int[]{x-1,x+1,-50,-50,z-5,z-5});
+        n.putIntArray("b",new int[]{x,x,-50,-50,z+5,z+5});
+        return n;
+    }
+
+    public static void main(String[] args) {
+        var arena=new Arena();
+        assert arena.playable().isEmpty();
+        var first=map("same",0,0);
+        first.putLong("corner",17);
+        first.put(SpawnPoints.KEY,new CompoundTag());
+        var bad=first.copy();
+        bad.remove("a");
+        var outside=first.copy();
+        outside.putIntArray("bounds",new int[]{-9,10,-52,-48,-5,5});
+        var broken=first.copy();
+        broken.putIntArray("b",new int[]{0,1});
+        arena.slots.put("0",first.copy());
+        arena.slots.put("8",map("same",-337,-303));
+        arena.slots.put("1",first);
+        arena.slots.put("3",bad);
+        arena.slots.put("4",outside);
+        arena.slots.put("5",map("",42,19));
+        arena.slots.put("6",broken);
+        arena.slots.put("9",first.copy());
+        var maps=arena.playable();
+        assert maps.size()==3 && arena.selected==0 && !arena.isDirty();
+        var row=maps.getCompound(0);
+        assert row.getAllKeys().equals(Set.of("slot","name","layout","radar"));
+        assert row.getInt("slot")==1 && row.getString("name").equals("same");
+        assert row.getInt("radar")==Arena.radarKey(first);
+        assert row.getInt("radar")!=maps.getCompound(2).getInt("radar");
+        var edited=first.copy();
+        edited.putString("name","renamed");
+        assert Arena.radarKey(first)==Arena.radarKey(edited);
+        edited.putIntArray("bounds",new int[]{-10,10,-52,-48,-5,5});
+        assert Arena.radarKey(first)!=Arena.radarKey(edited);
+        assert maps.getCompound(1).getInt("slot")==5 && maps.getCompound(1).getString("name").isEmpty();
+        assert maps.getCompound(2).getInt("slot")==8;
+        assert Arrays.equals(row.getIntArray("layout"),new int[]{-500,0,500,0,0,-250,0,250});
+        assert Arrays.equals(row.getIntArray("layout"),maps.getCompound(2).getIntArray("layout"));
+        row.putString("name","changed");
+        assert first.getString("name").equals("same");
+        for(String invalid:new String[]{"","0","2","3","4","6","9","-1","01","1 ","+1","2147483648"}) {
+            assert !arena.selectPlayable(invalid);
+            assert arena.selected==0 && !arena.isDirty();
+        }
+        assert arena.selectPlayable("8") && arena.selected==8 && arena.isDirty();
+        var saved=Arena.load(arena.save(new CompoundTag()));
+        assert saved.selected==8 && saved.playable().size()==3;
+        saved.slots.getCompound("1").remove("ct");
+        assert !saved.selectPlayable("1") && saved.selected==8 && !saved.isDirty();
+        assert saved.selectPlayable("5") && saved.current().getString("name").isEmpty();
+
+        var same=map("",0,0);
+        for(int i=1;i<4;i++) same.putIntArray(Arena.KEYS[i],same.getIntArray("t"));
+        for(int i=1;i<=Arena.SLOTS;i++) saved.slots.put(Integer.toString(i),same.copy());
+        var all=saved.playable();
+        assert all.size()==Arena.SLOTS;
+        for(int i=0;i<all.size();i++) {
+            assert all.getCompound(i).getInt("slot")==i+1;
+            assert Arrays.equals(all.getCompound(i).getIntArray("layout"),new int[8]);
+        }
+        System.out.println("Playable map catalog, projection and selection tests passed");
+    }
+}

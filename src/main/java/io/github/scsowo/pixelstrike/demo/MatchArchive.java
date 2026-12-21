@@ -8,6 +8,7 @@ import java.util.*;
 
 public final class MatchArchive {
     private static final String KEY="pixelstrike:results";
+    private static final String MVP_TOTAL="pixelstrike:mvp_total";
     private static long start;
     private static int slot;
     private static CompoundTag first;
@@ -46,6 +47,39 @@ public final class MatchArchive {
         return root.getCompound(Player.PERSISTED_NBT_TAG);
     }
     public static ListTag results(ServerPlayer p) {return profile(p).getList(KEY,Tag.TAG_COMPOUND);}
+
+    // Seed once from completed matches. The oldest records only identify the owner by index.
+    static long mvpTotal(CompoundTag profile,UUID owner) {
+        if(profile.contains(MVP_TOTAL,Tag.TAG_LONG)) return profile.getLong(MVP_TOTAL);
+        long total=0;
+        var games=profile.getList(KEY,Tag.TAG_COMPOUND);
+        for(int i=0;i<games.size();i++) {
+            var game=games.getCompound(i);
+            if(!game.contains("self",Tag.TAG_INT)) continue;
+            var rows=game.getList("rows",Tag.TAG_COMPOUND);
+            var row=rows.getCompound(game.getInt("self"));
+            if(row.hasUUID("id") && !owner.equals(row.getUUID("id"))) continue;
+            var stats=row.getIntArray("total");
+            if(stats.length==5 && stats[4]>0) total+=stats[4];
+        }
+        profile.putLong(MVP_TOTAL,total);
+        return total;
+    }
+
+    static long awardMvp(CompoundTag profile,UUID owner) {
+        long total=mvpTotal(profile,owner)+1;
+        profile.putLong(MVP_TOTAL,total);
+        return total;
+    }
+
+    static void addResult(CompoundTag profile,UUID owner,CompoundTag game) {
+        // Migrate even non-winners before the oldest result rolls out.
+        mvpTotal(profile,owner);
+        var history=profile.getList(KEY,Tag.TAG_COMPOUND);
+        history.add(0,game);
+        while(history.size()>12) history.remove(history.size()-1);
+        profile.put(KEY,history);
+    }
 
     public static ListTag review(ServerPlayer player) {
         return review(results(player),Arena.get(player.serverLevel()));
@@ -109,10 +143,7 @@ public final class MatchArchive {
             if(!(p instanceof ServerPlayer player)) continue;
             var mine=game.copy();
             mine.putInt("self",i);
-            var history=results(player);
-            history.add(0,mine);
-            while(history.size()>12) history.remove(history.size()-1);
-            profile(player).put(KEY,history);
+            addResult(profile(player),player.getUUID(),mine);
         }
     }
 }

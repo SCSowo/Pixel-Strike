@@ -25,6 +25,7 @@ abstract class GroundGunMixin {
         pose.mulPose(Axis.YP.rotationDegrees(item.getId()*137f%360));
         pose.mulPose(Axis.XP.rotationDegrees(90));
         if(!item.onGround()) pose.mulPose(Axis.ZP.rotationDegrees((item.tickCount+partial)*14));
+        pose.scale(.8f,.8f,.8f);
         Minecraft.getInstance().getItemRenderer().renderStatic(item.getItem(),ItemDisplayContext.FIXED,
                 light,net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY,pose,buffers,item.level(),item.getId());
         pose.popPose();

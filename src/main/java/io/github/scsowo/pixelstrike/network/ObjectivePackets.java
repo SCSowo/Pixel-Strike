@@ -2,8 +2,10 @@ package io.github.scsowo.pixelstrike.network;
 
 import io.github.scsowo.pixelstrike.client.ObjectiveView;
 import io.github.scsowo.pixelstrike.demo.Defuse;
+import io.github.scsowo.pixelstrike.demo.Soundtrack;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.network.PacketDistributor;
 import net.minecraftforge.api.distmarker.Dist;
@@ -18,7 +20,21 @@ public final class ObjectivePackets {
     public record State(int generation, Vec3 center, int ticks, int owner, int progress, int duration, boolean eligible, boolean defused) {}
     public enum Kind { PHASE, OBJECTIVE, WIN, LOSS, SOLO }
     public enum Team { T, CT, NONE }
-    public record Mvp(java.util.UUID id, String name, Component feat,boolean nevada) {}
+    public record Mvp(java.util.UUID id, String name, Component feat,Soundtrack kit,long total) {
+        static void write(FriendlyByteBuf buf,Mvp m) {
+            buf.writeUUID(m.id); buf.writeUtf(m.name); buf.writeComponent(m.feat); buf.writeByte(m.kit.code);
+            buf.writeVarLong(m.total);
+        }
+
+        static Mvp read(FriendlyByteBuf buf) {
+            var id=buf.readUUID();
+            var name=buf.readUtf();
+            var feat=buf.readComponent();
+            var kit=Soundtrack.decode(buf.readUnsignedByte());
+            // Older protocol-15 notices end immediately after the kit.
+            return new Mvp(id,name,feat,kit,buf.isReadable()?buf.readVarLong():0);
+        }
+    }
     public record Notice(Component title, Component detail, int duration, Kind kind, Team team, Mvp mvp, char reason) {
         public Notice(Component title,Component detail,int duration,Kind kind,Team team,Mvp mvp) {
             this(title,detail,duration,kind,team,mvp,'-');
@@ -38,14 +54,12 @@ public final class ObjectivePackets {
             b.writeComponent(s.title); b.writeComponent(s.detail); b.writeVarInt(s.duration);
             b.writeChar(s.reason);
             b.writeEnum(s.kind); b.writeEnum(s.team);
-            b.writeNullable(s.mvp,(buf,m) -> {
-                buf.writeUUID(m.id); buf.writeUtf(m.name); buf.writeComponent(m.feat); buf.writeBoolean(m.nevada);
-            });
+            b.writeNullable(s.mvp,Mvp::write);
         }, b -> {
             var title=b.readComponent(); var detail=b.readComponent();
             int duration=b.readVarInt(); char reason=b.readChar();
             return new Notice(title,detail,duration,b.readEnum(Kind.class),
-                b.readEnum(Team.class),b.readNullable(buf -> new Mvp(buf.readUUID(),buf.readUtf(),buf.readComponent(),buf.readBoolean())),reason); },
+                b.readEnum(Team.class),b.readNullable(Mvp::read),reason); },
                 (notice,provider) -> {
                     var ctx = provider.get();
                     ctx.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,

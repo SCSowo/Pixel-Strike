@@ -12,6 +12,26 @@ record RadarWindow(double west,double north,int span,int pixels) {
 
     record Icon(int x,int y) {}
 
+    // Stacked floors can put two different site names at the same projected point.
+    Icon label(int x,int y,java.util.List<Icon> placed) {
+        x=Math.max(9,Math.min(pixels-9,x));
+        y=Math.max(7,Math.min(pixels-7,y));
+        int best=y,distance=Integer.MAX_VALUE;
+        for(int row=7;row<=pixels-7;row++) {
+            if(Math.abs(row-y)>=distance) continue;
+            boolean clear=true;
+            for(int i=0;i<placed.size();i++) {
+                Icon other=placed.get(i);
+                if(Math.abs(x-other.x)<18 && Math.abs(row-other.y)<14) {clear=false;break;}
+            }
+            if(clear) {best=row;distance=Math.abs(row-y);}
+            if(distance==0) break;
+        }
+        var icon=new Icon(x,best);
+        placed.add(icon);
+        return icon;
+    }
+
     // Local GUI pixels. Keep the icon on the same side of the arrow if space permits.
     Icon plantedIcon(int x,int y,int selfX,int selfY) {
         int radius=5,clearance=radius+7; // The rotating arrow reaches 7 pixels.

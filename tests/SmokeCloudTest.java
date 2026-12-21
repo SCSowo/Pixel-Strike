@@ -15,6 +15,25 @@ public class SmokeCloudTest {
         var a=c.add(-9,.75,0);
         var b=c.add(9,.75,0);
         assert SmokeCloud.spread(origin,p->false)==null;
+        // Both bars occupy the same cell column. Only the near side of the pane
+        // is reachable, even when the far cell is closer to the hit.
+        var pane=SmokeCloud.spreadFrom(c.add(0,0,.1),p->p.getZ()!=origin.getZ(),v->v.z<c.z);
+        assert pane!=null && pane.center.equals(c.add(0,0,-1));
+        advance(pane,24);
+        assert pane.density(c.x,c.y,c.z+1)==0;
+        assert SmokeCloud.spreadFrom(c,p->!p.equals(origin),v->false)==null;
+        assert SmokeCloud.spreadFrom(c,p->false,v->true)==null;
+        assert SmokeCloud.spreadFrom(c,p->true,v->false).center.equals(c);
+        var slab=SmokeCloud.spreadFrom(c.add(0,.04,0),p->p.getY()>origin.getY(),v->true);
+        assert slab!=null && slab.center.equals(c.add(0,1,0));
+
+        // Clip the step, not the whole throw. Preserve a wall hit just inside
+        // the boundary in both directions, including negative world coordinates.
+        var end=ThrowFlight.smokeEndpoint(c.add(0,0,-.56),c.add(0,0,.59),p->p.getZ()<=origin.getZ());
+        assert end.z<c.z+.5 && end.z>c.z+.49;
+        end=ThrowFlight.smokeEndpoint(c.add(.55,0,0),c.add(-.6,0,0),p->p.getX()>=origin.getX());
+        assert end.x>c.x-.5 && end.x<c.x-.49;
+
         var closed=SmokeCloud.spread(origin,p->p.getX()!=origin.getX()+1);
         advance(closed,25);
         assert closed.density(c.x+2,c.y,c.z)==0;
@@ -53,7 +72,7 @@ public class SmokeCloudTest {
         assert s.opticalDepth(a,b)==0;
 
         Vec3 v=new Vec3(1,-2,0);
-        var rebound=RoundUtility.bounce(v,new Vec3(0,1,0));
+        var rebound=ThrowFlight.bounce(v,new Vec3(0,1,0));
         assert rebound.y>0 && rebound.x>0 && rebound.lengthSqr()<v.lengthSqr();
         System.out.println("Smoke volume and bounce tests passed");
     }

@@ -12,7 +12,7 @@ public class NevadaTest {
    }
    assert last<10000;
    if(id.startsWith("mvp")) {
-    var voices=new java.util.HashSet<NevadaScore.Voice>();
+    var voices=new java.util.HashSet<BlockNote.Voice>();
     var hits=new java.util.HashSet<String>();
     for(var n:notes){
      assert n.millis()%116==0;
@@ -20,7 +20,7 @@ public class NevadaTest {
      voices.add(n.voice());
     }
     assert voices.size()==(id.equals("mvp2")?7:6);
-    assert voices.contains(NevadaScore.Voice.HAT)==id.equals("mvp2");
+    assert voices.contains(BlockNote.Voice.HAT)==id.equals("mvp2");
     assert last>=7000 && last<7300;
    }
   }

@@ -13,6 +13,7 @@ import java.util.*;
 
 public final class ArenaPackets {
     public record Request(String action,int slot,String value) {}
+    public record GunEdit(int code,boolean adding,String key,String team,int price,int reserve) {}
     public record Menu(CompoundTag data) {}
     public record Watch(int target) {}
     public record Music(String track) {}
@@ -39,9 +40,20 @@ public final class ArenaPackets {
                     io.github.scsowo.pixelstrike.client.ShopScreen.accept(m.data)));
             ctx.setPacketHandled(true);
         },Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        c.registerMessage(15,GunEdit.class,(m,b)->{
+            b.writeInt(m.code); b.writeBoolean(m.adding); b.writeUtf(m.key,GunCatalog.MAX_KEY);
+            b.writeUtf(m.team,2); b.writeInt(m.price); b.writeInt(m.reserve);
+        },b->new GunEdit(b.readInt(),b.readBoolean(),b.readUtf(GunCatalog.MAX_KEY),b.readUtf(2),b.readInt(),b.readInt()),(m,s)->{
+            var ctx=s.get(); var p=ctx.getSender();
+            if(p!=null) ctx.enqueueWork(()->Shop.editGun(p,m));
+            ctx.setPacketHandled(true);
+        },Optional.of(NetworkDirection.PLAY_TO_SERVER));
         c.registerMessage(7,Request.class,(m,b)->{
-            b.writeUtf(m.action,24); b.writeInt(m.slot); b.writeUtf(m.value,32);
-        },b->new Request(b.readUtf(24),b.readInt(),b.readUtf(32)),(m,s)->{
+            b.writeUtf(m.action,24); b.writeInt(m.slot); b.writeUtf(m.value,valueLimit(m.action));
+        },b->{
+            String action=b.readUtf(24);
+            return new Request(action,b.readInt(),b.readUtf(valueLimit(action)));
+        },(m,s)->{
             var ctx=s.get(); var p=ctx.getSender();
             if(p!=null) ctx.enqueueWork(()->handle(p,m));
             ctx.setPacketHandled(true);
@@ -57,18 +69,53 @@ public final class ArenaPackets {
             ctx.setPacketHandled(true);
         },Optional.of(NetworkDirection.PLAY_TO_CLIENT));
     }
+    private static int valueLimit(String action) {
+        return switch(action) {
+            case "loadout","buy","refund" -> GunCatalog.MAX_KEY;
+            case "botName" -> 32+BotRoster.NAME_LIMIT;
+            case "botPro" -> 32+BotRoster.TEAM_LIMIT;
+            default -> 32;
+        };
+    }
     public static void send(ServerPlayer p,Object packet) {
         PixelStrikeNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(()->p),packet);
     }
     public static int open(ServerPlayer p,String msg) {
+        return open(p,msg,false);
+    }
+    private static boolean editSpawns(ServerPlayer p,Arena arena) {
+        return arena.selected!=0 && p.hasPermissions(2) && !RoundDemo.running();
+    }
+    private static void poll(ServerPlayer p,Request m) {
+        if(m.value.startsWith("spawn:")) {
+            var a=Arena.get(p.serverLevel());
+            if(m.slot==a.selected && editSpawns(p,a)) {
+                // While walking the map, don't send the whole lobby or reopen the editor.
+                var n=new CompoundTag();
+                n.putString("msg","spawnPoll");
+                n.putInt("slot",a.selected);
+                n.putBoolean("editSpawns",true);
+                var data=a.current().getCompound(SpawnPoints.KEY);
+                if(!m.value.equals("spawn:"+data.getInt("revision"))) n.put(SpawnPoints.KEY,data.copy());
+                send(p,new Menu(n));
+                return;
+            }
+        }
+        open(p,"poll");
+    }
+    private static int open(ServerPlayer p,String msg,boolean showSpawns) {
         Arena a=Arena.get(p.serverLevel());
         var n=a.current().copy();
+        if(editSpawns(p,a)) n.putBoolean("editSpawns",true);
+        if(showSpawns && n.getBoolean("editSpawns")) n.put(SpawnPoints.KEY,n.getCompound(SpawnPoints.KEY));
+        else n.remove(SpawnPoints.KEY);
         n.putBoolean("records",!MatchArchive.results(p).isEmpty());
         n.putString("serverBuild",io.github.scsowo.pixelstrike.PixelStrike.BUILD);
         n.putInt("slot",a.selected);
         n.putBoolean("op",p.hasPermissions(2));
         n.putBoolean("active",RoundDemo.running());
-        if(!RoundDemo.participant(p)) n.putBoolean("nevada",MusicKit.nevada(p));
+        if(!showSpawns) n.put("maps",a.playable());
+        if(!RoundDemo.participant(p)) MusicKit.selected(p).write(n);
         n.putString("msg",msg);
         n.putString("team",RoundDemo.team(p));
         n.putInt("nt",RoundDemo.count(true));
@@ -81,12 +128,23 @@ public final class ArenaPackets {
             n.putUUID("u"+i,id);
             if(Guards.isBot(id)) {
                 n.putBoolean("bot"+i,true);
+                n.putString("p"+i,Guards.nickname(id));
                 n.putInt("number"+i,Guards.number(id));
                 n.putInt("skill"+i,Guards.skill(id));
                 continue;
             }
             var who=p.getServer().getPlayerList().getPlayer(id);
             if(who!=null) n.putString("p"+i,who.getGameProfile().getName());
+        }
+        if(n.getBoolean("op") && !n.getBoolean("active")) {
+            var teams=new net.minecraft.nbt.ListTag();
+            BotRoster.lineups(io.github.scsowo.pixelstrike.Config.BOT_PRO_TEAMS.get()).forEach((name,players)->{
+                var team=new CompoundTag();
+                team.putString("name",name);
+                for(int i=0;i<5;i++) team.putString("p"+i,players.get(i));
+                teams.add(team);
+            });
+            n.put("lineups",teams);
         }
         var waiting=new net.minecraft.nbt.ListTag();
         var viewers=new net.minecraft.nbt.ListTag();
@@ -102,26 +160,29 @@ public final class ArenaPackets {
     private static void handle(ServerPlayer p,Request m) {
         if (p.isRemoved()) return;
         if (m.action.equals("watch")) { RoundDemo.cycle(p,m.slot); return; }
+        if (m.action.equals("throw")) { UtilityItem.release(p,m.slot,m.value); return; }
         if (m.action.equals("refund")) { Shop.refund(p,m.slot,m.value); return; }
         if (m.action.equals("shop") || m.action.equals("buy")) {
             Shop.request(p,m.action.equals("shop"),m.slot,m.value);
             return;
         }
         if (m.action.equals("open")) { open(p,""); return; }
-        if(m.action.equals("poll")) {open(p,"poll"); return;}
+        if(m.action.equals("poll")) {poll(p,m); return;}
+        if(m.action.equals("mapRadar")) {RadarPreviews.request(p,m.slot,m.value);return;}
         if(m.action.equals("music")) {
-            if(!m.value.equals("nevada") && !m.value.equals("windward")) return;
-            boolean nevada=m.value.equals("nevada");
-            if(!RoundDemo.participant(p) && nevada!=MusicKit.nevada(p)) MusicKit.select(p,nevada);
+            var kit=Soundtrack.named(m.value);
+            if(kit==null) return;
+            if(!RoundDemo.participant(p) && kit!=MusicKit.selected(p)) MusicKit.select(p,kit);
             open(p,"poll");
             return;
         }
         if (RoundDemo.running()) {
-            if (m.action.equals("stop") && p.hasPermissions(2)) RoundDemo.stop();
+            if (m.action.equals("stop")) RoundDemo.stopFromMenu(p);
             open(p,""); return;
         }
         switch(m.action) {
             case "loadout" -> { Shop.loadout(p,m.slot,m.value); return; }
+            case "knives","knifeAdd","knifeRemove" -> { KnifeLoadout.request(p,m.action,m.slot,m.value); return; }
             case "records" -> {
                 var tag=new CompoundTag();
                 tag.putString("msg","records");
@@ -141,11 +202,16 @@ public final class ArenaPackets {
         if (m.slot!=a.selected) { open(p,"refresh"); return; }
         var n=a.current().copy();
         switch(m.action) {
+            case "botName","botRandom","botPro","botReset" -> {
+                open(p,RoundDemo.nameBots(p,m.action,m.value)?"saved":"");
+                return;
+            }
             case "swap" -> RoundDemo.swap();
             case "skill" -> Guards.cycleSkill(m.value);
             case "bot" -> {
                 if(m.value.matches("[+-][0-9]")) RoundDemo.bot(m.value.charAt(1)-48,m.value.startsWith("+"));
             }
+            case "selectMap" -> { open(p,a.selectPlayable(m.value)?"":"refresh"); return; }
             case "prev","next" -> {
                 a.selected=Math.floorMod(a.selected+(m.action.equals("next")?1:-1),Arena.SLOTS+1);
                 a.setDirty(); open(p,""); return;
@@ -154,14 +220,21 @@ public final class ArenaPackets {
                 boolean empty=RoundDemo.count(true)+RoundDemo.count(false)==0;
                 if(m.action.equals("practice")?!empty:RoundDemo.count(true)==0 || RoundDemo.count(false)==0) {open(p,"need");return;}
                 if (a.selected!=0 && !Arena.ready(n)) { open(p,"missing"); return; }
-                if (RoundDemo.start(p)==0) open(p,"failed");
-                else open(p,"close");
+                open(p,RoundDemo.startFromMenu(p));
                 return;
             }
         }
         if(Set.of("swap","skill","bot").contains(m.action)) {open(p,"");return;}
         if (a.selected==0) return;
         switch(m.action) {
+            case "spawnList" -> { open(p,"",true); return; }
+            case "spawnAdd","spawnUpdate","spawnRemove" -> {
+                var here=new SpawnPoints.Spawn(p.position(),p.getYRot(),p.getXRot());
+                String result=SpawnPoints.edit(world,n,m.action,m.value,here);
+                if(result.equals("saved")) a.store(n);
+                open(p,result,true);
+                return;
+            }
             case "name" -> n.putString("name",net.minecraft.SharedConstants.filterText(m.value).strip());
             case "import" -> {
                 if (Arrays.stream(Arena.KEYS).anyMatch(n::contains)) { open(p,"occupied"); return; }

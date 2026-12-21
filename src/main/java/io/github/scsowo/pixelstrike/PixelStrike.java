@@ -6,6 +6,7 @@ import io.github.scsowo.pixelstrike.demo.DemoC4;
 import io.github.scsowo.pixelstrike.demo.GlassRound;
 import io.github.scsowo.pixelstrike.demo.RoundDemo;
 import io.github.scsowo.pixelstrike.demo.RoundLoot;
+import io.github.scsowo.pixelstrike.demo.RadarPreviews;
 import io.github.scsowo.pixelstrike.demo.RoundUtility;
 import io.github.scsowo.pixelstrike.demo.PixelStrikeItems;
 import io.github.scsowo.pixelstrike.network.PixelStrikeNetwork;
@@ -169,6 +170,7 @@ public final class PixelStrike {
     public void onStopped(net.minecraftforge.event.server.ServerStoppedEvent event) {
         io.github.scsowo.pixelstrike.demo.BehaviorLog.shutdown();
         io.github.scsowo.pixelstrike.demo.MusicKit.clear();
+        RadarPreviews.clear();
         DemoC4.reset();
     }
 
@@ -181,6 +183,7 @@ public final class PixelStrike {
             RoundDemo.tick();
             io.github.scsowo.pixelstrike.demo.MusicKit.tick();
             RoundLoot.tick();
+            RadarPreviews.tick();
         }
     }
 }

@@ -33,47 +33,26 @@ public final class RoundUtility {
     private static boolean sent,dirty;
     private record Flame(ServerPlayer owner,Vec3 pos,int end) {}
 
-    private static final class Throw {
-        final ServerPlayer owner;
-        final Kind kind;
-        Vec3 pos,velocity;
-        int age;
-        Throw(ServerPlayer owner,Kind kind) {
-            this.owner=owner;
-            this.kind=kind;
-            pos=owner.getEyePosition();
-            velocity=owner.getLookAngle().scale(owner.isShiftKeyDown()?.52:1.26).add(0,.12,0);
-        }
+    private record Throw(ServerPlayer owner,ThrowFlight flight) {
         boolean advance(ServerLevel level) {
-            var next=pos.add(velocity);
-            if(!RoundDemo.arenaGlass(level,BlockPos.containing(next)) || !level.hasChunkAt(BlockPos.containing(next))) return true;
-            var hit=clip(level,pos,next,owner);
-            boolean floor=hit.getType()==HitResult.Type.BLOCK && hit.getDirection()==Direction.UP;
-            if(hit.getType()==HitResult.Type.BLOCK) {
-                var normal=Vec3.atLowerCornerOf(hit.getDirection().getNormal());
-                pos=hit.getLocation().add(normal.scale(.04));
-                if(velocity.lengthSqr()>.08) sound(level,pos,SoundEvents.STONE_HIT,.45f);
-                velocity=bounce(velocity,normal);
-            } else pos=next;
-            velocity=velocity.scale(.985).add(0,-.05,0);
-            age++;
-            if(age>=kind.fuse || (floor && kind==Kind.FIRE)
-                    || (kind==Kind.SMOKE && (burning(pos) || floor && velocity.lengthSqr()<.025))) {
-                detonate(level,owner,kind,pos);
-                return true;
-            }
-            return false;
+            var state=flight.advance();
+            if(flight.impact()) sound(level,flight.position(),SoundEvents.STONE_HIT,.45f);
+            if(state==ThrowFlight.State.DETONATE) detonate(level,owner,flight.kind,flight.position());
+            return state!=ThrowFlight.State.FLYING;
         }
     }
 
-    static Vec3 bounce(Vec3 velocity,Vec3 normal) {
-        return velocity.subtract(normal.scale(2*velocity.dot(normal))).scale(.48);
+    private static boolean inArena(ServerLevel level,BlockPos p) {
+        return RoundDemo.arenaGlass(level,p) && level.hasChunkAt(p);
     }
 
-    static boolean launch(ServerPlayer p,Kind kind) {
+    static boolean launch(ServerPlayer p,Kind kind,ThrowPower power) {
         if(!RoundDemo.botPlay() || !RoundDemo.participant(p) || !RoundDemo.inPlay(p)
                 || !p.isAlive() || p.isSpectator() || flying.size()>=24) return false;
-        flying.add(new Throw(p,kind));
+        var level=p.serverLevel();
+        var flight=ThrowFlight.start(p,kind,power,pos->RoundDemo.arenaGlass(level,pos),RoundUtility::burning);
+        flying.add(new Throw(p,flight));
+        if(kind==Kind.SMOKE) PixelStrike.LOGGER.debug("[Pixel Strike] smoke launched");
         sound(p.serverLevel(),p.position(),SoundEvents.SNOWBALL_THROW,.55f);
         dirty=true;
         return true;
@@ -105,7 +84,7 @@ public final class RoundUtility {
     }
 
     private static boolean open(ServerLevel level,BlockPos p) {
-        if(!level.hasChunkAt(p) || !RoundDemo.arenaGlass(level,p)) return false;
+        if(!inArena(level,p)) return false;
         var state=level.getBlockState(p);
         return state.getFluidState().isEmpty() && state.getCollisionShape(level,p).isEmpty();
     }
@@ -157,14 +136,18 @@ public final class RoundUtility {
         RoundLoot.impulse(level,at,kind.radius,kind.force);
         switch(kind) {
             case SMOKE -> {
-                var seed=BlockPos.containing(at);
-                if(!open(level,seed)) seed=seed.above();
-                var cloud=SmokeCloud.spread(seed,p->open(level,p));
-                if(cloud==null) return;
+                // A level throw can land beyond the normal 16-block sound radius.
+                level.playSound(null,at.x,at.y,at.z,SoundEvents.FIRE_EXTINGUISH,SoundSource.PLAYERS,2.5f,.7f);
+                var cloud=SmokeCloud.spreadFrom(at,p->open(level,p),
+                        to->clip(level,at,to,owner).getType()==HitResult.Type.MISS);
+                if(cloud==null) {
+                    PixelStrike.LOGGER.debug("[Pixel Strike] smoke detonated without reachable air");
+                    return;
+                }
                 if(smoke.size()>=12) smoke.remove(0);
                 smoke.add(cloud);
+                PixelStrike.LOGGER.debug("[Pixel Strike] smoke deployed, active={}",smoke.size());
                 fire.values().removeIf(f->cloud.extinguishes(f.pos));
-                sound(level,at,SoundEvents.FIRE_EXTINGUISH,.7f);
             }
             case FIRE -> {
                 ignite(level,owner,at);
@@ -259,10 +242,12 @@ public final class RoundUtility {
         tag.put("clouds",clouds);
         tag.putLongArray("fire",fire.keySet().stream().mapToLong(BlockPos::asLong).toArray());
         var throwsList=new ListTag();
-        for(var t:flying) {
+        for(var projectile:flying) {
+            var t=projectile.flight;
+            var pos=t.position();
             var data=new CompoundTag();
             data.putString("kind",t.kind.name());
-            data.putDouble("x",t.pos.x); data.putDouble("y",t.pos.y); data.putDouble("z",t.pos.z);
+            data.putDouble("x",pos.x); data.putDouble("y",pos.y); data.putDouble("z",pos.z);
             data.putFloat("dx",(float)t.velocity.x); data.putFloat("dy",(float)t.velocity.y); data.putFloat("dz",(float)t.velocity.z);
             data.putInt("age",t.age);
             throwsList.add(data);

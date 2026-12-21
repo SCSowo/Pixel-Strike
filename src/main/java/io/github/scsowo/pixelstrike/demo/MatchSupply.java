@@ -9,14 +9,20 @@ public final class MatchSupply {
             LAST="pixelstrike:reserve",COUNT="GunCurrentAmmoCount",POOL="DummyAmmo",
             LIMIT="MaxDummyAmmo",EXTRA="HasBulletInBarrel";
     private static final String[] FIELDS={COUNT,POOL,LIMIT,EXTRA};
+    static final String CONFIGURED_RESERVE="pixelstrike:reserve_limit";
 
     public static boolean tracked(ItemStack s) {
         return s.hasTag() && s.getTag().hasUUID(SESSION);
     }
     static KitRules.Supply supply(CompoundTag n) {
         var base=KitRules.supply(n.getString("GunId"));
-        int size=n.getInt("pixelstrike:mag");
-        return base!=null?base:size>0 && size<=500?new KitRules.Supply(size,3):null;
+        int size=base!=null?base.size():n.getInt("pixelstrike:mag");
+        if(size<1 || size>500) return null;
+        if(n.contains(CONFIGURED_RESERVE,net.minecraft.nbt.Tag.TAG_INT)) {
+            int reserve=n.getInt(CONFIGURED_RESERVE);
+            if(reserve>=0 && reserve<=GunCatalog.MAX_RESERVE) return new KitRules.Supply(size,reserve);
+        }
+        return base!=null?base:new KitRules.Supply(size,size*3);
     }
     public static int capacity(ItemStack s) {
         if(!tracked(s)) return 0;

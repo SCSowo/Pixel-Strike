@@ -17,6 +17,7 @@ final class DamageReport {
     private static final class Line {
         float hp,headHp;
         String weapon="";
+        CompoundTag knife;
         int hits,heads;
         final Set<UUID> bullets=new HashSet<>();
     }
@@ -67,6 +68,7 @@ final class DamageReport {
     }
     private static void add(Line line,String weapon,float hp,Shot shot,Entity direct) {
         line.weapon=weapon;
+        line.knife=weapon.equals("knife") && direct instanceof ServerPlayer p?KnifeLoadout.icon(p.getMainHandItem()):null;
         line.hp+=hp;
         if(shot!=null && shot.head) line.headHp+=hp;
         if(shot==null || line.bullets.add(direct.getUUID())) {
@@ -80,7 +82,7 @@ final class DamageReport {
         taken.getOrDefault(victim,Map.of()).forEach((key,e)->{if(killer.equals(key.id)) e.death=true;});
     }
     private static void put(CompoundTag n,String prefix,Line line) {
-        Shop.putIcon(n,prefix,line.weapon);
+        Shop.putIcon(n,prefix,line.weapon,line.knife);
         n.putString(prefix+"weapon",line.weapon.substring(line.weapon.indexOf(':')+1).replace('_',' ').toUpperCase(Locale.ROOT));
         n.putInt(prefix+"hp",Math.round(line.hp));
         n.putInt(prefix+"hits",line.hits);

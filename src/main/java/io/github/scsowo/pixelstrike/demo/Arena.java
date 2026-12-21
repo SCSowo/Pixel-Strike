@@ -2,6 +2,7 @@ package io.github.scsowo.pixelstrike.demo;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.phys.Vec3;
@@ -56,7 +57,60 @@ public final class Arena extends SavedData {
         }
         return true;
     }
+    static int radarKey(CompoundTag slot) {
+        int key=1;
+        for(String zone:KEYS) key=31*key+Arrays.hashCode(slot.getIntArray(zone));
+        return key;
+    }
+    public ListTag playable() {
+        var maps=new ListTag();
+        for(int i=1;i<=SLOTS;i++) {
+            var slot=slots.getCompound(Integer.toString(i));
+            if(!ready(slot)) continue;
+            var row=new CompoundTag();
+            row.putInt("slot",i);
+            row.putString("name",slot.getString("name"));
+            row.putIntArray("layout",layout(slot));
+            row.putInt("radar",radarKey(slot));
+            maps.add(row);
+        }
+        return maps;
+    }
+    // Project the four zone centres onto the X/Z plane without sending world coordinates.
+    private static int[] layout(CompoundTag slot) {
+        double[] x=new double[4],z=new double[4];
+        for(int i=0;i<4;i++) {
+            int[] q=slot.getIntArray(KEYS[i]);
+            x[i]=((double)q[0]+q[1])/2;
+            z[i]=((double)q[4]+q[5])/2;
+        }
+        var xs=Arrays.stream(x).summaryStatistics();
+        var zs=Arrays.stream(z).summaryStatistics();
+        double span=Math.max(xs.getMax()-xs.getMin(),zs.getMax()-zs.getMin());
+        int[] points=new int[8];
+        if(span>0) for(int i=0;i<4;i++) {
+            points[2*i]=(int)Math.round((2*x[i]-xs.getMin()-xs.getMax())*500/span);
+            points[2*i+1]=(int)Math.round((2*z[i]-zs.getMin()-zs.getMax())*500/span);
+        }
+        return points;
+    }
+    public boolean selectPlayable(String target) {
+        for(int i=1;i<=SLOTS;i++) {
+            if(!Integer.toString(i).equals(target)) continue;
+            if(!ready(slots.getCompound(target))) return false;
+            if(selected!=i) {
+                selected=i;
+                setDirty();
+            }
+            return true;
+        }
+        return false;
+    }
     public static Vec3 spawn(ServerLevel w,int[] q,Set<BlockPos> taken) {
+        return spawn(w,q,taken,v->w.noCollision(new net.minecraft.world.phys.AABB(
+                v.x-.31,v.y,v.z-.31,v.x+.31,v.y+1.81,v.z+.31)));
+    }
+    static Vec3 spawn(ServerLevel w,int[] q,Set<BlockPos> taken,java.util.function.Predicate<Vec3> available) {
         int cx=(q[0]+q[1])>>1,cz=(q[4]+q[5])>>1;
         for(int r=0;r<=24;r++) for(int x=cx-r;x<=cx+r;x++) for(int z=cz-r;z<=cz+r;z++) {
             if (Math.max(Math.abs(x-cx),Math.abs(z-cz))!=r || x<q[0] || x>q[1] || z<q[4] || z>q[5]) continue;
@@ -66,7 +120,7 @@ public final class Arena extends SavedData {
                 var floor=w.getBlockState(p.below()).getCollisionShape(w,p.below());
                 if (floor.isEmpty() || !w.getFluidState(p).isEmpty()) continue;
                 var v=new Vec3(x+.5,y-1+floor.max(net.minecraft.core.Direction.Axis.Y),z+.5);
-                if (!w.noCollision(new net.minecraft.world.phys.AABB(v.x-.31,v.y,v.z-.31,v.x+.31,v.y+1.81,v.z+.31))) continue;
+                if (!available.test(v)) continue;
                 taken.add(p);
                 return v;
             }

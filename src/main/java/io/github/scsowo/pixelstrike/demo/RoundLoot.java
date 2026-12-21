@@ -34,6 +34,11 @@ public final class RoundLoot {
     }
     static boolean blade(ItemStack s) { return matchKnife(s) || s.getItem() instanceof SwordItem; }
 
+    static boolean knifeCandidate(ItemStack s) {
+        return !s.isEmpty() && !s.is(PixelStrikeItems.C4.get()) && !s.is(Items.SHEARS)
+                && !s.is(UTILITY) && !(s.getItem() instanceof UtilityItem) && !gun(s);
+    }
+
     static ItemStack startingKnife() {
         for(var holder:net.minecraft.core.registries.BuiltInRegistries.ITEM.getTagOrEmpty(STARTING_KNIVES)) {
             var item=holder.value().getDefaultInstance();
@@ -53,6 +58,17 @@ public final class RoundLoot {
     static void arrange(ServerPlayer p) {
         var inv=p.getInventory();
         var items=inv.items;
+        // An equipped match knife takes slot 3 even when a personal sword is already there.
+        for(int i=0;i<items.size();i++) {
+            var stack=items.get(i);
+            if(Shop.issued(stack) && matchKnife(stack)) {
+                if(i!=2) {
+                    Collections.swap(items,2,i);
+                    inv.setChanged();
+                }
+                break;
+            }
+        }
         for(int dst=0;dst<8;dst++) {
             int wanted=Math.min(dst,4);
             if(category(items.get(dst))==wanted) continue;
@@ -533,7 +549,8 @@ public final class RoundLoot {
         if(RoundDemo.paused()) { giveNoticeAt++; return; }
         if(initialHolder!=null && world!=null && world.getGameTime()%10==0) {
             var p=world.getServer().getPlayerList().getPlayer(initialHolder);
-            if(p==null || !carries(p)) initialHolder=null;
+            // A fast win can precede this delayed spawn hint. Keep the MVP card visible.
+            if(RoundDemo.resultPhase() || p==null || !carries(p)) initialHolder=null;
             else if(RoundDemo.inPlay(p) && world.getGameTime()>=giveNoticeAt) {
                 notifyBomb(p,ui("have"),true);
                 initialHolder=null;

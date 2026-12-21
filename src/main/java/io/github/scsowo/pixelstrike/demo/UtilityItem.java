@@ -2,10 +2,8 @@ package io.github.scsowo.pixelstrike.demo;
 
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.*;
-import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.*;
-import net.minecraft.world.level.Level;
 import net.minecraftforge.registries.RegistryObject;
 
 public final class UtilityItem extends Item {
@@ -30,11 +28,11 @@ public final class UtilityItem extends Item {
             this.force=force;
         }
         public ItemStack stack() { return new ItemStack(entry.get()); }
-    }
 
-    static boolean reserved(String key) {
-        for(var kind:Kind.values()) if(kind.key.equals(key)) return true;
-        return false;
+        static boolean reserved(String key) {
+            for(var kind:values()) if(kind.key.equals(key)) return true;
+            return false;
+        }
     }
 
     static void register() {
@@ -42,7 +40,7 @@ public final class UtilityItem extends Item {
             kind.entry=PixelStrikeItems.ITEMS.register(kind.key,()->new UtilityItem(kind));
     }
 
-    final Kind kind;
+    public final Kind kind;
     private UtilityItem(Kind kind) {
         super(new Properties().stacksTo(1));
         this.kind=kind;
@@ -52,15 +50,28 @@ public final class UtilityItem extends Item {
         return Component.translatableWithFallback(getDescriptionId(),kind.fallback);
     }
 
-    @Override public InteractionResultHolder<ItemStack> use(Level level,Player player,InteractionHand hand) {
-        var stack=player.getItemInHand(hand);
-        if(player instanceof ServerPlayer p) {
-            if(!Shop.issued(stack) || Shop.stale(stack) || !RoundUtility.launch(p,kind))
-                return InteractionResultHolder.fail(stack);
+    @Override public void initializeClient(java.util.function.Consumer<net.minecraftforge.client.extensions.common.IClientItemExtensions> consumer) {
+        consumer.accept(io.github.scsowo.pixelstrike.client.ThrowInput.INSTANCE);
+    }
+
+    public String request(ThrowPower power) {
+        return kind.key+":"+power.name();
+    }
+
+    public static void release(ServerPlayer p,int slot,String request) {
+        var stack=p.getMainHandItem();
+        if(slot!=p.getInventory().selected || !(stack.getItem() instanceof UtilityItem item)
+                || !Shop.issued(stack) || Shop.stale(stack) || p.getCooldowns().isOnCooldown(item)
+                || p.isUsingItem() || Defuse.working(p) || p.containerMenu!=p.inventoryMenu) return;
+        for(var power:ThrowPower.values()) {
+            if(!item.request(power).equals(request)) continue;
+            if(!RoundUtility.launch(p,item.kind,power)) return;
             Shop.used(stack);
             stack.shrink(1);
+            p.inventoryMenu.broadcastChanges();
             for(var other:Kind.values()) p.getCooldowns().addCooldown(other.entry.get(),10);
+            p.swing(InteractionHand.MAIN_HAND,true);
+            return;
         }
-        return InteractionResultHolder.sidedSuccess(stack,level.isClientSide);
     }
 }

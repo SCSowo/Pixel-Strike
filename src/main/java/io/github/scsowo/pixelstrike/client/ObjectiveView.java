@@ -162,6 +162,7 @@ public final class ObjectiveView {
     public static void interact(InputEvent.InteractionKeyMappingTriggered event) {
         Minecraft mc = Minecraft.getInstance();
         if (ShopScreen.paused() || MatchView.halftime()) { event.setCanceled(true); return; }
+        if (ThrowInput.aiming()) return;
         if (!holding && event.isUseItem() && !(state!=null && level==mc.level && mc.player!=null && aimed(mc))
                 && RadarView.take(mc)) {
             event.setSwingHand(false);
@@ -187,6 +188,7 @@ public final class ObjectiveView {
     @SubscribeEvent(priority=EventPriority.HIGHEST)
     public static void mouse(InputEvent.MouseButton.Pre event) {
         var mc = Minecraft.getInstance();
+        if (event.getAction()==1 && ThrowInput.aiming()) return;
         if (event.getAction()==1 && !holding && mc.options.keyUse.matchesMouse(event.getButton())
                 && !(state!=null && level==mc.level && mc.player!=null && aimed(mc)) && RadarView.take(mc)) {
             event.setCanceled(true);
