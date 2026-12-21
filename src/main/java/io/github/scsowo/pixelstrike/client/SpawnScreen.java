@@ -2,7 +2,11 @@ package io.github.scsowo.pixelstrike.client;
 
 import io.github.scsowo.pixelstrike.demo.Arena;
 import io.github.scsowo.pixelstrike.demo.SpawnPoints;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.nbt.CompoundTag;
@@ -18,7 +22,11 @@ import static io.github.scsowo.pixelstrike.client.UiStyle.*;
 /** The server records the operator's pose. Only a versioned row selection travels upstream. */
 final class SpawnScreen extends Screen {
     private static final int ROWS=5;
+    private static SpawnScreen walking;
+    private final ClientLevel world;
     private final ArenaScreen parent;
+    private final ItemStack spyglass=new ItemStack(Items.SPYGLASS);
+    private List<SpawnMarkers.Marker> markers;
     private final int slot;
     private CompoundTag data;
     private String side="t",message="";
@@ -31,21 +39,74 @@ final class SpawnScreen extends Screen {
         this.parent=parent;
         slot=n.getInt("slot");
         data=n.getCompound(SpawnPoints.KEY);
-        var p=net.minecraft.client.Minecraft.getInstance().player;
+        markers=SpawnMarkers.read(data);
+        var mc=Minecraft.getInstance();
+        world=mc.level;
+        var p=mc.player;
         if(p!=null && Arena.inside(n.getIntArray("ct"),p.blockPosition(),false)
                 && !Arena.inside(n.getIntArray("t"),p.blockPosition(),false)) side="ct";
     }
 
     boolean valid(CompoundTag n) {
-        return n.getBoolean("editSpawns") && n.getInt("slot")==slot;
+        return n.getBoolean("editSpawns") && n.getInt("slot")==slot && world==Minecraft.getInstance().level;
+    }
+
+    // Keep the same editor (including tab and page) while releasing the mouse for movement.
+    private void walk() {
+        if(pending || preview(minecraft)!=this) return;
+        walking=this;
+        minecraft.setScreen(null);
+    }
+
+    static SpawnScreen preview(Minecraft mc) {
+        var screen=mc.screen instanceof SpawnScreen editor ? editor : mc.screen==null ? walking : null;
+        return screen!=null && screen.world==mc.level && mc.player!=null && mc.player.hasPermissions(2)
+                && !ShopScreen.enrolled() ? screen : null;
+    }
+
+    static void tickPreview(Minecraft mc) {
+        if(walking==null) return;
+        if(preview(mc)!=walking) walking=null;
+        else walking.tick();
+    }
+
+    static boolean resume(Minecraft mc) {
+        if(walking==null || preview(mc)!=walking) return false;
+        var editor=walking;
+        walking=null;
+        mc.setScreen(editor);
+        return true;
+    }
+
+    static void poll(CompoundTag n) {
+        var mc=Minecraft.getInstance();
+        var editor=mc.screen instanceof SpawnScreen s ? s : walking;
+        if(editor==null) return;
+        if(!editor.valid(n)) {
+            walking=null;
+            return;
+        }
+        if(!editor.pending && n.contains(SpawnPoints.KEY)) editor.refresh(n);
+    }
+
+    List<SpawnMarkers.Marker> markers() { return markers; }
+
+    @Override public boolean keyPressed(int key,int scan,int mods) {
+        if(ArenaKeys.MENU.matches(key,scan)) {
+            walk();
+            return true;
+        }
+        return super.keyPressed(key,scan,mods);
     }
 
     void refresh(CompoundTag n) {
         pending=false;
-        message=n.getString("msg");
+        boolean external="spawnPoll".equals(n.getString("msg"));
+        message=external ? "" : n.getString("msg");
         data=n.getCompound(SpawnPoints.KEY);
-        if(SpawnPoints.list(data,side).size()>points.size()) page=points.size()/ROWS;
-        rebuildWidgets();
+        markers=SpawnMarkers.read(data);
+        if(!external && SpawnPoints.list(data,side).size()>points.size()) page=points.size()/ROWS;
+        if(minecraft.screen==this) rebuildWidgets();
     }
 
     private void send(String action,int index) {
@@ -74,11 +135,12 @@ final class SpawnScreen extends Screen {
     }
 
     @Override protected void init() {
-        x=width/2-151;
+        x=width>=540 ? 10 : width/2-151;
         y=height/2-114;
         points=SpawnPoints.list(data,side);
         page=Math.min(page,Math.max(0,(points.size()-1)/ROWS));
-        button(6,6,62,tr("spawn_back"),this::onClose);
+        button(6,6,57,tr("spawn_back"),this::onClose);
+        button(67,6,48,Component.literal("    ").append(ArenaKeys.MENU.getTranslatedKeyMessage()),this::walk);
         tab("t",6,T);
         tab("ct",153,CT);
         for(int i=0;i<ROWS;i++) {
@@ -103,7 +165,6 @@ final class SpawnScreen extends Screen {
     }
 
     @Override public void render(GuiGraphics g,int mx,int my,float partial) {
-        renderBackground(g);
         int color=side.equals("t") ? T : CT;
         int left=x+(side.equals("t")?6:153);
         g.fillGradient(x,y,x+302,y+228,0xf21a2532,0xf210151f);
@@ -139,10 +200,11 @@ final class SpawnScreen extends Screen {
             g.drawCenteredString(font,font.plainSubstrByWidth(coords(here)+"     "+angles(here),288),x+151,y+211,MUTED);
         }
         super.render(g,mx,my,partial);
+        g.renderItem(spyglass,x+69,y+6);
     }
 
     @Override public void tick() {
-        if(++age%20==0) parent.request("poll","");
+        if(++age%20==0) parent.request("poll","spawn:"+data.getInt("revision"));
     }
     @Override public void onClose() { minecraft.setScreen(parent); }
     @Override public boolean isPauseScreen() { return false; }

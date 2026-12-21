@@ -36,6 +36,10 @@ public final class ArenaScreen extends Screen {
                 mc.setScreen(new PersonalScreen(n));
             return;
         }
+        if("spawnPoll".equals(n.getString("msg"))) {
+            SpawnScreen.poll(n);
+            return;
+        }
         if(n.contains(SpawnPoints.KEY,Tag.TAG_COMPOUND)) {
             if(mc.screen instanceof SpawnScreen editor && editor.valid(n)) editor.refresh(n);
             else if(mc.screen instanceof ArenaScreen a && a.openingSpawns && a.rules
@@ -46,6 +50,7 @@ public final class ArenaScreen extends Screen {
             return;
         }
         if("poll".equals(n.getString("msg"))) {
+            SpawnScreen.poll(n);
             if((mc.screen instanceof BotNameScreen editor && !editor.valid(n))
                     || (mc.screen instanceof SpawnScreen spawns && !spawns.valid(n))) {
                 n.putString("msg","");

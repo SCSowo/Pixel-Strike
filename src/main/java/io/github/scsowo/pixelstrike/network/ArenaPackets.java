@@ -83,10 +83,30 @@ public final class ArenaPackets {
     public static int open(ServerPlayer p,String msg) {
         return open(p,msg,false);
     }
+    private static boolean editSpawns(ServerPlayer p,Arena arena) {
+        return arena.selected!=0 && p.hasPermissions(2) && !RoundDemo.running();
+    }
+    private static void poll(ServerPlayer p,Request m) {
+        if(m.value.startsWith("spawn:")) {
+            var a=Arena.get(p.serverLevel());
+            if(m.slot==a.selected && editSpawns(p,a)) {
+                // While walking the map, don't send the whole lobby or reopen the editor.
+                var n=new CompoundTag();
+                n.putString("msg","spawnPoll");
+                n.putInt("slot",a.selected);
+                n.putBoolean("editSpawns",true);
+                var data=a.current().getCompound(SpawnPoints.KEY);
+                if(!m.value.equals("spawn:"+data.getInt("revision"))) n.put(SpawnPoints.KEY,data.copy());
+                send(p,new Menu(n));
+                return;
+            }
+        }
+        open(p,"poll");
+    }
     private static int open(ServerPlayer p,String msg,boolean showSpawns) {
         Arena a=Arena.get(p.serverLevel());
         var n=a.current().copy();
-        if(a.selected!=0 && p.hasPermissions(2) && !RoundDemo.running()) n.putBoolean("editSpawns",true);
+        if(editSpawns(p,a)) n.putBoolean("editSpawns",true);
         if(showSpawns && n.getBoolean("editSpawns")) n.put(SpawnPoints.KEY,n.getCompound(SpawnPoints.KEY));
         else n.remove(SpawnPoints.KEY);
         n.putBoolean("records",!MatchArchive.results(p).isEmpty());
@@ -146,7 +166,7 @@ public final class ArenaPackets {
             return;
         }
         if (m.action.equals("open")) { open(p,""); return; }
-        if(m.action.equals("poll")) {open(p,"poll"); return;}
+        if(m.action.equals("poll")) {poll(p,m); return;}
         if(m.action.equals("music")) {
             var kit=Soundtrack.named(m.value);
             if(kit==null) return;
