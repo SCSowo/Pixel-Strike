@@ -31,6 +31,14 @@ public final class KnifeCombat {
     private KnifeCombat() {}
     static void clear() {swings.clear();}
 
+    // A normal item chosen as a knife must not be consumed, thrown or placed on right-click.
+    @SubscribeEvent public static void use(PlayerInteractEvent.RightClickItem event) {
+        if(KnifeLoadout.issued(event.getItemStack())) event.setCanceled(true);
+    }
+    @SubscribeEvent public static void place(PlayerInteractEvent.RightClickBlock event) {
+        if(KnifeLoadout.issued(event.getItemStack())) event.setUseItem(net.minecraftforge.eventbus.api.Event.Result.DENY);
+    }
+
     @SubscribeEvent(priority=EventPriority.LOW)
     public static void slash(AttackEntityEvent event) {
         if(event.getEntity() instanceof ServerPlayer p && strike(p,event.getTarget(),false))
@@ -40,7 +48,7 @@ public final class KnifeCombat {
     @SubscribeEvent(priority=EventPriority.LOW)
     public static void stab(PlayerInteractEvent.EntityInteract event) {
         if(event.getHand()!=InteractionHand.MAIN_HAND || !(event.getEntity() instanceof ServerPlayer p)) return;
-        if(strike(p,event.getTarget(),true)) {
+        if(strike(p,event.getTarget(),true) || KnifeLoadout.issued(event.getItemStack())) {
             event.setCancellationResult(InteractionResult.CONSUME);
             event.setCanceled(true);
         }

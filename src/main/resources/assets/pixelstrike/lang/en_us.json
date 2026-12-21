@@ -1,5 +1,10 @@
 {
   "pixelstrike.menu.loadout": "Loadout",
+  "pixelstrike.knives.slot": "Knife",
+  "pixelstrike.knives.add": "Add knife",
+  "pixelstrike.knives.hold": "Hold a knife",
+  "pixelstrike.knives.remove": "Remove",
+  "pixelstrike.knives.reset": "Reset",
   "pixelstrike.guns.add": "Add weapon",
   "pixelstrike.guns.edit": "Edit",
   "pixelstrike.guns.both": "Both",

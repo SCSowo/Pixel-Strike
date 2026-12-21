@@ -16,6 +16,12 @@ PixelStrikeNetwork 的 main 通道当前要求两端协议 15。ObjectivePackets
 
 协议仍为 15。原 `Request` 的编码顺序不变，只有 `loadout`、`buy` 和 `refund` 的商品键长度上限从 32 扩展至 128，以容纳带命名空间的扩展包 ID。旧客户端没有编辑入口，使用长 ID 前应同步更新两端。
 
+## F6 匕首
+
+配枪 `Menu` 带 `knifeTab=true` 时开放匕首页。旧服不带该字段，旧客户端忽略新增字段。协议 15 的 `Request` 复用原来的 32 字符值限制，`slot` 仅接受 0（T）和 1（CT）。`knives` 的值为空时查看，传设计键时装备，传 `reset` 时清除当前阵营的选择。赛前 `knifeAdd` 和 `knifeRemove` 由服务端复查 2 级权限。添加只接受与当前主手设计一致的键，移除仅按服务端已有设计键处理。客户端不提交物品 NBT。
+
+匕首页沿用 `msg=loadout`，通过 `group=knives` 区分，`chosen` 标出已装备刀具。仅 OP 收到 `editKnives`、可用的 `heldKnife` 和 `canAdd`。观战、击杀与战报仍用 `knife` 做结算分类，图标沿用可选的 `icon` 字段，只提供重新生成的外观。
+
 ## F6 强制结束
 
 `ArenaPackets.Request("stop", …)` 只由服务端具备 2 级权限的操作者触发。结束前记录本场在线参赛者（包含阵亡后跟随队友的人），排除操作者和场外观众。恢复场地并清理 HUD 后向名单发送 `Menu`，使用 `msg=close` 和可选的 `terminated=true`。旧客户端沿用关闭菜单的行为，缺省字段不显示终止页。自然结算、暂停超时、停止命令及关服仍走原有停止流程。

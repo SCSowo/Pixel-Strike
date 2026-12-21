@@ -154,6 +154,7 @@ public final class ArenaPackets {
         }
         switch(m.action) {
             case "loadout" -> { Shop.loadout(p,m.slot,m.value); return; }
+            case "knives","knifeAdd","knifeRemove" -> { KnifeLoadout.request(p,m.action,m.slot,m.value); return; }
             case "records" -> {
                 var tag=new CompoundTag();
                 tag.putString("msg","records");

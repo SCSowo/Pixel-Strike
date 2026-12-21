@@ -368,7 +368,7 @@ public final class RoundDemo {
             var hand=e.getMainHandItem();
             String gun=RoundLoot.blade(hand)?"knife":BehaviorLog.item(hand);
             row.putString("gun",gun);
-            Shop.putIcon(row,"",gun);
+            Shop.putIcon(row,"",gun,KnifeLoadout.icon(hand));
             row.putBoolean("carrier",e instanceof Guards.Guard g?RoundLoot.current(g.pack):RoundLoot.carries((ServerPlayer)e));
             Shop.balance(id,row);
         }
@@ -764,7 +764,8 @@ public final class RoundDemo {
         tag.putString("victim",names.getOrDefault(victim,"AI"));
         tag.putBoolean("attack",Boolean.TRUE.equals(teams.get(killer)));
         tag.putString("gun",weapon);
-        Shop.putIcon(tag,"",weapon);
+        var shooter=player(killer);
+        Shop.putIcon(tag,"",weapon,shooter==null?null:KnifeLoadout.icon(shooter.getMainHandItem()));
         for(var p:level.players()) if(usesKillFeed(p))
             ArenaPackets.send(p,new ArenaPackets.Radar(tag));
     }

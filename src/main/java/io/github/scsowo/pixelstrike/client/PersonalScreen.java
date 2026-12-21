@@ -15,6 +15,7 @@ final class PersonalScreen extends Screen {
     private final ReviewPanel review;
     private final Screen parent;
     private int selected,page;
+    private String pendingRemoval,knifeTip;
     private double u,v;
     private Runnable click;
     private static final String[] GROUP={"pistols","smgs","rifles"};
@@ -64,9 +65,10 @@ final class PersonalScreen extends Screen {
     }
     @Override public boolean mouseClicked(double x,double y,int button) {
         if(review!=null) return button==0 && review.click(localX(x),localY(y));
-        if(button!=0 || click==null) return false;
+        if(button!=0 || click==null) {pendingRemoval=null;return false;}
         var run=click;
         click=null;
+        pendingRemoval=null;
         run.run();
         return true;
     }
@@ -105,18 +107,28 @@ final class PersonalScreen extends Screen {
         g.fill(0,0,W,1,UiStyle.ACCENT);
         g.drawString(font,title,14,14,TEXT,false);
         tab(g,"ESC",483,8,44,false,DIM,this::onClose);
+        knifeTip=null;
         loadout(g);
         pose.popPose();
+        if(knifeTip!=null) g.renderTooltip(font,Component.literal(knifeTip),mx,my);
     }
     private void loadout(GuiGraphics g) {
         int code=data.getInt("code"),side=code/30,group=code%30/10;
         int color=side==0?PINK:BLUE;
-        tab(g,"T",102,8,40,side==0,PINK,()->load(group*10,""));
-        tab(g,"CT",145,8,40,side==1,BLUE,()->load(30+group*10,""));
+        boolean knives="knives".equals(data.getString("group"));
+        tab(g,"T",102,8,40,side==0,PINK,()->switchSide(knives,0,group));
+        tab(g,"CT",145,8,40,side==1,BLUE,()->switchSide(knives,1,group));
+        int step=data.getBoolean("knifeTab")?71:88;
         for(int i=0;i<3;i++) {
             int k=i;
-            tab(g,Component.translatable("pixelstrike.shop."+GROUP[i]).getString(),195+i*88,8,85,
-                    group==i,UiStyle.ACCENT,()->load(side*30+k*10,""));
+            tab(g,Component.translatable("pixelstrike.shop."+GROUP[i]).getString(),195+i*step,8,step-3,
+                    !knives && group==i,UiStyle.ACCENT,()->load(side*30+k*10,""));
+        }
+        if(data.getBoolean("knifeTab"))
+            tab(g,knifeText("slot"),408,8,68,knives,UiStyle.ACCENT,()->knife("knives",side,""));
+        if(knives) {
+            knives(g,side,color);
+            return;
         }
         var pool=new ArrayList<CompoundTag>();
         var slots=new CompoundTag[5];
@@ -159,6 +171,98 @@ final class PersonalScreen extends Screen {
         }
         if(pool.isEmpty()) label(g,"—",206,78,80,DIM);
         pages(g,pool.size(),10,465,36);
+    }
+    private void switchSide(boolean knives,int side,int group) {
+        if(knives) knife("knives",side,"");
+        else load(side*30+group*10,"");
+    }
+    private static String knifeText(String key) {
+        return Component.translatable("pixelstrike.knives."+key).getString();
+    }
+    private void knife(String action,int side,String key) {
+        PixelStrikeNetwork.CHANNEL.sendToServer(new ArenaPackets.Request(action,side,key));
+    }
+    private void knives(GuiGraphics g,int side,int color) {
+        var items=data.getList("items",Tag.TAG_COMPOUND);
+        String chosen=data.getString("chosen");
+        boolean admin=data.getBoolean("editKnives");
+        label(g,(side==1?"CT":"T")+"  /  "+knifeText("slot"),14,43,170,color);
+        label(g,"备选  /  点击替换",202,43,94,TEXT);
+        if(admin) {
+            var held=data.getCompound("heldKnife");
+            if(held.isEmpty()) label(g,knifeText("hold"),299,43,74,DIM);
+            else {
+                var preview=ItemStack.of(held.getCompound("stack"));
+                g.renderItem(preview,351,38);
+                if(u>=348 && u<372 && v>=36 && v<56) knifeTip=preview.getHoverName().getString();
+            }
+            String add="+ "+knifeText("add");
+            if(data.getBoolean("canAdd")) tab(g,add,375,37,80,true,UiStyle.ACCENT,
+                    ()->knife("knifeAdd",side,held.getString("key")));
+            else {
+                g.fill(375,37,455,55,0xff142537);
+                g.drawCenteredString(font,add,415,42,0xff718296);
+            }
+        }
+        for(var value:items) {
+            var row=(CompoundTag)value;
+            if(!chosen.equals(row.getString("key"))) continue;
+            var stack=ItemStack.of(row.getCompound("stack"));
+            g.fillGradient(12,62,186,278,UiStyle.SELECTED,0xff112033);
+            g.fill(12,62,186,64,UiStyle.ACCENT);
+            var pose=g.pose();
+            pose.pushPose();
+            pose.translate(59,91,0);
+            pose.scale(5,5,1);
+            g.renderItem(stack,0,0);
+            pose.popPose();
+            String name=stack.getHoverName().getString();
+            String meta=knifeVariant(stack);
+            if(u>=12 && u<186 && v>=62 && v<233 && (font.width(name)>150 || font.width(meta)>150))
+                knifeTip=name+"  "+meta;
+            g.drawCenteredString(font,fit(name,150),99,meta.isEmpty()?198:191,TEXT);
+            g.drawCenteredString(font,fit(meta,150),99,208,DIM);
+            if(!chosen.equals("reset"))
+                tab(g,knifeText("reset"),33,244,132,false,UiStyle.ACCENT,()->knife("knives",side,"reset"));
+            break;
+        }
+        for(int i=0;i<10 && page*10+i<items.size();i++) {
+            var row=items.getCompound(page*10+i);
+            String key=row.getString("key");
+            boolean equipped=key.equals(chosen);
+            int x=200+166*(i%2),y=62+44*(i/2);
+            box(g,x,y,162,40,equipped,UiStyle.ACCENT,()->knife("knives",side,key));
+            if(!equipped && key.equals(data.getString("focus"))) g.fill(x,y,x+2,y+40,color);
+            var stack=ItemStack.of(row.getCompound("stack"));
+            g.renderItem(stack,x+9,y+12);
+            boolean removable=admin && !key.equals("reset");
+            String name=stack.getHoverName().getString();
+            String meta=knifeVariant(stack);
+            int nameWidth=removable && meta.isEmpty()?79:124,metaWidth=removable?79:124;
+            if(u>=x && u<x+162 && v>=y && v<y+40 && (font.width(name)>nameWidth || font.width(meta)>metaWidth))
+                knifeTip=name+"  "+meta;
+            label(g,fit(name,nameWidth),x+33,y+(meta.isEmpty()?16:8),nameWidth,equipped?UiStyle.ACCENT:TEXT);
+            label(g,fit(meta,metaWidth),x+33,y+23,metaWidth,DIM);
+            if(removable) {
+                boolean confirm=key.equals(pendingRemoval);
+                if(confirm) g.fill(x,y,x+2,y+40,PINK);
+                tab(g,knifeText("remove")+(confirm?"?":""),x+114,y+18,44,confirm,PINK,()->{
+                    if(confirm) knife("knifeRemove",side,key);
+                    else pendingRemoval=key;
+                });
+            }
+        }
+        pages(g,items.size(),10,465,36);
+    }
+    private String fit(String text,int width) {
+        return font.width(text)<=width?text:font.plainSubstrByWidth(text,width-font.width("..."))+"...";
+    }
+    private static String knifeVariant(ItemStack stack) {
+        String base=stack.hasCustomHoverName()?stack.getItem().getName(stack).getString():"";
+        var n=stack.getTag();
+        if(n!=null && n.contains("CustomModelData"))
+            return "#"+n.getInt("CustomModelData")+(base.isEmpty()?"":"  "+base);
+        return base;
     }
     private void pages(GuiGraphics g,int count,int per,int x,int y) {
         if(page>0) tab(g,"<",x,y,26,false,DIM,()->page--);

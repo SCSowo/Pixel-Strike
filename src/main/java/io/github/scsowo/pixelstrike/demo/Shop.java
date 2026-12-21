@@ -30,12 +30,13 @@ public final class Shop {
     }
     static void prepare(ServerPlayer p) {
         var inv=p.getInventory();
-        boolean pistol=false;
+        boolean pistol=false,issuedKnife=false;
         for(int i=0;i<inv.getContainerSize();i++) {
             var s=inv.getItem(i);
             used(s);
             MatchSupply.refill(s,half);
             if(RoundLoot.gun(s) && sidearm(s)) pistol=true;
+            if(issued(s) && RoundLoot.matchKnife(s)) issuedKnife=true;
         }
         if(!pistol && inv.getFreeSlot()>=0) {
             String team=RoundDemo.attacker(p)?"T":"CT";
@@ -45,10 +46,14 @@ public final class Shop {
                 break;
             }
         }
-        if(inv.items.stream().noneMatch(RoundLoot::blade) && inv.getFreeSlot()>=0) {
-            var knife=RoundLoot.startingKnife();
-            knife.getOrCreateTag().putUUID(MARK,half);
-            inv.setItem(inv.getFreeSlot(),knife);
+        if(!issuedKnife && inv.getFreeSlot()>=0) {
+            var knife=KnifeLoadout.selected(p);
+            if(knife.isEmpty() && inv.items.stream().noneMatch(RoundLoot::blade))
+                knife=RoundLoot.startingKnife();
+            if(!knife.isEmpty()) {
+                knife.getOrCreateTag().putUUID(MARK,half);
+                inv.setItem(inv.getFreeSlot(),knife);
+            }
         }
         RoundLoot.arrange(p);
         p.inventoryMenu.broadcastChanges();
@@ -75,8 +80,12 @@ public final class Shop {
     private static final List<Product> products=new ArrayList<>();
 
     // Only send the catalog model. A player's inventory stack may contain private or mutable data.
-    static void putIcon(CompoundTag tag,String prefix,String weapon) {
+    static void putIcon(CompoundTag tag,String prefix,String weapon,CompoundTag knife) {
         if(weapon.isEmpty()) return;
+        if(weapon.equals("knife") && knife!=null) {
+            tag.put(prefix+"icon",knife);
+            return;
+        }
         for(var product:products) {
             var stack=product.item;
             if(stack.hasTag() && weapon.equals(stack.getTag().getString("GunId"))) {
@@ -429,6 +438,7 @@ public final class Shop {
         var active=lineup(p,team,group);
         var tag=new CompoundTag();
         tag.putString("msg","loadout");
+        tag.putBoolean("knifeTab",true);
         tag.putInt("code",code);
         tag.putString("group",group);
         tag.putString("focus",focus);

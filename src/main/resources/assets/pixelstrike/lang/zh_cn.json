@@ -1,5 +1,10 @@
 {
   "pixelstrike.menu.loadout": "出战配枪",
+  "pixelstrike.knives.slot": "匕首",
+  "pixelstrike.knives.add": "添加刀具",
+  "pixelstrike.knives.hold": "请主手持刀",
+  "pixelstrike.knives.remove": "移除",
+  "pixelstrike.knives.reset": "重置",
   "pixelstrike.guns.add": "添加武器",
   "pixelstrike.guns.edit": "编辑",
   "pixelstrike.guns.both": "通用",
