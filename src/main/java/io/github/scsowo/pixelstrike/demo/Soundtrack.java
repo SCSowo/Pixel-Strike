@@ -5,7 +5,7 @@ import java.util.List;
 
 /** Values 0 and 1 occupy the same byte as the original Windward/Nevada flag. */
 public enum Soundtrack {
-    NEVADA("nevada",1), WINDWARD("windward",0), YOULIQI("youliqi",2);
+    NEVADA("nevada",1), WINDWARD("windward",0), YOULIQI("youliqi",2), RADCAT("radcat",3);
 
     public static final List<Soundtrack> ALL=List.of(values());
     private static final List<Soundtrack> LEGACY=List.of(NEVADA,WINDWARD);
@@ -30,13 +30,30 @@ public enum Soundtrack {
         return this==NEVADA ? cue : id+":"+cue;
     }
 
+    public static List<BlockNote> score(String track) {
+        int split=track.indexOf(':');
+        if(split<0) return NevadaScore.notes(track);
+        var kit=named(track.substring(0,split));
+        if(kit==null) return List.of();
+        String cue=track.substring(split+1);
+        return switch(kit) {
+            case YOULIQI -> YouliqiScore.notes(cue);
+            case RADCAT -> RadCatScore.notes(cue);
+            case WINDWARD,NEVADA -> List.of();
+        };
+    }
+
     public static List<Soundtrack> choices(CompoundTag tag) {
-        return tag.contains("musicKit") ? ALL : LEGACY;
+        if(!tag.contains("musicKit")) return LEGACY;
+        // The first servers with a named kit supported only the first three scores.
+        int count=tag.contains("musicCount")?tag.getInt("musicCount"):3;
+        return ALL.subList(0,Math.max(LEGACY.size(),Math.min(count,ALL.size())));
     }
 
     public void write(CompoundTag tag) {
         tag.putBoolean("nevada",this!=WINDWARD);
         tag.putString("musicKit",id);
+        tag.putByte("musicCount",(byte)ALL.size());
     }
 
     public static Soundtrack read(CompoundTag tag) {

@@ -4,8 +4,6 @@ import net.minecraft.Util;
 import io.github.scsowo.pixelstrike.demo.BlockNote;
 import io.github.scsowo.pixelstrike.demo.KitScore;
 import io.github.scsowo.pixelstrike.demo.Soundtrack;
-import io.github.scsowo.pixelstrike.demo.YouliqiScore;
-import io.github.scsowo.pixelstrike.demo.NevadaScore;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
@@ -26,8 +24,7 @@ public final class RecordPlayer {
         var mc=Minecraft.getInstance();
         active.forEach(mc.getSoundManager()::stop);
         active.clear();
-        String prefix=Soundtrack.YOULIQI.track("");
-        notes=track.startsWith(prefix) ? YouliqiScore.notes(track.substring(prefix.length())) : NevadaScore.notes(track);
+        notes=Soundtrack.score(track);
         quietUntil=0;
         cleared=false;
         if(!notes.isEmpty()) quietUntil=notes.get(notes.size()-1).millis()+1000L;
@@ -69,6 +66,7 @@ public final class RecordPlayer {
             if(elapsed-note.millis()>110) continue; // skip stale hits after a stalled frame
             var sound=switch(note.voice()) {
                 case HARP -> SoundEvents.NOTE_BLOCK_HARP;
+                case BELL -> SoundEvents.NOTE_BLOCK_BELL;
                 case PLING -> SoundEvents.NOTE_BLOCK_PLING;
                 case FLUTE -> SoundEvents.NOTE_BLOCK_FLUTE;
                 case BASS -> SoundEvents.NOTE_BLOCK_BASS;

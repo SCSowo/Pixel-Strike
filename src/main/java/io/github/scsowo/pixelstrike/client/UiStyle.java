@@ -13,7 +13,8 @@ final class UiStyle {
     private static final ResourceLocation LOGO=ResourceLocation.fromNamespaceAndPath("pixelstrike","textures/gui/pixelstrike.png");
 
     private static final ItemStack NEVADA=new ItemStack(Items.MUSIC_DISC_WAIT),
-            WINDWARD=new ItemStack(Items.MUSIC_DISC_MALL), YOULIQI=new ItemStack(Items.MUSIC_DISC_PIGSTEP);
+            WINDWARD=new ItemStack(Items.MUSIC_DISC_MALL), YOULIQI=new ItemStack(Items.MUSIC_DISC_PIGSTEP),
+            RADCAT=new ItemStack(Items.MUSIC_DISC_OTHERSIDE);
 
     private UiStyle() {}
 
@@ -36,6 +37,7 @@ final class UiStyle {
             case NEVADA -> NEVADA;
             case WINDWARD -> WINDWARD;
             case YOULIQI -> YOULIQI;
+            case RADCAT -> RADCAT;
         },x,y);
     }
 
