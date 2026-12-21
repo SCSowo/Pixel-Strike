@@ -114,6 +114,7 @@ public final class ArenaPackets {
         n.putInt("slot",a.selected);
         n.putBoolean("op",p.hasPermissions(2));
         n.putBoolean("active",RoundDemo.running());
+        if(!showSpawns) n.put("maps",a.playable());
         if(!RoundDemo.participant(p)) MusicKit.selected(p).write(n);
         n.putString("msg",msg);
         n.putString("team",RoundDemo.team(p));
@@ -209,6 +210,7 @@ public final class ArenaPackets {
             case "bot" -> {
                 if(m.value.matches("[+-][0-9]")) RoundDemo.bot(m.value.charAt(1)-48,m.value.startsWith("+"));
             }
+            case "selectMap" -> { open(p,a.selectPlayable(m.value)?"":"refresh"); return; }
             case "prev","next" -> {
                 a.selected=Math.floorMod(a.selected+(m.action.equals("next")?1:-1),Arena.SLOTS+1);
                 a.setDirty(); open(p,""); return;

@@ -51,7 +51,8 @@ public final class ArenaScreen extends Screen {
         }
         if("poll".equals(n.getString("msg"))) {
             SpawnScreen.poll(n);
-            if((mc.screen instanceof BotNameScreen editor && !editor.valid(n))
+            if((mc.screen instanceof MapScreen picker && !picker.refresh(n))
+                    || (mc.screen instanceof BotNameScreen editor && !editor.valid(n))
                     || (mc.screen instanceof SpawnScreen spawns && !spawns.valid(n))) {
                 n.putString("msg","");
                 mc.setScreen(n.getBoolean("active") && ShopScreen.enrolled()?null:new ArenaScreen(n));
@@ -68,10 +69,11 @@ public final class ArenaScreen extends Screen {
             return;
         }
         if ("close".equals(n.getString("msg"))) {
-            if(mc.screen instanceof ArenaScreen) mc.setScreen(null);
+            if(mc.screen instanceof ArenaScreen || mc.screen instanceof MapScreen) mc.setScreen(null);
         } else if(mc.level!=null) {
             var next=new ArenaScreen(n);
-            next.rules=mc.screen instanceof ArenaScreen a && a.rules && next.edit();
+            next.rules=next.edit() && (mc.screen instanceof ArenaScreen a && a.rules
+                    || mc.screen instanceof MapScreen picker && picker.fromRules);
             mc.setScreen(next);
         }
     }
@@ -116,7 +118,9 @@ public final class ArenaScreen extends Screen {
         button(6,24,90,tr("back"),()->page(false));
         action(6,48,32,"prev");
         action(112,48,32,"next");
-        button(148,48,148,tr("done"),()->page(false));
+        if(n.contains("maps",Tag.TAG_LIST))
+            button(148,48,148,tr("maps"),()->minecraft.setScreen(new MapScreen(n,true)));
+        else button(148,48,148,tr("done"),()->page(false));
         if(slot==0) return;
         if(n.getBoolean("editSpawns")) button(148,24,148,tr("spawns"),()->{
             openingSpawns=true;
@@ -294,7 +298,10 @@ public final class ArenaScreen extends Screen {
         g.fill(140,10,141,33,0xff36485f);
         g.drawString(font,tr("slot",slot),153,10,MUTED,false);
         String map=n.getString("name");
-        g.drawString(font,font.plainSubstrByWidth(map.isBlank()?tr(slot==0?"test":"unnamed").getString():map,205),153,23,WHITE,false);
+        boolean maps=n.contains("maps",Tag.TAG_LIST);
+        String name=map.isBlank()?tr(slot==0?"test":"unnamed").getString():map;
+        g.drawString(font,MapScreen.shorten(font,name,maps && edit()?117:205),153,23,WHITE,false);
+        if(maps) chip(g,edit()?279:457,12,81,"maps",ACCENT,()->minecraft.setScreen(new MapScreen(n,false)));
         if(edit()) {
             chip(g,368,12,81,"swap",WHITE,()->request("swap",""));
             chip(g,457,12,81,"rules",ACCENT,()->page(true));

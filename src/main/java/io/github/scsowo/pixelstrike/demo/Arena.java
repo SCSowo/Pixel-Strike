@@ -2,6 +2,7 @@ package io.github.scsowo.pixelstrike.demo;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.phys.Vec3;
@@ -55,6 +56,49 @@ public final class Arena extends SavedData {
             if (border.length>0 && (q[0]<border[0] || q[1]>border[1] || q[4]<border[4] || q[5]>border[5])) return false;
         }
         return true;
+    }
+    public ListTag playable() {
+        var maps=new ListTag();
+        for(int i=1;i<=SLOTS;i++) {
+            var slot=slots.getCompound(Integer.toString(i));
+            if(!ready(slot)) continue;
+            var row=new CompoundTag();
+            row.putInt("slot",i);
+            row.putString("name",slot.getString("name"));
+            row.putIntArray("layout",layout(slot));
+            maps.add(row);
+        }
+        return maps;
+    }
+    // Project the four zone centres onto the X/Z plane without sending world coordinates.
+    private static int[] layout(CompoundTag slot) {
+        double[] x=new double[4],z=new double[4];
+        for(int i=0;i<4;i++) {
+            int[] q=slot.getIntArray(KEYS[i]);
+            x[i]=((double)q[0]+q[1])/2;
+            z[i]=((double)q[4]+q[5])/2;
+        }
+        var xs=Arrays.stream(x).summaryStatistics();
+        var zs=Arrays.stream(z).summaryStatistics();
+        double span=Math.max(xs.getMax()-xs.getMin(),zs.getMax()-zs.getMin());
+        int[] points=new int[8];
+        if(span>0) for(int i=0;i<4;i++) {
+            points[2*i]=(int)Math.round((2*x[i]-xs.getMin()-xs.getMax())*500/span);
+            points[2*i+1]=(int)Math.round((2*z[i]-zs.getMin()-zs.getMax())*500/span);
+        }
+        return points;
+    }
+    public boolean selectPlayable(String target) {
+        for(int i=1;i<=SLOTS;i++) {
+            if(!Integer.toString(i).equals(target)) continue;
+            if(!ready(slots.getCompound(target))) return false;
+            if(selected!=i) {
+                selected=i;
+                setDirty();
+            }
+            return true;
+        }
+        return false;
     }
     public static Vec3 spawn(ServerLevel w,int[] q,Set<BlockPos> taken) {
         return spawn(w,q,taken,v->w.noCollision(new net.minecraft.world.phys.AABB(
