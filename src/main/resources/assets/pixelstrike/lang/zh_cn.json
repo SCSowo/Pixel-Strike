@@ -134,6 +134,7 @@
   "pixelstrike.menu.large": "区域最大 48×25×48，边界最大 512×512",
   "pixelstrike.menu.saved": "已保存",
   "key.pixelstrike.menu": "对局大厅",
+  "key.pixelstrike.manage": "比赛管理",
   "key.pixelstrike.map": "按住放大战术地图",
   "pixelstrike.ui.ace": "回合王牌MVP",
   "pixelstrike.ui.mvp_defuse": "拆除炸弹MVP",

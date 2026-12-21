@@ -13,7 +13,7 @@ import static io.github.scsowo.pixelstrike.client.UiStyle.*;
 
 /** Editing a single AI or assigning names to the AI members of its team. */
 final class BotNameScreen extends Screen {
-    private final ArenaScreen room;
+    final ArenaScreen room;
     private final CompoundTag data;
     private final int seat,ink;
     private final UUID id;
@@ -145,7 +145,7 @@ final class BotNameScreen extends Screen {
             g.drawString(font,BotRoster.label("",data.getInt("number"+seat)),left+48+font.width(getTitle()),top+14,ink,false);
         }
         g.drawString(font,getTitle(),left+(group?66:40),top+14,WHITE,false);
-        button(g,mx,my,left+w-73,top+8,61,tr("back"),WHITE,this::onClose);
+        button(g,mx,my,left+w-73,top+8,61,tr("spawn_back"),WHITE,this::onClose);
         if(group) pool(g,mx,my);
         else {
             g.fill(left+12,top+37,left+w-12,top+62,0xff0c1220);

@@ -24,7 +24,7 @@ final class SpawnScreen extends Screen {
     private static final int ROWS=5;
     private static SpawnScreen walking;
     private final ClientLevel world;
-    private final ArenaScreen parent;
+    final ArenaScreen parent;
     private final ItemStack spyglass=new ItemStack(Items.SPYGLASS);
     private List<SpawnMarkers.Marker> markers;
     private final int slot;
@@ -92,11 +92,18 @@ final class SpawnScreen extends Screen {
     List<SpawnMarkers.Marker> markers() { return markers; }
 
     @Override public boolean keyPressed(int key,int scan,int mods) {
-        if(ArenaKeys.MENU.matches(key,scan)) {
+        if(!ArenaKeys.MANAGE.isUnbound() && ArenaKeys.MANAGE.matches(key,scan)) {
             walk();
             return true;
         }
         return super.keyPressed(key,scan,mods);
+    }
+    @Override public boolean mouseClicked(double mx,double my,int button) {
+        if(ArenaKeys.MANAGE.matchesMouse(button)) {
+            walk();
+            return true;
+        }
+        return super.mouseClicked(mx,my,button);
     }
 
     void refresh(CompoundTag n) {
@@ -140,7 +147,7 @@ final class SpawnScreen extends Screen {
         points=SpawnPoints.list(data,side);
         page=Math.min(page,Math.max(0,(points.size()-1)/ROWS));
         button(6,6,57,tr("spawn_back"),this::onClose);
-        button(67,6,48,Component.literal("    ").append(ArenaKeys.MENU.getTranslatedKeyMessage()),this::walk);
+        button(67,6,48,Component.literal("    ").append(ArenaKeys.MANAGE.getTranslatedKeyMessage()),this::walk);
         tab("t",6,T);
         tab("ct",153,CT);
         for(int i=0;i<ROWS;i++) {

@@ -45,6 +45,17 @@ public class GunCatalogTest {
         assert MatchSupply.supply(n).reserve()==0;
         n.remove(MatchSupply.CONFIGURED_RESERVE);
         assert MatchSupply.supply(n).reserve()==75;
+        for(int size:new int[]{1,5,20,25,30,75}) {
+            var load=new KitRules.Supply(size,95);
+            for(boolean openBolt:new boolean[]{false,true,false}) {
+                MatchSupply.fill(n,load,openBolt);
+                int mag=n.getInt("GunCurrentAmmoCount");
+                boolean chamber=n.getBoolean("HasBulletInBarrel");
+                assert chamber!=openBolt;
+                assert mag+(!openBolt && chamber?1:0)==size;
+                assert n.getInt("DummyAmmo")==95 && n.getInt("MaxDummyAmmo")==95;
+            }
+        }
         System.out.println("Gun catalog and reserve tests passed");
     }
 }

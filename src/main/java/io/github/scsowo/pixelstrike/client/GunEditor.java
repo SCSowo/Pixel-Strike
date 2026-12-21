@@ -16,7 +16,7 @@ import static io.github.scsowo.pixelstrike.client.UiStyle.*;
 final class GunEditor extends Screen {
     private static final String[] SIDES={"CT","T",""};
     private static final int[] COLORS={CT,T,ACCENT};
-    private final PersonalScreen parent;
+    final PersonalScreen parent;
     private final CompoundTag entry;
     private final ItemStack gun;
     private final int code;
@@ -58,7 +58,7 @@ final class GunEditor extends Screen {
     }
 
     @Override public void tick() {
-        if(ShopScreen.enrolled()) {minecraft.setScreen(null);return;}
+        parent.tick();
         price.tick();
         reserve.tick();
     }

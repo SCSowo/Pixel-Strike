@@ -147,13 +147,17 @@ public final class Shop {
         if(product!=null) products.add(product);
     }
 
+    static Optional<?> gunIndex(ResourceLocation id) throws ReflectiveOperationException {
+        if(id==null) return Optional.empty();
+        var api=Class.forName("com.tacz.guns.api.TimelessAPI");
+        return (Optional<?>)api.getMethod("getCommonGunIndex",ResourceLocation.class).invoke(null,id);
+    }
+
     // Resolve the model from the installed pack. Never copy a player's stack into the catalog.
     private static Product resolve(String group,String key,int price,String team) {
         try {
             var id=ResourceLocation.tryParse(gunId(key));
-            if(id==null) return null;
-            var api=Class.forName("com.tacz.guns.api.TimelessAPI");
-            var index=(Optional<?>)api.getMethod("getCommonGunIndex",ResourceLocation.class).invoke(null,id);
+            var index=gunIndex(id);
             if(index.isEmpty()) return null;
             if(group==null) group=GunCatalog.group((String)index.get().getClass().getMethod("getType").invoke(index.get()));
             Object data=index.get().getClass().getMethod("getGunData").invoke(index.get());
@@ -512,9 +516,7 @@ public final class Shop {
         return sidearms.computeIfAbsent(stack.getTag().getString("GunId"),key -> {
             try {
                 var id=ResourceLocation.tryParse(key);
-                if(id==null) return false;
-                var api=Class.forName("com.tacz.guns.api.TimelessAPI");
-                var index=(Optional<?>)api.getMethod("getCommonGunIndex",ResourceLocation.class).invoke(null,id);
+                var index=gunIndex(id);
                 return index.isPresent() && "pistol".equals(index.get().getClass().getMethod("getType").invoke(index.get()));
             } catch (ReflectiveOperationException | LinkageError e) { return false; }
         });

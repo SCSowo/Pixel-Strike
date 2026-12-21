@@ -167,6 +167,10 @@ public final class ArenaPackets {
             return;
         }
         if (m.action.equals("open")) { open(p,""); return; }
+        if (m.action.equals("manage")) {
+            if(p.hasPermissions(2)) open(p,"manage");
+            return;
+        }
         if(m.action.equals("poll")) {poll(p,m); return;}
         if(m.action.equals("mapRadar")) {RadarPreviews.request(p,m.slot,m.value);return;}
         if(m.action.equals("music")) {
@@ -177,7 +181,13 @@ public final class ArenaPackets {
             return;
         }
         if (RoundDemo.running()) {
-            if (m.action.equals("stop")) RoundDemo.stopFromMenu(p);
+            if (m.action.equals("stop")) {
+                if(!p.hasPermissions(2)) return;
+                RoundDemo.stopFromMenu(p);
+                // Restoring a participant's inventory can close the current client screen.
+                open(p,"manage");
+                return;
+            }
             open(p,""); return;
         }
         switch(m.action) {

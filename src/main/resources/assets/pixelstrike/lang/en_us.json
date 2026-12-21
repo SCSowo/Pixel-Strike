@@ -134,6 +134,7 @@
   "pixelstrike.menu.large": "Max zone 48x25x48, border 512x512.",
   "pixelstrike.menu.saved": "Saved",
   "key.pixelstrike.menu": "Match lobby",
+  "key.pixelstrike.manage": "Match Management",
   "key.pixelstrike.map": "Hold to enlarge radar",
   "pixelstrike.ui.ace": "MVP for an Ace Round",
   "pixelstrike.ui.mvp_defuse": "MVP for defusing the bomb",

@@ -20,16 +20,16 @@ final class MapScreen extends Screen {
     private static final int[] OFFSETS={0,-20,20,-40,40,-60,60,-80,80,-100,100,-120,120,-140,140};
     private final ItemStack icon=new ItemStack(Items.MAP);
     private final MapRadar radar=new MapRadar();
-    final boolean fromRules;
+    final ArenaScreen parent;
     private CompoundTag menu;
     private ListTag maps;
     private int age,focus;
     private float scale;
     private boolean keyboard,drawn;
 
-    MapScreen(CompoundTag menu,boolean fromRules) {
+    MapScreen(CompoundTag menu,ArenaScreen parent) {
         super(tr("maps"));
-        this.fromRules=fromRules;
+        this.parent=parent;
         refresh(menu);
     }
 
@@ -48,7 +48,9 @@ final class MapScreen extends Screen {
         return true;
     }
 
-    private boolean editable() { return menu.getBoolean("op") && !menu.getBoolean("active"); }
+    private boolean editable() {
+        return parent instanceof ManagementScreen && menu.getBoolean("op") && !menu.getBoolean("active");
+    }
     @Override public void tick() {
         if(!maps.isEmpty()) radar.tick(maps.getCompound(focus));
         if(++age%20==0) request("poll","");

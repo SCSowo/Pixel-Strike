@@ -13,7 +13,7 @@ final class PersonalScreen extends Screen {
             TEXT=0xffe8f2ff,DIM=0xffa1b6c9;
     private final CompoundTag data;
     private final ReviewPanel review;
-    private final Screen parent;
+    final Screen parent;
     private int selected,page;
     private String pendingRemoval,knifeTip;
     private double u,v;
@@ -50,7 +50,10 @@ final class PersonalScreen extends Screen {
         super.onClose();
         PixelStrikeNetwork.CHANNEL.sendToServer(new ArenaPackets.Request("open",0,""));
     }
-    @Override public void tick(){if(ShopScreen.enrolled()) minecraft.setScreen(null);}
+    @Override public void tick(){
+        if(ShopScreen.enrolled()) minecraft.setScreen(null);
+        else if(parent instanceof ManagementScreen manager) manager.tick();
+    }
     private float reviewScale() {
         return Math.min((width-12f)/ReviewPanel.W,(height-12f)/ReviewPanel.H);
     }
@@ -139,7 +142,7 @@ final class PersonalScreen extends Screen {
         }
         label(g,"出战  /  选择槽位",14,43,160,color);
         label(g,"备选  /  点击替换",202,43,160,TEXT);
-        if(data.getBoolean("editGuns")) {
+        if(parent instanceof ManagementScreen && data.getBoolean("editGuns")) {
             if(data.contains("heldGun")) {
                 var held=data.getCompound("heldGun");
                 tab(g,"+ "+GunEditor.text("add").getString(),375,37,80,true,UiStyle.ACCENT,
@@ -179,13 +182,13 @@ final class PersonalScreen extends Screen {
     private static String knifeText(String key) {
         return Component.translatable("pixelstrike.knives."+key).getString();
     }
-    private void knife(String action,int side,String key) {
+    static void knife(String action,int side,String key) {
         PixelStrikeNetwork.CHANNEL.sendToServer(new ArenaPackets.Request(action,side,key));
     }
     private void knives(GuiGraphics g,int side,int color) {
         var items=data.getList("items",Tag.TAG_COMPOUND);
         String chosen=data.getString("chosen");
-        boolean admin=data.getBoolean("editKnives");
+        boolean admin=parent instanceof ManagementScreen && data.getBoolean("editKnives");
         label(g,(side==1?"CT":"T")+"  /  "+knifeText("slot"),14,43,170,color);
         label(g,"备选  /  点击替换",202,43,94,TEXT);
         if(admin) {
@@ -274,7 +277,7 @@ final class PersonalScreen extends Screen {
         label(g,stack.getHoverName().getString(),x+30,y+8,w-32,TEXT);
         String price="$"+entry.getInt("price");
         label(g,price,x+30,y+23,w-32,PRICE);
-        boolean edit=data.getBoolean("editGuns");
+        boolean edit=parent instanceof ManagementScreen && data.getBoolean("editGuns");
         if(entry.contains("reserve")) {
             var ammo=GunEditor.text("reserve").append(" "+entry.getInt("reserve"));
             int left=x+38+font.width(price),right=x+w-(edit?34:2);
