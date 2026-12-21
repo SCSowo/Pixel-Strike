@@ -136,6 +136,7 @@
   "pixelstrike.ui.fact_ace": "王牌！ %s 击杀了整支敌方队伍。",
   "pixelstrike.ui.fact_plant": "在炸弹被安放之前，没有玩家被击杀。",
   "pixelstrike.ui.mvp_count": "MVP 次数",
+  "pixelstrike.award.encore": "Encore™ 官方竞技 %s：%s",
   "pixelstrike.ui.fact_damage_no_kills": "%s 没有获得击杀，但造成了 %s 伤害。",
   "pixelstrike.ui.fact_kill_defuser": "%s 成功阻止了拆弹者。",
   "pixelstrike.ui.fact_killed_enemies": "%s 击杀 %s 名对手。",

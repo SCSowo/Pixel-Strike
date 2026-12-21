@@ -2,6 +2,7 @@ package io.github.scsowo.pixelstrike.client;
 
 import io.github.scsowo.pixelstrike.network.ObjectivePackets.*;
 import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.PlayerFaceRenderer;
@@ -155,11 +156,11 @@ final class RoundBanner {
         PlayerFaceRenderer.draw(g,skin,54,6,44);
         int x=105;
         long count=m.total()>0 ? m.total() : MatchView.awards(m.id());
-        var lines=new java.util.ArrayList<net.minecraft.network.chat.Component>(2);
+        var lines=new java.util.ArrayList<Component>(2);
         lines.add(UiStyle.music(m.kit()));
-        if (count>0) lines.add(net.minecraft.network.chat.Component.translatable("pixelstrike.ui.mvp_count")
-                .append("  "+count));
-        var name=net.minecraft.network.chat.Component.literal(m.name()).withStyle(net.minecraft.ChatFormatting.BOLD);
+        if (count>0) lines.add(Component.translatable("pixelstrike.award.encore",
+                Component.translatable("pixelstrike.ui.mvp_count"),count).withStyle(s->s.withColor(UiStyle.ACCENT & 0xffffff)));
+        var name=Component.literal(m.name()).withStyle(net.minecraft.ChatFormatting.BOLD);
         float nameScale=Math.min(1.75f,(w-x-47f)/Math.max(1,mc.font.width(name)));
         int nameHeight=Math.round(mc.font.lineHeight*nameScale);
         int top=(56-(15+nameHeight+lines.size()*11))/2;

@@ -136,6 +136,7 @@
   "pixelstrike.ui.fact_ace": "Ace!  %s killed the entire enemy team.",
   "pixelstrike.ui.fact_plant": "No players were killed prior to the bomb being planted.",
   "pixelstrike.ui.mvp_count": "MVPs",
+  "pixelstrike.award.encore": "Encore™ Official Competitive %s: %s",
   "pixelstrike.ui.fact_damage_no_kills": "%s had no kills, but did %s damage.",
   "pixelstrike.ui.fact_kill_defuser": "%s successfully stopped the bomb defuser.",
   "pixelstrike.ui.fact_killed_enemies": "%s killed %s opponents.",
