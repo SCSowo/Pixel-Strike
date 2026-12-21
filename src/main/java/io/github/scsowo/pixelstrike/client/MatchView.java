@@ -22,10 +22,11 @@ import net.minecraftforge.fml.common.Mod;
 
 @Mod.EventBusSubscriber(modid=PixelStrike.MOD_ID,value=Dist.CLIENT)
 public final class MatchView {
-    private static final int W=484, CT=0xff9cddff, T=0xffff9bbf, WHITE=0xfff5f7ff, MUTED=0xffadbdcb;
+    private static final int W=484, CT=UiStyle.CT, T=UiStyle.T, WHITE=0xfff5f7ff, MUTED=0xffadbdcb;
     private static final int[] columns={241,278,315,352,397,450};
     private static final String[] labels={"ping","kills","deaths","assists","damage","mvp"};
     private static MatchBoard board,last;
+    private static final java.util.Map<java.util.UUID,MatchBoard.Row> roster=new java.util.HashMap<>();
     private static java.util.UUID pendingAce;
     private static BroadcastHud tv;
     private static long tvTime;
@@ -100,11 +101,14 @@ public final class MatchView {
             if(board.rows().stream().anyMatch(r->r.name().equals(who))) e.setCanceled(true);
         }
     }
+    private static boolean broadcasting(long now) {
+        return tv!=null && now-tvTime<=2000 && !ShopScreen.enrolled();
+    }
     private static void live(GuiGraphics g,Minecraft mc) {
         if(board==null || mc.screen!=null || mc.options.hideGui || world!=mc.level) return;
         long now=net.minecraft.Util.getMillis();
         feed.removeIf(f->now-f.time>5200);
-        boolean broadcast=tv!=null && now-tvTime<=2000 && !ShopScreen.enrolled();
+        boolean broadcast=broadcasting(now);
         var font=mc.font;
         float scale=broadcast?BroadcastHud.scale(g.guiWidth(),g.guiHeight()):1;
         if(broadcast) {
@@ -134,6 +138,8 @@ public final class MatchView {
 
     public static void accept(MatchBoard next) {
         board=next.rows().isEmpty() ? null : next;
+        roster.clear();
+        for(var row:next.rows()) roster.put(row.id(),row);
         if(board==null) {tv=null;feed.clear();}
         if(board==null || !board.result()) {
             pendingAce=null;
@@ -146,27 +152,26 @@ public final class MatchView {
     }
 
     static int sideColor(java.util.UUID id) {
-        if(board!=null) for(var row:board.rows()) if(row.id().equals(id)) return row.attacker()?T:CT;
-        return WHITE;
+        var row=roster.get(id);
+        return row==null?WHITE:row.attacker()?T:CT;
     }
 
-    public static Boolean glow(net.minecraft.world.entity.Entity entity) {
+    public static MatchOutline outline(net.minecraft.world.entity.Entity entity) {
+        if(board==null || board.solo() || world==null || entity.level()!=world
+                || world.getGameTime()-received>60) return MatchOutline.VANILLA;
+        var target=roster.get(entity.getUUID());
+        if(target==null) return MatchOutline.VANILLA;
         var mc=Minecraft.getInstance();
-        if(board==null || board.solo() || world==null || mc.level!=world || mc.player==null
-                || entity==mc.player || entity.level()!=world || world.getGameTime()-received>60) return null;
-        MatchBoard.Row self=null,other=null;
-        for(var row:board.rows()) {
-            if(row.id().equals(mc.player.getUUID())) self=row;
-            if(row.id().equals(entity.getUUID())) other=row;
-        }
-        if(self==null || other==null) return null;
-        return other.alive() && self.attacker()==other.attacker() && entity!=mc.getCameraEntity();
+        if(mc.level!=world || mc.player==null || entity==mc.player) return MatchOutline.VANILLA;
+        var viewer=roster.get(mc.player.getUUID());
+        boolean broadcast=viewer==null && !WatchView.watching() && broadcasting(net.minecraft.Util.getMillis());
+        return MatchOutline.resolve(viewer,target,broadcast,
+                entity==mc.getCameraEntity() || !entity.isAlive() || entity.isSpectator());
     }
 
     static int awards(java.util.UUID id) {
-        if(board!=null && world==Minecraft.getInstance().level)
-            for(var row:board.rows()) if(row.id().equals(id)) return row.awards();
-        return 0;
+        var row=roster.get(id);
+        return row!=null && world==Minecraft.getInstance().level?row.awards():0;
     }
 
     static boolean halftime() {
@@ -181,12 +186,9 @@ public final class MatchView {
         if(board==null || board.solo() || world==null || world!=mc.level || mc.player==null ||
                 !(e.getEntity() instanceof net.minecraft.world.entity.player.Player other) ||
                 other==mc.player || world.getGameTime()-received>60) return;
-        Boolean mine=null,theirs=null;
-        for(var row:board.rows()) {
-            if(row.id().equals(mc.player.getUUID())) mine=row.attacker();
-            if(row.id().equals(other.getUUID())) theirs=row.attacker();
-        }
-        if(mine!=null && theirs!=null && !mine.equals(theirs))
+        var mine=roster.get(mc.player.getUUID());
+        var theirs=roster.get(other.getUUID());
+        if(mine!=null && theirs!=null && mine.attacker()!=theirs.attacker())
             e.setResult(net.minecraftforge.eventbus.api.Event.Result.DENY);
     }
 

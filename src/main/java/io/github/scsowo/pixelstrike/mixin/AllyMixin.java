@@ -10,7 +10,7 @@ import org.spongepowered.asm.mixin.injection.callback.*;
 abstract class AllyMixin {
     @Inject(method={"shouldEntityAppearGlowing","m_91314_"},at=@At("HEAD"),cancellable=true,require=1)
     private void pixelstrike$ally(net.minecraft.world.entity.Entity e,CallbackInfoReturnable<Boolean> ci) {
-        Boolean glow=MatchView.glow(e);
+        Boolean glow=MatchView.outline(e).visible;
         if(glow!=null) ci.setReturnValue(glow);
     }
 }
