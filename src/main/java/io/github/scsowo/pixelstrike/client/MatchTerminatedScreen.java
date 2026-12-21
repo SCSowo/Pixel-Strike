@@ -7,11 +7,11 @@ import net.minecraft.network.chat.Component;
 
 /** Acknowledgement for an operator stop. The server has already restored the arena. */
 final class MatchTerminatedScreen extends Screen {
-    private static final Component REASON=Component.translatable("pixelstrike.ui.intervention");
+    private static final Component REASON=Component.translatable("pixelstrike.security.intervention");
     private float scale;
 
     MatchTerminatedScreen() {
-        super(Component.translatable("pixelstrike.ui.terminated"));
+        super(Component.translatable("pixelstrike.security.terminated"));
     }
 
     @Override public Component getNarrationMessage() {

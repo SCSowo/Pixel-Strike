@@ -92,6 +92,7 @@ public final class RoundDemo {
 
     private static MatchStats stats=new MatchStats();
     private static RoundFacts events=new RoundFacts();
+    private static AceEasterEgg aceEgg=new AceEasterEgg();
 
     static void attempt(ServerPlayer p) {
         if (running() && inPlay(p)) events.defuseAttempt(p.getUUID());
@@ -435,11 +436,25 @@ public final class RoundDemo {
                     ui(hundredths<10 ? "fact_close_short" : "fact_close",names.get(defuserId),hundredths));
         }
         for(var entry:kills.entrySet()) {
-            if(entry.getValue()>=5 && entry.getValue()==count(!teams.get(entry.getKey())))
-                facts.add(Tier.EXCEPTIONAL,ui("fact_ace",names.get(entry.getKey())));
+            UUID id=entry.getKey();
+            Boolean side=teams.get(id);
+            if(side==null || !AceEasterEgg.ace(entry.getValue(),count(!side))) continue;
+            var detail=ui("fact_ace",names.get(id));
+            if(enrolled(player(id)) && aceEgg.roll(clock,solo,id,level.getRandom()::nextInt)) return detail;
+            facts.add(Tier.EXCEPTIONAL,detail);
         }
         if(cleanPlant && !solo) facts.add(Tier.COMMON,ui("fact_plant"));
         return facts.choose(level.getRandom()::nextInt,Component.empty());
+    }
+
+    private static void showAce() {
+        UUID id=aceEgg.take();
+        if(id==null) return;
+        var tag=new CompoundTag();
+        tag.putString("overlay","ace");
+        tag.putUUID("player",id);
+        var packet=new ArenaPackets.Radar(tag);
+        for(var p:level.players()) if(enrolled(p) || watchingArena(p)) ArenaPackets.send(p,packet);
     }
 
     public static boolean running() { return clock.phase != OFF; }
@@ -901,6 +916,7 @@ public final class RoundDemo {
             int age=RoundClock.END-clock.remaining;
             if(age==14 && hasAnthem) for(var listener:level.players()) if(enrolled(listener))
                 MusicKit.anthem(listener,nevadaAnthem,nevadaAwards%2==0);
+            if(age==30) showAce();
             if(age==124 && clock.finished()) for(var listener:level.players())
                 if(enrolled(listener) && !MusicKit.nevada(listener)) MusicKit.play(listener,Cue.FINAL);
         }
@@ -982,6 +998,7 @@ public final class RoundDemo {
         DamageReport.clear();
         stats=new MatchStats();
         events=new RoundFacts();
+        aceEgg=new AceEasterEgg();
         Guards.clear();
         playModes.clear();
         Guards.ids.clear();

@@ -25,6 +25,7 @@ public final class MatchView {
     private static final int[] columns={241,278,315,352,397,450};
     private static final String[] labels={"ping","kills","deaths","assists","damage","mvp"};
     private static MatchBoard board,last;
+    private static java.util.UUID pendingAce;
     private static BroadcastHud tv;
     private static long tvTime;
     private record Frag(String from,WeaponIcon gun,String to,boolean attacker,long time) {}
@@ -36,6 +37,9 @@ public final class MatchView {
     static void overlay(CompoundTag tag) {
         long now=net.minecraft.Util.getMillis();
         if(tag.getString("overlay").equals("tv")) {tv=new BroadcastHud(tag);tvTime=now;}
+        else if(tag.getString("overlay").equals("ace") && tag.hasUUID("player")) {
+            pendingAce=tag.getUUID("player");
+        }
         else if(tag.getString("overlay").equals("frag")) {
             feed.addFirst(new Frag(tag.getString("killer"),WeaponIcon.read(tag,"",tag.getString("gun")),
                     tag.getString("victim"),tag.getBoolean("attack"),now));
@@ -130,7 +134,11 @@ public final class MatchView {
     public static void accept(MatchBoard next) {
         board=next.rows().isEmpty() ? null : next;
         if(board==null) {tv=null;feed.clear();}
-        else if(finalScore(board)) last=board;
+        if(board==null || !board.result()) {
+            pendingAce=null;
+            var mc=Minecraft.getInstance();
+            if(mc.screen instanceof AceScreen screen) screen.onClose();
+        } else if(finalScore(board)) last=board;
         world=board==null ? null : Minecraft.getInstance().level;
         if (world!=null) received=world.getGameTime();
         else opened=-1;
@@ -198,6 +206,15 @@ public final class MatchView {
     @SubscribeEvent public static void inspect(net.minecraftforge.event.TickEvent.ClientTickEvent event) {
         if(event.phase!=net.minecraftforge.event.TickEvent.Phase.END) return;
         var mc=Minecraft.getInstance();
+        // Never interrupt a post-win plant, a death screen or another menu.
+        if(pendingAce!=null && world==mc.level && board!=null && board.result() && !board.solo()
+                && mc.screen==null && mc.player!=null && mc.player.isAlive() && !mc.player.isUsingItem()) {
+            for(var row:board.rows()) if(row.id().equals(pendingAce)) {
+                mc.setScreen(new AceScreen(row.name()));
+                break;
+            }
+            pendingAce=null;
+        }
         boolean down=mc.player!=null && mc.screen==null && (mc.options.keyPlayerList.isDown() || tab(mc));
         if(!down) {wasHeld=false;loggedDraw=false;return;}
         if(wasHeld) return;
