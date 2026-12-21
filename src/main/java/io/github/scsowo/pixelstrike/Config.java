@@ -15,6 +15,10 @@ public final class Config {
             .comment("C4 peak damage in Minecraft health points")
             .defineInRange("c4PeakDamage", 40, 1, 1000);
 
+    public static final ForgeConfigSpec.ConfigValue<java.util.List<? extends String>> BOT_PRO_TEAMS = BUILDER
+            .comment("AI lineups, one string per team: Team|Player1|Player2|Player3|Player4|Player5")
+            .defineListAllowEmpty("botProTeams", java.util.List.<String>of(), value -> value instanceof String);
+
     public static final ForgeConfigSpec SPEC = BUILDER.build();
 
     private Config() {

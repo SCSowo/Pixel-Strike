@@ -102,14 +102,14 @@ public final class WatchView {
         var g=e.getGuiGraphics();
         int x=g.guiWidth()/2,y=g.guiHeight()-80;
         int color=MatchView.sideColor(p.getUUID());
-        int hp=Math.max(0,Math.min(100,Math.round(100*p.getHealth()/Math.max(1,p.getMaxHealth()))));
+        int hp=UiStyle.health(p);
         var stack=p.getMainHandItem();
         String weapon=stack.isEmpty()?"—":stack.getHoverName().getString();
         g.fillGradient(x-107,y,x+107,y+40,0xf01a2837,0xf00b121b);
         g.fill(x-107,y,x-105,y+40,color);
         MatchView.face(g,mc,p.getUUID(),x-99,y+6,24);
         String health=hp+"%";
-        int hpColor=hp<=25?0xffff8279:0xffe8f2ff;
+        int hpColor=UiStyle.healthColor(hp);
         g.drawString(mc.font,health,x+99-mc.font.width(health),y+6,hpColor,false);
         g.drawString(mc.font,mc.font.plainSubstrByWidth(p.getName().getString(),135),x-67,y+6,color,false);
         g.renderItem(stack,x-68,y+15);

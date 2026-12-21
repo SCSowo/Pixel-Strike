@@ -27,6 +27,7 @@ public final class Guards {
     static final BotRoster roster=new BotRoster();
     static final Set<UUID> ids=roster.ids();
     public static int skill(UUID id) {return roster.skill(id);}
+    public static String nickname(UUID id) {return roster.nickname(id);}
     public static void cycleSkill(String compactId) {
         if(!RoundDemo.running()) roster.cycle(compactId);
     }

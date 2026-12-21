@@ -182,14 +182,22 @@ public final class MatchView {
 
     @SubscribeEvent(priority=EventPriority.LOWEST)
     public static void name(net.minecraftforge.client.event.RenderNameTagEvent e) {
+        if(!(e.getEntity() instanceof net.minecraft.world.entity.LivingEntity target)) return;
+        var outline=outline(target);
+        if(outline==MatchOutline.VANILLA) return;
+        e.setResult(net.minecraftforge.eventbus.api.Event.Result.DENY);
+        if(outline!=MatchOutline.HIDDEN && Minecraft.renderNames())
+            TeamLabels.collect(e,target,roster.get(target.getUUID()).name(),outline.rgb);
+    }
+
+    @SubscribeEvent public static void beginFrame(net.minecraftforge.event.TickEvent.RenderTickEvent event) {
+        if(event.phase==net.minecraftforge.event.TickEvent.Phase.START) TeamLabels.clear();
+    }
+
+    @SubscribeEvent public static void labels(RenderGuiEvent.Pre event) {
         var mc=Minecraft.getInstance();
-        if(board==null || board.solo() || world==null || world!=mc.level || mc.player==null ||
-                !(e.getEntity() instanceof net.minecraft.world.entity.player.Player other) ||
-                other==mc.player || world.getGameTime()-received>60) return;
-        var mine=roster.get(mc.player.getUUID());
-        var theirs=roster.get(other.getUUID());
-        if(mine!=null && theirs!=null && mine.attacker()!=theirs.attacker())
-            e.setResult(net.minecraftforge.eventbus.api.Event.Result.DENY);
+        if(world!=null && world==mc.level && mc.screen==null && !mc.options.hideGui && !visible(mc))
+            TeamLabels.draw(event.getGuiGraphics(),mc.font);
     }
 
     private static boolean wasHeld, loggedDraw;

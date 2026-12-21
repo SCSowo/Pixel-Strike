@@ -17,6 +17,16 @@ final class UiStyle {
 
     private UiStyle() {}
 
+    static int health(net.minecraft.world.entity.LivingEntity entity) {
+        float max=entity.getMaxHealth();
+        if(max<=0 || entity.getHealth()<=0) return 0;
+        return Math.max(1,Math.min(100,Math.round(100*entity.getHealth()/max)));
+    }
+
+    static int healthColor(int percent) {
+        return percent<=25?0xffff8279:0xffe8f2ff;
+    }
+
     static Component music(Soundtrack kit) {
         return Component.translatable(kit.titleKey());
     }

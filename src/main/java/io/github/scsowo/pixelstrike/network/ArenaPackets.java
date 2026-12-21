@@ -72,6 +72,8 @@ public final class ArenaPackets {
     private static int valueLimit(String action) {
         return switch(action) {
             case "loadout","buy","refund" -> GunCatalog.MAX_KEY;
+            case "botName" -> 32+BotRoster.NAME_LIMIT;
+            case "botPro" -> 32+BotRoster.TEAM_LIMIT;
             default -> 32;
         };
     }
@@ -99,12 +101,23 @@ public final class ArenaPackets {
             n.putUUID("u"+i,id);
             if(Guards.isBot(id)) {
                 n.putBoolean("bot"+i,true);
+                n.putString("p"+i,Guards.nickname(id));
                 n.putInt("number"+i,Guards.number(id));
                 n.putInt("skill"+i,Guards.skill(id));
                 continue;
             }
             var who=p.getServer().getPlayerList().getPlayer(id);
             if(who!=null) n.putString("p"+i,who.getGameProfile().getName());
+        }
+        if(n.getBoolean("op") && !n.getBoolean("active")) {
+            var teams=new net.minecraft.nbt.ListTag();
+            BotRoster.lineups(io.github.scsowo.pixelstrike.Config.BOT_PRO_TEAMS.get()).forEach((name,players)->{
+                var team=new CompoundTag();
+                team.putString("name",name);
+                for(int i=0;i<5;i++) team.putString("p"+i,players.get(i));
+                teams.add(team);
+            });
+            n.put("lineups",teams);
         }
         var waiting=new net.minecraft.nbt.ListTag();
         var viewers=new net.minecraft.nbt.ListTag();
@@ -160,6 +173,10 @@ public final class ArenaPackets {
         if (m.slot!=a.selected) { open(p,"refresh"); return; }
         var n=a.current().copy();
         switch(m.action) {
+            case "botName","botRandom","botPro","botReset" -> {
+                open(p,RoundDemo.nameBots(p,m.action,m.value)?"saved":"");
+                return;
+            }
             case "swap" -> RoundDemo.swap();
             case "skill" -> Guards.cycleSkill(m.value);
             case "bot" -> {

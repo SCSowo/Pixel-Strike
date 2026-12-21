@@ -63,6 +63,19 @@ public final class RoundDemo {
             seats[i]=null;
         }
     }
+    public static boolean nameBots(ServerPlayer op,String action,String value) {
+        if(running() || !op.hasPermissions(2) || value.length()<32) return false;
+        String key=value.substring(0,32),name=value.substring(32);
+        if(action.equals("botName")) return Guards.roster.rename(key,name);
+        var lineup=action.equals("botPro")?BotRoster.lineups(
+                io.github.scsowo.pixelstrike.Config.BOT_PRO_TEAMS.get()).get(name):null;
+        var players=new ArrayList<String>();
+        for(var id:seats) if(id!=null && !Guards.isBot(id)) {
+            var p=op.getServer().getPlayerList().getPlayer(id);
+            if(p!=null) players.add(p.getGameProfile().getName());
+        }
+        return Guards.roster.assign(seats,key,action,lineup,players);
+    }
     public static void swap() {
         if(!running()) switchTeams();
     }
@@ -487,7 +500,7 @@ public final class RoundDemo {
                 var zone=arena.isEmpty()?Arena.zone(anchor.offset(-4,-3,-4),anchor.offset(4,4,4)):arena.getIntArray(attack?"t":"ct");
                 var point=Arena.spawn(world,zone,used);
                 if(point==null) { spawns.clear(); return 0; }
-                names.put(id,"AI "+Guards.number(id));
+                names.put(id,BotRoster.label(Guards.nickname(id),Guards.number(id)));
                 spawns.put(id,new Spawn(point,0,0));
                 continue;
             }
