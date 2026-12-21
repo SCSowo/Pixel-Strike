@@ -27,6 +27,18 @@ final class PersonalScreen extends Screen {
         review="records".equals(data.getString("msg"))
                 ?new ReviewPanel(data.getList("games",Tag.TAG_COMPOUND),this::onClose):null;
         selected=data.getInt("code")%10;
+        if(!data.getString("focus").isEmpty()) {
+            int pending=0;
+            for(var row:data.getList("items",Tag.TAG_COMPOUND)) {
+                var entry=(CompoundTag)row;
+                if(entry.getString("key").equals(data.getString("focus"))) {
+                    if(entry.getInt("slot")<0) page=pending/10;
+                    else selected=entry.getInt("slot");
+                    break;
+                }
+                if(entry.getInt("slot")<0) pending++;
+            }
+        }
     }
     static void load(int code,String key) {
         PixelStrikeNetwork.CHANNEL.sendToServer(new ArenaPackets.Request("loadout",code,key));
@@ -114,17 +126,35 @@ final class PersonalScreen extends Screen {
             if(i<0) pool.add(item); else if(i<5) slots[i]=item;
         }
         label(g,"出战  /  选择槽位",14,43,160,color);
-        label(g,"备选  /  点击替换",202,43,164,TEXT);
+        label(g,"备选  /  点击替换",202,43,160,TEXT);
+        if(data.getBoolean("editGuns")) {
+            if(data.contains("heldGun")) {
+                var held=data.getCompound("heldGun");
+                tab(g,"+ "+GunEditor.text("add").getString(),375,37,80,true,UiStyle.ACCENT,
+                        ()->minecraft.setScreen(new GunEditor(this,held,code,true)));
+            } else {
+                label(g,GunEditor.text("hold").getString(),299,43,74,DIM);
+                g.fill(375,37,455,55,0xff142537);
+                g.drawCenteredString(font,"+ "+GunEditor.text("add").getString(),415,42,0xff718296);
+            }
+        }
         for(int i=0;i<5;i++) {
             int k=i,y=62+44*i;
-            if(slots[i]==null) {g.fill(12,y,186,y+40,0xff101c29);continue;}
+            if(slots[i]==null) {
+                if(!pool.isEmpty() && (i==0 || slots[i-1]!=null)) {
+                    box(g,12,y,174,40,i==selected,UiStyle.ACCENT,()->selected=k);
+                    g.drawCenteredString(font,"+",99,y+16,DIM);
+                } else g.fill(12,y,186,y+40,0xff101c29);
+                continue;
+            }
             box(g,12,y,174,40,i==selected,UiStyle.ACCENT,()->selected=k);
             weapon(g,slots[i],16,y,164);
         }
         for(int i=0;i<10 && page*10+i<pool.size();i++) {
             var item=pool.get(page*10+i);
             int x=200+166*(i%2),y=62+44*(i/2);
-            box(g,x,y,162,40,false,color,()->load(side*30+group*10+selected,item.getString("key")));
+            box(g,x,y,162,40,item.getString("key").equals(data.getString("focus")),color,
+                    ()->load(side*30+group*10+selected,item.getString("key")));
             weapon(g,item,x+4,y,154);
         }
         if(pool.isEmpty()) label(g,"—",206,78,80,DIM);
@@ -138,6 +168,20 @@ final class PersonalScreen extends Screen {
         var stack=ItemStack.of(entry.getCompound("stack"));
         g.renderItem(stack,x+6,y+12);
         label(g,stack.getHoverName().getString(),x+30,y+8,w-32,TEXT);
-        label(g,"$"+entry.getInt("price"),x+30,y+23,w-32,PRICE);
+        String price="$"+entry.getInt("price");
+        label(g,price,x+30,y+23,w-32,PRICE);
+        boolean edit=data.getBoolean("editGuns");
+        if(entry.contains("reserve")) {
+            var ammo=GunEditor.text("reserve").append(" "+entry.getInt("reserve"));
+            int left=x+38+font.width(price),right=x+w-(edit?34:2);
+            float scale=Math.min(1f,(right-left)/(float)font.width(ammo));
+            g.pose().pushPose();
+            g.pose().translate(left,y+27-4*scale,0);
+            g.pose().scale(scale,scale,1);
+            g.drawString(font,ammo,0,0,DIM,false);
+            g.pose().popPose();
+        }
+        if(edit) tab(g,GunEditor.text("edit").getString(),x+w-30,y+18,30,false,UiStyle.ACCENT,
+                ()->minecraft.setScreen(new GunEditor(this,entry,data.getInt("code"),false)));
     }
 }

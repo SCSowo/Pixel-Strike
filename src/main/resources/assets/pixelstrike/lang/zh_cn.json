@@ -1,5 +1,12 @@
 {
   "pixelstrike.menu.loadout": "出战配枪",
+  "pixelstrike.guns.add": "添加武器",
+  "pixelstrike.guns.edit": "编辑",
+  "pixelstrike.guns.both": "通用",
+  "pixelstrike.guns.price": "价格",
+  "pixelstrike.guns.reserve": "备弹",
+  "pixelstrike.guns.save": "保存",
+  "pixelstrike.guns.hold": "请主手持枪",
   "pixelstrike.menu.musicKit": "音乐盒",
   "pixelstrike.menu.review": "战绩回顾",
   "pixelstrike.menu.back": "返回房间",

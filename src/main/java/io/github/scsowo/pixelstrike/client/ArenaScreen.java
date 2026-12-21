@@ -30,7 +30,7 @@ public final class ArenaScreen extends Screen {
             return;
         }
         if("records".equals(n.getString("msg")) || "loadout".equals(n.getString("msg"))) {
-            if(mc.screen instanceof ArenaScreen || mc.screen instanceof PersonalScreen)
+            if(mc.screen instanceof ArenaScreen || mc.screen instanceof PersonalScreen || mc.screen instanceof GunEditor)
                 mc.setScreen(new PersonalScreen(n));
             return;
         }

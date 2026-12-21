@@ -1,5 +1,12 @@
 {
   "pixelstrike.menu.loadout": "Loadout",
+  "pixelstrike.guns.add": "Add weapon",
+  "pixelstrike.guns.edit": "Edit",
+  "pixelstrike.guns.both": "Both",
+  "pixelstrike.guns.price": "Price",
+  "pixelstrike.guns.reserve": "Reserve",
+  "pixelstrike.guns.save": "Save",
+  "pixelstrike.guns.hold": "Hold a gun",
   "pixelstrike.menu.musicKit": "Music Kit",
   "pixelstrike.menu.review": "Last match",
   "pixelstrike.menu.back": "Back",

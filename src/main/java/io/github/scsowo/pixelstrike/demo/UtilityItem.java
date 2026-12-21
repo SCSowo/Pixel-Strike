@@ -28,11 +28,11 @@ public final class UtilityItem extends Item {
             this.force=force;
         }
         public ItemStack stack() { return new ItemStack(entry.get()); }
-    }
 
-    static boolean reserved(String key) {
-        for(var kind:Kind.values()) if(kind.key.equals(key)) return true;
-        return false;
+        static boolean reserved(String key) {
+            for(var kind:values()) if(kind.key.equals(key)) return true;
+            return false;
+        }
     }
 
     static void register() {

@@ -13,6 +13,7 @@ import java.util.*;
 
 public final class ArenaPackets {
     public record Request(String action,int slot,String value) {}
+    public record GunEdit(int code,boolean adding,String key,String team,int price,int reserve) {}
     public record Menu(CompoundTag data) {}
     public record Watch(int target) {}
     public record Music(String track) {}
@@ -39,9 +40,20 @@ public final class ArenaPackets {
                     io.github.scsowo.pixelstrike.client.ShopScreen.accept(m.data)));
             ctx.setPacketHandled(true);
         },Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        c.registerMessage(15,GunEdit.class,(m,b)->{
+            b.writeInt(m.code); b.writeBoolean(m.adding); b.writeUtf(m.key,GunCatalog.MAX_KEY);
+            b.writeUtf(m.team,2); b.writeInt(m.price); b.writeInt(m.reserve);
+        },b->new GunEdit(b.readInt(),b.readBoolean(),b.readUtf(GunCatalog.MAX_KEY),b.readUtf(2),b.readInt(),b.readInt()),(m,s)->{
+            var ctx=s.get(); var p=ctx.getSender();
+            if(p!=null) ctx.enqueueWork(()->Shop.editGun(p,m));
+            ctx.setPacketHandled(true);
+        },Optional.of(NetworkDirection.PLAY_TO_SERVER));
         c.registerMessage(7,Request.class,(m,b)->{
-            b.writeUtf(m.action,24); b.writeInt(m.slot); b.writeUtf(m.value,32);
-        },b->new Request(b.readUtf(24),b.readInt(),b.readUtf(32)),(m,s)->{
+            b.writeUtf(m.action,24); b.writeInt(m.slot); b.writeUtf(m.value,valueLimit(m.action));
+        },b->{
+            String action=b.readUtf(24);
+            return new Request(action,b.readInt(),b.readUtf(valueLimit(action)));
+        },(m,s)->{
             var ctx=s.get(); var p=ctx.getSender();
             if(p!=null) ctx.enqueueWork(()->handle(p,m));
             ctx.setPacketHandled(true);
@@ -56,6 +68,12 @@ public final class ArenaPackets {
             ctx.enqueueWork(()->DistExecutor.unsafeRunWhenOn(Dist.CLIENT,()->()->RadarView.accept(m.data)));
             ctx.setPacketHandled(true);
         },Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+    }
+    private static int valueLimit(String action) {
+        return switch(action) {
+            case "loadout","buy","refund" -> GunCatalog.MAX_KEY;
+            default -> 32;
+        };
     }
     public static void send(ServerPlayer p,Object packet) {
         PixelStrikeNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(()->p),packet);

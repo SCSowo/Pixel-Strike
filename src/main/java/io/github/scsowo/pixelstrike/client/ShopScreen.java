@@ -70,7 +70,8 @@ public final class ShopScreen extends Screen {
         return super.keyPressed(key,scan,mods);
     }
     private int price(Card c) {
-        return state.contains(c.key) ? state.getInt(c.key) : c.price;
+        return (c.key.equals("vest") || c.key.equals("full")) && state.contains(c.key)
+                ? state.getInt(c.key) : c.price;
     }
     static void armor(GuiGraphics g,Minecraft mc) {
         if (WatchView.watching() || !enrolled() || mc.player==null || !mc.player.isAlive() ||

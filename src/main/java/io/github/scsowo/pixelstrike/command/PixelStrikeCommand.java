@@ -4,6 +4,8 @@ import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import io.github.scsowo.pixelstrike.demo.BlockSnapshot;
+import io.github.scsowo.pixelstrike.demo.GunCatalog;
+import io.github.scsowo.pixelstrike.demo.Shop;
 import io.github.scsowo.pixelstrike.demo.DemoC4;
 import io.github.scsowo.pixelstrike.demo.RoundDemo;
 import io.github.scsowo.pixelstrike.demo.MusicKit;
@@ -44,8 +46,18 @@ public final class PixelStrikeCommand {
         dispatcher.register(music);
         dispatcher.register(Commands.literal("psmenu").executes(c ->
                 io.github.scsowo.pixelstrike.network.ArenaPackets.open(c.getSource().getPlayerOrException(),"")));
+        var add=Commands.literal("add");
+        for(String team:java.util.List.of("CT","T","")) {
+            String side=team.isEmpty()?"all":team.toLowerCase(java.util.Locale.ROOT);
+            add.then(Commands.literal(side)
+                    .then(Commands.argument("price",IntegerArgumentType.integer(1,GunCatalog.MAX_PRICE))
+                            .then(Commands.argument("reserve",IntegerArgumentType.integer(0,GunCatalog.MAX_RESERVE))
+                                    .executes(c->Shop.addHeld(c.getSource().getPlayerOrException(),team,
+                                            IntegerArgumentType.getInteger(c,"price"),IntegerArgumentType.getInteger(c,"reserve"))))));
+        }
         dispatcher.register(Commands.literal("pixelstrike")
                 .requires(source -> source.hasPermission(2))
+                .then(Commands.literal("weapon").then(add))
                 .then(Commands.literal("round")
                         .then(Commands.literal("t").then(Commands.argument("player",EntityArgument.player())
                                 .executes(c -> RoundDemo.assign(EntityArgument.getPlayer(c,"player"),true))))
