@@ -10,12 +10,20 @@ import java.util.*;
 /** Server-owned knife designs. No inventory tags or player session data are persisted here. */
 final class KnifeCatalog extends SavedData {
     static final int MAX_KNIVES=96;
+    static final String LR_MELEE="lrtactical:melee";
     private final Map<String,Entry> entries=new LinkedHashMap<>();
 
-    record Entry(String item,String name,Integer model,String gun) {
+    record Entry(String item,String name,Integer model,String gun,String melee,String display) {
+        Entry(String item,String name,Integer model,String gun) {
+            this(item,name,model,gun,"","");
+        }
         boolean valid() {
-            return id(item) && !item.equals("minecraft:air") && name.length()<=128
-                    && (gun.isEmpty() || id(gun));
+            if(!id(item) || item.equals("minecraft:air") || name.length()>128
+                    || !gun.isEmpty() && !id(gun)) return false;
+            // Older catalogs lost the LR identity. Never offer a model-less placeholder.
+            if(!LR_MELEE.equals(item)) return melee.isEmpty() && display.isEmpty();
+            return id(melee) && !melee.equals("lrtactical:empty")
+                    && (display.isEmpty() || id(display) && !display.equals("lrtactical:empty"));
         }
         private static boolean id(String id) {
             var key=ResourceLocation.tryParse(id);
@@ -23,7 +31,9 @@ final class KnifeCatalog extends SavedData {
         }
         // Stable across saves, independent of catalog order. The free-form name comes last.
         String key() {
-            String variant=item+"|"+gun+"|"+model+"|"+name;
+            // Keep the exact pre-existing key for every non-LR design.
+            String skin=melee.isEmpty()?"":melee+"|"+display+"|";
+            String variant=item+"|"+gun+"|"+model+"|"+skin+name;
             return UUID.nameUUIDFromBytes(variant.getBytes(StandardCharsets.UTF_8)).toString().replace("-","");
         }
     }
@@ -57,7 +67,8 @@ final class KnifeCatalog extends SavedData {
         for(var value:tag.getList("knives",Tag.TAG_COMPOUND)) {
             var n=(CompoundTag)value;
             result.add(new Entry(n.getString("item"),n.getString("name"),
-                    n.contains("model",Tag.TAG_INT)?n.getInt("model"):null,n.getString("gun")));
+                    n.contains("model",Tag.TAG_INT)?n.getInt("model"):null,n.getString("gun"),
+                    n.getString("melee"),n.getString("display")));
         }
         result.setDirty(false);
         return result;
@@ -71,6 +82,8 @@ final class KnifeCatalog extends SavedData {
             n.putString("name",entry.name);
             if(entry.model!=null) n.putInt("model",entry.model);
             if(!entry.gun.isEmpty()) n.putString("gun",entry.gun);
+            if(!entry.melee.isEmpty()) n.putString("melee",entry.melee);
+            if(!entry.display.isEmpty()) n.putString("display",entry.display);
             list.add(n);
         }
         tag.put("knives",list);

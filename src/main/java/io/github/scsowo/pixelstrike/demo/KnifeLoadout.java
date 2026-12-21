@@ -18,13 +18,16 @@ public final class KnifeLoadout {
         String name=stack.hasCustomHoverName()?stack.getHoverName().getString():"";
         Integer model=n!=null && n.contains("CustomModelData",Tag.TAG_INT)?n.getInt("CustomModelData"):null;
         String gun=n!=null && RoundLoot.matchKnife(stack)?n.getString("GunId"):"";
-        var entry=new KnifeCatalog.Entry(id,name,model,gun);
+        // LR Tactical shares one item across weapons and resolves skins independently.
+        boolean lr=KnifeCatalog.LR_MELEE.equals(id) && n!=null;
+        var entry=new KnifeCatalog.Entry(id,name,model,gun,
+                lr?n.getString("MeleeWeaponId"):"",lr?n.getString("DisplayId"):"");
         return entry.valid()?entry:null;
     }
 
     // Resolve against the currently installed packs. Never issue a raw copy of an OP's stack.
     static ItemStack make(KnifeCatalog.Entry entry) {
-        if(entry==null) return ItemStack.EMPTY;
+        if(entry==null || !entry.valid()) return ItemStack.EMPTY;
         var item=BuiltInRegistries.ITEM.getOptional(ResourceLocation.tryParse(entry.item()));
         if(item.isEmpty()) return ItemStack.EMPTY;
         var stack=new ItemStack(item.get());
@@ -33,6 +36,8 @@ public final class KnifeLoadout {
             stack.getOrCreateTag().putBoolean("pixelstrike:knife",true);
         }
         if(!RoundLoot.knifeCandidate(stack)) return ItemStack.EMPTY;
+        if(!entry.melee().isEmpty()) stack.getOrCreateTag().putString("MeleeWeaponId",entry.melee());
+        if(!entry.display().isEmpty()) stack.getOrCreateTag().putString("DisplayId",entry.display());
         if(entry.model()!=null) stack.getOrCreateTag().putInt("CustomModelData",entry.model());
         if(!entry.name().isEmpty()) stack.setHoverName(Component.literal(entry.name()));
         stack.getOrCreateTag().putBoolean("pixelstrike:knife",true);

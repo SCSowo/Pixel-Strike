@@ -55,10 +55,8 @@ final class TeamLabels {
             placed.add(box);
             placed.sort(Comparator.comparingInt(Box::y).reversed());
             int y=box.y;
-            g.fill(x,y,x+width,y+HEIGHT,0xd6101624);
-            g.drawString(font,tag.name,x+4,y+2,tag.color,false);
-            g.drawString(font,health,x+width-4-font.width(health),y+2,UiStyle.healthColor(tag.hp),false);
-            g.fill(x,y+HEIGHT-1,x+width,y+HEIGHT,0xff41495c);
+            g.drawString(font,tag.name,x+4,y+2,tag.color & 0xe6ffffff,true);
+            g.drawString(font,health,x+width-4-font.width(health),y+2,UiStyle.healthColor(tag.hp),true);
             g.fill(x,y+HEIGHT-1,x+width*tag.hp/100,y+HEIGHT,tag.hp<=25?UiStyle.healthColor(tag.hp):tag.color);
         }
     }
