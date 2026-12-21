@@ -57,12 +57,15 @@ public final class UtilityView {
             flights.add(new Flight(kind.stack(),new Vec3(t.getDouble("x"),t.getDouble("y"),t.getDouble("z")),
                     new Vec3(t.getFloat("dx"),t.getFloat("dy"),t.getFloat("dz")),t.getInt("age")));
         }
+        int previousCount=volumes.size();
         int count=0;
         for(var n:data.getList("clouds",Tag.TAG_COMPOUND)) {
             if(count>=12) break;
             if(count==volumes.size()) volumes.add(new FogVolume());
             volumes.get(count++).update(SmokeCloud.load((CompoundTag)n));
         }
+        if(count!=previousCount)
+            PixelStrike.LOGGER.debug("[Pixel Strike] smoke received, active={}",count);
         volumes.subList(count,volumes.size()).clear();
     }
 

@@ -19,6 +19,7 @@ import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import java.util.*;
+import java.util.function.Predicate;
 
 /** The active match owns the clock, projectiles and hazards. No world blocks are changed. */
 @Mod.EventBusSubscriber(modid=PixelStrike.MOD_ID)
@@ -46,7 +47,13 @@ public final class RoundUtility {
         }
         boolean advance(ServerLevel level) {
             var next=pos.add(velocity);
-            if(!RoundDemo.arenaGlass(level,BlockPos.containing(next)) || !level.hasChunkAt(BlockPos.containing(next))) return true;
+            boolean edge=!inArena(level,BlockPos.containing(next));
+            if(edge) {
+                if(kind!=Kind.SMOKE || !inArena(level,BlockPos.containing(pos))) return true;
+                // A fast throw can cross the last wall AND the arena boundary in one tick.
+                // Resolve collisions on the loaded, in-bounds segment first.
+                next=smokeEndpoint(pos,next,p->inArena(level,p));
+            }
             var hit=clip(level,pos,next,owner);
             boolean floor=hit.getType()==HitResult.Type.BLOCK && hit.getDirection()==Direction.UP;
             if(hit.getType()==HitResult.Type.BLOCK) {
@@ -57,13 +64,28 @@ public final class RoundUtility {
             } else pos=next;
             velocity=velocity.scale(.985).add(0,-.05,0);
             age++;
-            if(age>=kind.fuse || (floor && kind==Kind.FIRE)
+            if((edge && hit.getType()==HitResult.Type.MISS) || age>=kind.fuse || (floor && kind==Kind.FIRE)
                     || (kind==Kind.SMOKE && (burning(pos) || floor && velocity.lengthSqr()<.025))) {
                 detonate(level,owner,kind,pos);
                 return true;
             }
             return false;
         }
+    }
+
+    private static boolean inArena(ServerLevel level,BlockPos p) {
+        return RoundDemo.arenaGlass(level,p) && level.hasChunkAt(p);
+    }
+
+    // Only called on a boundary crossing. Stop within 1/256 of the step without
+    // tracing into an unloaded chunk or placing smoke outside the play area.
+    static Vec3 smokeEndpoint(Vec3 inside,Vec3 outside,Predicate<BlockPos> allowed) {
+        for(int i=0;i<8;i++) {
+            var mid=inside.lerp(outside,.5);
+            if(allowed.test(BlockPos.containing(mid))) inside=mid;
+            else outside=mid;
+        }
+        return inside;
     }
 
     static Vec3 bounce(Vec3 velocity,Vec3 normal) {
@@ -74,6 +96,7 @@ public final class RoundUtility {
         if(!RoundDemo.botPlay() || !RoundDemo.participant(p) || !RoundDemo.inPlay(p)
                 || !p.isAlive() || p.isSpectator() || flying.size()>=24) return false;
         flying.add(new Throw(p,kind));
+        if(kind==Kind.SMOKE) PixelStrike.LOGGER.debug("[Pixel Strike] smoke launched");
         sound(p.serverLevel(),p.position(),SoundEvents.SNOWBALL_THROW,.55f);
         dirty=true;
         return true;
@@ -105,7 +128,7 @@ public final class RoundUtility {
     }
 
     private static boolean open(ServerLevel level,BlockPos p) {
-        if(!level.hasChunkAt(p) || !RoundDemo.arenaGlass(level,p)) return false;
+        if(!inArena(level,p)) return false;
         var state=level.getBlockState(p);
         return state.getFluidState().isEmpty() && state.getCollisionShape(level,p).isEmpty();
     }
@@ -157,14 +180,18 @@ public final class RoundUtility {
         RoundLoot.impulse(level,at,kind.radius,kind.force);
         switch(kind) {
             case SMOKE -> {
-                var seed=BlockPos.containing(at);
-                if(!open(level,seed)) seed=seed.above();
-                var cloud=SmokeCloud.spread(seed,p->open(level,p));
-                if(cloud==null) return;
+                // A level throw can land beyond the normal 16-block sound radius.
+                level.playSound(null,at.x,at.y,at.z,SoundEvents.FIRE_EXTINGUISH,SoundSource.PLAYERS,2.5f,.7f);
+                var cloud=SmokeCloud.spreadFrom(at,p->open(level,p),
+                        to->clip(level,at,to,owner).getType()==HitResult.Type.MISS);
+                if(cloud==null) {
+                    PixelStrike.LOGGER.debug("[Pixel Strike] smoke detonated without reachable air");
+                    return;
+                }
                 if(smoke.size()>=12) smoke.remove(0);
                 smoke.add(cloud);
+                PixelStrike.LOGGER.debug("[Pixel Strike] smoke deployed, active={}",smoke.size());
                 fire.values().removeIf(f->cloud.extinguishes(f.pos));
-                sound(level,at,SoundEvents.FIRE_EXTINGUISH,.7f);
             }
             case FIRE -> {
                 ignite(level,owner,at);
