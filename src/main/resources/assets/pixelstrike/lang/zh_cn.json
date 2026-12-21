@@ -115,7 +115,7 @@
   "pixelstrike.ace.alert": "检测到作弊者",
   "pixelstrike.ace.stop": "比赛终止",
   "pixelstrike.ace.notice": "作弊者已受到惩罚，游戏取消，所有玩家的输赢均不计入。",
-  "pixelstrike.ace.reveal": "ACE检测到作弊者？",
+  "pixelstrike.ace.reveal": "检测到作弊者？",
   "pixelstrike.ace.salute": "竞技安全系统甘拜下风",
   "pixelstrike.ui.match_win": "胜利",
   "pixelstrike.ui.match_loss": "失败",

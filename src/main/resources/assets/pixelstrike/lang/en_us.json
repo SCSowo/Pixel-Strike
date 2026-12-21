@@ -115,7 +115,7 @@
   "pixelstrike.ace.alert": "Cheater detected",
   "pixelstrike.ace.stop": "Match terminated",
   "pixelstrike.ace.notice": "The cheater has been penalized. The match has been canceled. No wins or losses will be recorded.",
-  "pixelstrike.ace.reveal": "ACE detected a cheater?",
+  "pixelstrike.ace.reveal": "Cheater detected?",
   "pixelstrike.ace.salute": "The competitive security system admits defeat",
   "pixelstrike.ui.match_win": "WIN",
   "pixelstrike.ui.match_loss": "LOSS",
