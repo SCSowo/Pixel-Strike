@@ -29,9 +29,9 @@ public class SmokeCloudTest {
 
         // Clip the step, not the whole throw. Preserve a wall hit just inside
         // the boundary in both directions, including negative world coordinates.
-        var end=RoundUtility.smokeEndpoint(c.add(0,0,-.56),c.add(0,0,.59),p->p.getZ()<=origin.getZ());
+        var end=ThrowFlight.smokeEndpoint(c.add(0,0,-.56),c.add(0,0,.59),p->p.getZ()<=origin.getZ());
         assert end.z<c.z+.5 && end.z>c.z+.49;
-        end=RoundUtility.smokeEndpoint(c.add(.55,0,0),c.add(-.6,0,0),p->p.getX()>=origin.getX());
+        end=ThrowFlight.smokeEndpoint(c.add(.55,0,0),c.add(-.6,0,0),p->p.getX()>=origin.getX());
         assert end.x>c.x-.5 && end.x<c.x-.49;
 
         var closed=SmokeCloud.spread(origin,p->p.getX()!=origin.getX()+1);
@@ -72,7 +72,7 @@ public class SmokeCloudTest {
         assert s.opticalDepth(a,b)==0;
 
         Vec3 v=new Vec3(1,-2,0);
-        var rebound=RoundUtility.bounce(v,new Vec3(0,1,0));
+        var rebound=ThrowFlight.bounce(v,new Vec3(0,1,0));
         assert rebound.y>0 && rebound.x>0 && rebound.lengthSqr()<v.lengthSqr();
         System.out.println("Smoke volume and bounce tests passed");
     }

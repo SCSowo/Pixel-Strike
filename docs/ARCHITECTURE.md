@@ -8,6 +8,7 @@
 |安放与拆除|DemoC4、Defuse、HoldClock|DefusePanel、ObjectiveView|
 |爆炸和恢复|ExplosionEngine、GlassRound|ClientFx、GlassFx|
 |经济与物品|Shop、Wallet、RoundLoot、GunCatalog、MatchSupply|ShopScreen、PersonalScreen、GunEditor|
+|投掷物和辅助线|UtilityItem、ThrowPower、ThrowFlight、RoundUtility|ThrowInput、ThrowGuide、UtilityView|
 |观战和战绩|WatchRules、MatchStats、DamageReport|WatchView、MatchView|
 
 新规则尽量提取为可独立验证的 Java 类。tests 下以 Test.java 结尾的独立入口由 regressionTest 收集，依赖外部场景的测试需另行安排。

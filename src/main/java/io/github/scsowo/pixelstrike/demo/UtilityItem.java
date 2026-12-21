@@ -40,7 +40,7 @@ public final class UtilityItem extends Item {
             kind.entry=PixelStrikeItems.ITEMS.register(kind.key,()->new UtilityItem(kind));
     }
 
-    final Kind kind;
+    public final Kind kind;
     private UtilityItem(Kind kind) {
         super(new Properties().stacksTo(1));
         this.kind=kind;

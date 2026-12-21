@@ -34,6 +34,11 @@ public final class RadarView {
         return dot!=null && dot.kind==0;
     }
 
+    static boolean insideArena(BlockPos pos) {
+        return map==null || world!=Minecraft.getInstance().level || !map.contains("bounds")
+                || Arena.inside(map.getIntArray("bounds"),pos,true);
+    }
+
     public static boolean groundGun(net.minecraft.world.entity.item.ItemEntity item) {
         return world!=null && world==item.level() && world.getGameTime()-received<30
                 && loot.contains(item.getId()) && io.github.scsowo.pixelstrike.demo.RoundLoot.gun(item.getItem());

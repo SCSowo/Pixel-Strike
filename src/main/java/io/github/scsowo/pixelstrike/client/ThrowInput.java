@@ -27,6 +27,9 @@ public final class ThrowInput implements IClientItemExtensions {
     private static ItemStack held;
     private static int slot,slotAtStart;
     private static boolean downLastTick;
+    private static final int GUIDE_DELAY=40;
+    private static int guideTicks,guideSlot;
+    private static ItemStack guideStack;
 
     private ThrowInput() {}
 
@@ -60,6 +63,33 @@ public final class ThrowInput implements IClientItemExtensions {
     }
 
     static boolean aiming() { return gesture!=null; }
+
+    static ThrowPower guidePower(Minecraft mc) {
+        if(guideTicks<GUIDE_DELAY || !ready(mc) || mc.player.getInventory().selected!=guideSlot
+                || mc.player.getMainHandItem()!=guideStack || mc.getCameraEntity()!=mc.player
+                || mc.options.hideGui || ShopScreen.paused()) return null;
+        return gesture==null || gesture.power==null?ThrowPower.HIGH:gesture.power;
+    }
+
+    private static void updateGuide(Minecraft mc) {
+        var p=mc.player;
+        if(p==null || !(p.getMainHandItem().getItem() instanceof UtilityItem) || !ready(mc)
+                || ShopScreen.paused() || mc.getCameraEntity()!=p) {
+            resetGuide();
+            return;
+        }
+        if(guideStack!=p.getMainHandItem() || guideSlot!=p.getInventory().selected) {
+            guideStack=p.getMainHandItem();
+            guideSlot=p.getInventory().selected;
+            guideTicks=0;
+        }
+        if(guideTicks<GUIDE_DELAY) guideTicks++;
+    }
+
+    private static void resetGuide() {
+        guideStack=null;
+        guideTicks=0;
+    }
 
     private static void cancel() {
         if(!aiming()) return;
@@ -97,7 +127,7 @@ public final class ThrowInput implements IClientItemExtensions {
         gesture.click(e.isAttack());
     }
 
-    @SubscribeEvent public static void screen(ScreenEvent.Opening e) { cancel(); }
+    @SubscribeEvent public static void screen(ScreenEvent.Opening e) { resetGuide();cancel(); }
 
     @SubscribeEvent public static void tick(TickEvent.ClientTickEvent e) {
         var mc=Minecraft.getInstance();
@@ -107,6 +137,7 @@ public final class ThrowInput implements IClientItemExtensions {
         }
         boolean attack=mc.options.keyAttack.isDown(),use=mc.options.keyUse.isDown();
         downLastTick=attack || use;
+        updateGuide(mc);
         if(!aiming()) return;
         if(!ready(mc) || mc.player.getInventory().selected!=slot || mc.player.getMainHandItem()!=held
                 || !(held.getItem() instanceof UtilityItem item)) {
@@ -119,6 +150,7 @@ public final class ThrowInput implements IClientItemExtensions {
         if(slot!=slotAtStart) mc.player.connection.send(new ServerboundSetCarriedItemPacket(slot));
         // LocalPlayer has already sent the movement/rotation for the release tick.
         PixelStrikeNetwork.CHANNEL.sendToServer(new ArenaPackets.Request("throw",slot,item.request(power)));
+        resetGuide();
         cancel();
     }
 
