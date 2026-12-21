@@ -2,6 +2,7 @@ package io.github.scsowo.pixelstrike.client;
 
 import io.github.scsowo.pixelstrike.PixelStrike;
 import io.github.scsowo.pixelstrike.demo.Arena;
+import io.github.scsowo.pixelstrike.demo.RadarFloor;
 import io.github.scsowo.pixelstrike.network.*;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -51,7 +52,8 @@ public final class RadarView {
     private static boolean dirty;
     private static DynamicTexture texture;
     private static ResourceLocation resource;
-    private static int left,top,size,base,row;
+    private static RadarFloor.Area area;
+    private static int left,top,size,row;
     private static long received;
     private static void clear() {
         if(resource!=null) Minecraft.getInstance().getTextureManager().release(resource);
@@ -61,26 +63,8 @@ public final class RadarView {
     }
     private static void layout(Minecraft mc,CompoundTag n) {
         world=mc.level;
-        int[] q=n.getIntArray("bounds");
-        if (q.length!=6) {
-            var p=mc.player.blockPosition();
-            q=Arena.zone(p.offset(-60,0,-60),p.offset(60,0,60));
-            if(n.contains("t")) {
-                q=n.getIntArray("t").clone();
-                for (var k:List.of("ct","a","b")) {
-                    var a=n.getIntArray(k);
-                    for(int j=0;j<6;j+=2) {
-                        q[j]=Math.min(q[j],a[j]);
-                        q[j+1]=Math.max(q[j+1],a[j+1]);
-                    }
-                }
-                q[0]-=36; q[1]+=36; q[4]-=36; q[5]+=36;
-            }
-        }
-        size=Math.max(24,Math.max(q[1]-q[0],q[5]-q[4])+1);
-        left=q[0]-(size-(q[1]-q[0]+1))/2;
-        top=q[4]-(size-(q[5]-q[4]+1))/2;
-        base=n.contains("t") ? Math.min(n.getIntArray("t")[2],n.getIntArray("ct")[2])+1 : mc.player.getBlockY();
+        area=RadarFloor.area(n,mc.player.blockPosition());
+        left=area.left(); top=area.top(); size=area.size();
         floor=new RadarFloor(size);
         dirty=true;
         texture=new DynamicTexture(size,size,true);
@@ -143,31 +127,8 @@ public final class RadarView {
         return true;
     }
 
-    // Sample a walkable layer instead of the roof. Never request a missing chunk.
-    private static void sample(int x,int z,int i,BlockPos.MutableBlockPos p) {
-        int empty=0,grass=0,excluded=0;
-        for(int k=0;k<26;k++) {
-            var state=world.getBlockState(p.set(x,base-7+k,z));
-            if(state.is(net.minecraft.world.level.block.Blocks.BARRIER) || state.liquid()) excluded|=1<<k;
-            if(state.isAir() || state.getCollisionShape(world,p).isEmpty()) empty|=1<<k;
-            else if(state.is(net.minecraft.world.level.block.Blocks.GRASS_BLOCK)) grass|=1<<k;
-        }
-        int levels=~empty & ~excluded & ~(excluded>>>1) & (empty>>>1) & (empty>>>2);
-        grass&=levels;
-        dirty|=floor.floors[i]!=levels || floor.grass[i]!=grass;
-        floor.floors[i]=levels;
-        floor.grass[i]=grass;
-    }
     private static void rebuild(Minecraft mc) {
-        floor.reset();
-        for(String key:List.of("t","ct","a","b")) {
-            int[] q=map.getIntArray(key);
-            if(q.length==6) floor.seed(Math.floorDiv(q[0]+q[1],2)-left,
-                    Math.floorDiv(q[4]+q[5],2)-top,(q[2]+q[3])/2-base+6);
-        }
-        var pos=mc.player.blockPosition();
-        floor.seed(pos.getX()-left,pos.getZ()-top,pos.getY()-base+6);
-        floor.solve();
+        floor.rebuild(map,area,mc.player.blockPosition());
         for(int i=0;i<size*size;i++) texture.getPixels().setPixelRGBA(i%size,i/size,floor.color(i));
         texture.upload();
         dirty=false;
@@ -188,7 +149,7 @@ public final class RadarView {
             int z=top+row;
             for(int i=0;i<size;i++) {
                 int x=left+i;
-                if(world.hasChunk(x>>4,z>>4)) sample(x,z,row*size+i,p);
+                if(world.hasChunk(x>>4,z>>4)) dirty|=floor.sample(world,p,x,z,row*size+i,area.base());
             }
             if(++row==size) {
                 row=0;
@@ -197,6 +158,39 @@ public final class RadarView {
             }
         }
         dots.values().removeIf(d->world.getGameTime()-d.tick>=24);
+    }
+
+    static void drawZones(GuiGraphics g,CompoundTag map,RadarWindow view,int x,int y,boolean large,int selfX,int selfY) {
+        int w=view.pixels();
+        var labels=large?new ArrayList<RadarWindow.Icon>(4):null;
+        for(String key:List.of("a","b","ct","t")) {
+            int[] q=map.getIntArray(key);
+            if(q.length!=6) continue;
+            int u=x+view.x(q[0]),v=y+view.y(q[4]);
+            int a=x+view.x(q[1]+1),b=y+view.y(q[5]+1);
+            int color=key.equals("ct") ? 0x9cddff : key.equals("t") ? 0xff9bbf : 0xffdc84;
+            g.fill(u,v,a,b,0x32000000|color);
+            if(!large) g.renderOutline(u,v,a-u,b-v,0xcd000000|color);
+            if(large || color==0xffdc84) {
+                int cx=(u+a)/2,cy=(v+b)/2;
+                if(large) {
+                    var label=view.label(cx-x,cy-y,labels);
+                    if(Math.abs(y+label.y()-cy)>6) g.vLine(x+label.x(),cy,y+label.y(),0x99000000|color);
+                    cx=x+label.x();
+                    cy=y+label.y();
+                } else {
+                    if(a<x || u>x+w || b<y || v>y+w) continue;
+                    cy=v-8<y+6 ? b+8 : v-8;
+                    cy=Mth.clamp(cy,y+7,y+w-7);
+                    cx=Mth.clamp(cx,x+7,x+w-7);
+                    if(Math.abs(cx-selfX)<13 && Math.abs(cy-selfY)<13)
+                        cx=selfX+(selfX<x+w/2?16:-16);
+                }
+                int r=key.equals("ct")?9:6;
+                g.fill(cx-r,cy-6,cx+r,cy+6,0xe5121922);
+                g.drawCenteredString(Minecraft.getInstance().font,key.toUpperCase(Locale.ROOT),cx,cy-4,color);
+            }
+        }
     }
 
     @SubscribeEvent public static void draw(RenderGuiEvent.Post e) {
@@ -214,29 +208,7 @@ public final class RadarView {
         g.blit(resource,x,y,w,w,(float)(view.west()-left),(float)(view.north()-top),
                 view.span(),view.span(),size,size);
         g.enableScissor(x,y,x+w,y+w);
-        for(String key:List.of("a","b","ct","t")) {
-            int[] q=map.getIntArray(key);
-            if(q.length!=6) continue;
-            int u=x+view.x(q[0]),v=y+view.y(q[4]);
-            int a=x+view.x(q[1]+1),b=y+view.y(q[5]+1);
-            int color=key.equals("ct") ? 0x9cddff : key.equals("t") ? 0xff9bbf : 0xffdc84;
-            g.fill(u,v,a,b,0x32000000|color);
-            if(!large) g.renderOutline(u,v,a-u,b-v,0xcd000000|color);
-            if(large || color==0xffdc84) {
-                int cx=(u+a)/2,cy=(v+b)/2;
-                if(!large) {
-                    if(a<x || u>x+w || b<y || v>y+w) continue;
-                    cy=v-8<y+6 ? b+8 : v-8;
-                    cy=Mth.clamp(cy,y+7,y+w-7);
-                    cx=Mth.clamp(cx,x+7,x+w-7);
-                    if(Math.abs(cx-selfX)<13 && Math.abs(cy-selfY)<13)
-                        cx=selfX+(selfX<x+w/2?16:-16);
-                }
-                int r=key.equals("ct")?9:6;
-                g.fill(cx-r,cy-6,cx+r,cy+6,0xe5121922);
-                g.drawCenteredString(mc.font,key.toUpperCase(Locale.ROOT),cx,cy-4,color);
-            }
-        }
+        drawZones(g,map,view,x,y,large,selfX,selfY);
         for(var entry:dots.entrySet()) {
             if(entry.getKey()==focus.getId() || entry.getKey()==PLANTED_C4) continue;
             Dot d=entry.getValue();

@@ -36,6 +36,10 @@ public final class ArenaScreen extends Screen {
                 mc.setScreen(new PersonalScreen(n));
             return;
         }
+        if("mapRadar".equals(n.getString("msg"))) {
+            if(mc.screen instanceof MapScreen picker) picker.accept(n);
+            return;
+        }
         if("spawnPoll".equals(n.getString("msg"))) {
             SpawnScreen.poll(n);
             return;

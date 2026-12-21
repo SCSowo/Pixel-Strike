@@ -38,8 +38,15 @@ public class MapCatalogTest {
         var maps=arena.playable();
         assert maps.size()==3 && arena.selected==0 && !arena.isDirty();
         var row=maps.getCompound(0);
-        assert row.getAllKeys().equals(Set.of("slot","name","layout"));
+        assert row.getAllKeys().equals(Set.of("slot","name","layout","radar"));
         assert row.getInt("slot")==1 && row.getString("name").equals("same");
+        assert row.getInt("radar")==Arena.radarKey(first);
+        assert row.getInt("radar")!=maps.getCompound(2).getInt("radar");
+        var edited=first.copy();
+        edited.putString("name","renamed");
+        assert Arena.radarKey(first)==Arena.radarKey(edited);
+        edited.putIntArray("bounds",new int[]{-10,10,-52,-48,-5,5});
+        assert Arena.radarKey(first)!=Arena.radarKey(edited);
         assert maps.getCompound(1).getInt("slot")==5 && maps.getCompound(1).getString("name").isEmpty();
         assert maps.getCompound(2).getInt("slot")==8;
         assert Arrays.equals(row.getIntArray("layout"),new int[]{-500,0,500,0,0,-250,0,250});

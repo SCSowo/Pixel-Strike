@@ -19,6 +19,7 @@ final class MapScreen extends Screen {
     private static final int[] COLORS={T,CT,0xffffdc84,0xffffdc84};
     private static final int[] OFFSETS={0,-20,20,-40,40,-60,60,-80,80,-100,100,-120,120,-140,140};
     private final ItemStack icon=new ItemStack(Items.MAP);
+    private final MapRadar radar=new MapRadar();
     final boolean fromRules;
     private CompoundTag menu;
     private ListTag maps;
@@ -49,6 +50,7 @@ final class MapScreen extends Screen {
 
     private boolean editable() { return menu.getBoolean("op") && !menu.getBoolean("active"); }
     @Override public void tick() {
+        if(!maps.isEmpty()) radar.tick(maps.getCompound(focus));
         if(++age%20==0) request("poll","");
     }
     private void request(String action,String value) {
@@ -58,6 +60,8 @@ final class MapScreen extends Screen {
         menu.putString("msg","");
         ArenaScreen.open(menu);
     }
+    void accept(CompoundTag data) { radar.accept(data,maps); }
+    @Override public void removed() { radar.clear(); }
     @Override public boolean isPauseScreen() { return false; }
     @Override protected void init() {
         scale=Math.min(1.35f,Math.min((width-12f)/W,(height-12f)/H));
@@ -149,10 +153,11 @@ final class MapScreen extends Screen {
     }
 
     private void preview(GuiGraphics g,CompoundTag entry) {
-        g.fill(290,TOP,498,244,0xff111a28);
+        g.fill(290,TOP,498,244,0xff111721);
         g.fill(290,TOP,498,76,0xff242e40);
         g.drawString(font,tr("slot",entry.getInt("slot")),300,57,ACCENT,false);
         g.drawString(font,shorten(font,name(entry),139),349,57,WHITE,false);
+        if(radar.draw(g,entry,310,76,168)) return;
         for(int x=294;x<498;x+=20) g.fill(x,76,x+1,244,0xff1d2b3d);
         for(int y=80;y<244;y+=20) g.fill(290,y,498,y+1,0xff1d2b3d);
         int[] layout=entry.getIntArray("layout");

@@ -57,6 +57,11 @@ public final class Arena extends SavedData {
         }
         return true;
     }
+    static int radarKey(CompoundTag slot) {
+        int key=1;
+        for(String zone:KEYS) key=31*key+Arrays.hashCode(slot.getIntArray(zone));
+        return key;
+    }
     public ListTag playable() {
         var maps=new ListTag();
         for(int i=1;i<=SLOTS;i++) {
@@ -66,6 +71,7 @@ public final class Arena extends SavedData {
             row.putInt("slot",i);
             row.putString("name",slot.getString("name"));
             row.putIntArray("layout",layout(slot));
+            row.putInt("radar",radarKey(slot));
             maps.add(row);
         }
         return maps;
