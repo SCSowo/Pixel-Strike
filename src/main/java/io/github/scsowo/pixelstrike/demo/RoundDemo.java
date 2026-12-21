@@ -317,7 +317,7 @@ public final class RoundDemo {
             Director.cut(teams.get(victim.getUUID()),id);
             kills.merge(id,1,Integer::sum);
             String weapon=DamageReport.last(victim.getUUID());
-            income(id,Wallet.reward(weapon),"击败敌人");
+            income(id,Shop.killReward(weapon),"击败敌人");
             sendFrag(id,victim.getUUID(),weapon);
             if (RoundLoot.carries(victim)) carrierKills.merge(id,1,Integer::sum);
         }
@@ -779,7 +779,7 @@ public final class RoundDemo {
             kills.merge(killer,1,Integer::sum);
             String weapon=DamageReport.last(id);
             if(weapon.isEmpty()) weapon=RoundLoot.blade(gun)?"knife":BehaviorLog.item(gun);
-            income(killer,Wallet.reward(weapon),"击败敌人");
+            income(killer,Shop.killReward(weapon),"击败敌人");
             sendFrag(killer,id,weapon);
         }
         DamageReport.death(killer,id);

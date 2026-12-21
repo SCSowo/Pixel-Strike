@@ -42,6 +42,7 @@ public class ArenaScreen extends Screen {
             return;
         }
         if("records".equals(n.getString("msg")) || "loadout".equals(n.getString("msg"))) {
+            if("botPool".equals(n.getString("group")) && (manager==null || !manager.edit())) return;
             if(mc.screen instanceof ArenaScreen || mc.screen instanceof PersonalScreen || mc.screen instanceof GunEditor)
                 mc.setScreen(new PersonalScreen(n,manager));
             return;

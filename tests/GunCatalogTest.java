@@ -1,6 +1,7 @@
 package io.github.scsowo.pixelstrike.demo;
 
 import net.minecraft.nbt.CompoundTag;
+import static io.github.scsowo.pixelstrike.demo.GunCatalog.Pool.*;
 
 public class GunCatalogTest {
     public static void main(String[] args) {
@@ -28,6 +29,7 @@ public class GunCatalogTest {
         for(String kind:new String[]{"smg","shotgun","mg"}) assert GunCatalog.group(kind).equals("smgs");
         for(String kind:new String[]{"sniper","rifle","dmr"}) assert GunCatalog.group(kind).equals("rifles");
         assert GunCatalog.group("pistol").equals("pistols");
+        rewardsAndBotPools();
 
         var n=new CompoundTag();
         n.putString("GunId","tacz:m4a1");
@@ -57,5 +59,43 @@ public class GunCatalogTest {
             }
         }
         System.out.println("Gun catalog and reserve tests passed");
+    }
+
+    private static void rewardsAndBotPools() {
+        var data=new GunCatalog();
+        assert !data.put(new GunCatalog.Entry("ump45","",1200,90,-1));
+        assert !data.put(new GunCatalog.Entry("ump45","",1200,90,16001));
+        assert data.put(new GunCatalog.Entry("ump45","",1200,90,0));
+        assert data.put(new GunCatalog.Entry("addon:ump45","CT",2400,90,16000));
+        assert T_PRIMARY.accepts("T","smgs") && !T_PRIMARY.accepts("CT","smgs");
+        assert CT_PRIMARY.accepts("","rifles") && !CT_PRIMARY.accepts("","gear");
+        assert CT_PISTOL.accepts("CT","pistols") && !T_PISTOL.accepts("","rifles");
+        data.select(T_PRIMARY,"ump45",true);
+        data.select(T_PRIMARY,"ak47",true);
+        data.select(T_PRIMARY,"he_grenade",true);
+        data.select(CT_PRIMARY,"ump45",true);
+        data.select(CT_PISTOL,"cz75",true);
+        var tag=data.save(new CompoundTag());
+        var loaded=GunCatalog.load(tag);
+        assert !loaded.isDirty();
+        assert loaded.reward("tacz:ump45")==0 && loaded.reward("addon:ump45")==16000;
+        assert loaded.reward("other:ump45")==300 && loaded.reward("tacz:ai_awp")==100;
+        assert loaded.reward("knife")==1500 && loaded.reward("he_grenade")==300;
+        assert loaded.pool(T_PRIMARY).equals(java.util.Set.of("ak47","ump45"));
+        assert loaded.pool(CT_PRIMARY).equals(java.util.Set.of("ump45"));
+        assert loaded.pool(T_PISTOL).isEmpty() && loaded.pool(CT_PISTOL).contains("cz75");
+        loaded.select(T_PRIMARY,"ump45",true);
+        assert !loaded.isDirty();
+        assert loaded.put(new GunCatalog.Entry("ump45","CT",1000,90,75));
+        assert loaded.pool(T_PRIMARY).equals(java.util.Set.of("ak47"));
+        assert loaded.pool(CT_PRIMARY).contains("ump45");
+        loaded.automatic(CT_PRIMARY);
+        assert loaded.pool(CT_PRIMARY).isEmpty() && loaded.pool(CT_PISTOL).contains("cz75");
+        loaded.select(T_PRIMARY,"ak47",false);
+        assert loaded.pool(T_PRIMARY).isEmpty();
+        tag.remove("botPools");
+        tag.getList("guns",net.minecraft.nbt.Tag.TAG_COMPOUND).getCompound(0).remove("reward");
+        var legacy=GunCatalog.load(tag);
+        assert legacy.reward("tacz:ump45")==600 && legacy.pool(T_PRIMARY).isEmpty();
     }
 }

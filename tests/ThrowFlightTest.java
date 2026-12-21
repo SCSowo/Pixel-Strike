@@ -18,11 +18,14 @@ public class ThrowFlightTest {
         for(var kind:UtilityItem.Kind.values()) for(var power:ThrowPower.values()) {
             var v=power.velocity(aim,Vec3.ZERO);
             var f=new ThrowFlight(kind,Vec3.ZERO,v,ThrowFlightTest::clear,p->true,p->false);
+            var prediction=f.predictedEnd();
+            assert f.age==0 && f.position().equals(Vec3.ZERO) && f.velocity.equals(v);
             assert f.advance()==FLYING && f.position().equals(v);
             assert f.velocity.equals(v.scale(.985).add(0,-.05,0));
             assert !f.impact() && f.normal().equals(Vec3.ZERO);
             for(int i=1;i<kind.fuse-1;i++) assert f.advance()==FLYING;
             assert f.advance()==DETONATE && f.age==kind.fuse;
+            assert f.position().equals(prediction);
         }
         var down=new Vec3(0,-1,0);
         var he=new ThrowFlight(HE,aim,down,ThrowFlightTest::floor,p->true,p->false);
@@ -42,6 +45,7 @@ public class ThrowFlightTest {
         assert wall.advance()==FLYING && wall.impact() && wall.velocity.z<0;
         assert wall.normal().equals(new Vec3(0,0,-1));
         var lost=new ThrowFlight(FLASH,Vec3.ZERO,aim,ThrowFlightTest::clear,p->p.getZ()<1,p->false);
+        assert lost.predictedEnd()==null && lost.age==0;
         assert lost.advance()==LOST && lost.position().equals(Vec3.ZERO);
         System.out.println("Grenade flight tests passed");
     }

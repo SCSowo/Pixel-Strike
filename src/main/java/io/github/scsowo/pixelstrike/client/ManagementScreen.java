@@ -13,7 +13,8 @@ import static io.github.scsowo.pixelstrike.client.UiStyle.*;
 /** A server-authorized control window sharing the lobby's live team roster. */
 final class ManagementScreen extends ArenaScreen {
     private final ItemStack map=new ItemStack(Items.MAP),settings=new ItemStack(Items.COMPARATOR),
-            spawn=new ItemStack(Items.COMPASS),gun=new ItemStack(Items.CROSSBOW),knife=new ItemStack(Items.IRON_SWORD);
+            spawn=new ItemStack(Items.COMPASS),gun=new ItemStack(Items.CROSSBOW),knife=new ItemStack(Items.IRON_SWORD),
+            bots=new ItemStack(Items.TARGET);
 
     ManagementScreen(CompoundTag data) {
         super(data,Component.translatable(ArenaKeys.MANAGE.getName()));
@@ -36,10 +37,12 @@ final class ManagementScreen extends ArenaScreen {
         int side="CT".equals(n.getString("team"))?1:0;
         tool(g,69,map,tr("maps"),edit() && n.contains("maps",Tag.TAG_LIST),
                 ()->minecraft.setScreen(new MapScreen(n,this)));
-        tool(g,97,settings,tr("rules"),edit(),()->page(true));
-        tool(g,125,spawn,tr("spawns"),edit() && n.getBoolean("editSpawns"),this::spawns);
-        tool(g,153,gun,tr("loadout"),edit(),()->PersonalScreen.load(side*30,""));
-        tool(g,181,knife,Component.translatable("pixelstrike.knives.slot"),edit(),
+        tool(g,92,settings,tr("rules"),edit(),()->page(true));
+        tool(g,115,spawn,tr("spawns"),edit() && n.getBoolean("editSpawns"),this::spawns);
+        tool(g,138,gun,tr("loadout"),edit(),()->PersonalScreen.load(side*30,""));
+        tool(g,161,bots,GunEditor.text("botPool"),edit() && n.getBoolean("botPools"),
+                ()->PersonalScreen.botRequest("botPool",side*2,""));
+        tool(g,184,knife,Component.translatable("pixelstrike.knives.slot"),edit(),
                 ()->PersonalScreen.knife("knives",side,""));
         boolean empty=n.getInt("nt")+n.getInt("nc")==0;
         String action=active?"stop":empty?"practice":"start";
@@ -47,19 +50,19 @@ final class ManagementScreen extends ArenaScreen {
     }
 
     private void tool(GuiGraphics g,int y,ItemStack icon,Component text,boolean enabled,Runnable action) {
-        boolean over=enabled && hover(368,y,170,25);
-        g.fill(368,y,538,y+25,over?SELECTED:0xff1e293a);
-        g.renderItem(icon,375,y+4);
+        boolean over=enabled && hover(368,y,170,21);
+        g.fill(368,y,538,y+21,over?SELECTED:0xff1e293a);
+        g.renderItem(icon,375,y+2);
         if(!enabled) {
             g.pose().pushPose();
             g.pose().translate(0,0,200);
-            g.fill(368,y,538,y+25,0x9c101828);
+            g.fill(368,y,538,y+21,0x9c101828);
             g.pose().popPose();
         }
-        g.drawString(font,text,399,y+9,enabled?(over?ACCENT:WHITE):MUTED,false);
+        g.drawString(font,text,399,y+7,enabled?(over?ACCENT:WHITE):MUTED,false);
         if(enabled) {
-            g.drawString(font,tr("next"),524,y+9,ACCENT,false);
-            hit(368,y,170,25,action);
+            g.drawString(font,tr("next"),524,y+7,ACCENT,false);
+            hit(368,y,170,21,action);
         }
     }
 }

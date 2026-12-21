@@ -142,6 +142,7 @@ public final class Guards {
         boolean t;
         Shop.BotLoadout loadout;
         BotGun gun;
+        private final BotUtility utility=new BotUtility();
         int shots,hits,reloads,stalls;
         private int skill;
         private Vec3 lastPosition;
@@ -361,16 +362,23 @@ public final class Guards {
             if(p!=null) {
                 if(t) progress=0;
                 if(!p.getUUID().equals(focus)) {seen=0;focus=p.getUUID();}
+                seen++;
                 clue=p.position();until=tickCount+120;
+            } else {seen=0;focus=null;}
+            if(RoundDemo.botPlay() && progress==0 && !(carrier && RoundDemo.atSite(blockPosition()))
+                    && utility.act(this,p,seen,skill)) {
+                hold("throw");
+                return;
+            }
+            if(p!=null) {
                 getLookControl().setLookAt(p,45,45);
                 if(recovery && range>144) travel("recover",dropped.position(),1.42);
                 else if(!t && planted) travel("retake",DemoC4.center(),1.4);
                 else if(range>144 && !guard && !carrier && !planted && (t || !entered)) travel("contact",p.position(),1.1);
                 else hold("fight");
-                if(++seen>=24-8*skill && --cooldown<=0) cooldown=gun.fire(p,skill);
+                if(seen>=24-8*skill && --cooldown<=0) cooldown=gun.fire(p,skill);
                 return;
             }
-            seen=0;focus=null;
             if(!t && planted) {travel("retake",DemoC4.center(),1.42);return;}
             if(carrier) {
                 if(!RoundDemo.resultPhase() && progress==0 && Shop.weaponValue(loadout.primary())==0 && !RoundDemo.atSite(blockPosition())

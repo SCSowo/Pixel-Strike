@@ -53,7 +53,11 @@ public final class PixelStrikeCommand {
                     .then(Commands.argument("price",IntegerArgumentType.integer(1,GunCatalog.MAX_PRICE))
                             .then(Commands.argument("reserve",IntegerArgumentType.integer(0,GunCatalog.MAX_RESERVE))
                                     .executes(c->Shop.addHeld(c.getSource().getPlayerOrException(),team,
-                                            IntegerArgumentType.getInteger(c,"price"),IntegerArgumentType.getInteger(c,"reserve"))))));
+                                            IntegerArgumentType.getInteger(c,"price"),IntegerArgumentType.getInteger(c,"reserve")))
+                                    .then(Commands.argument("reward",IntegerArgumentType.integer(0,GunCatalog.MAX_REWARD))
+                                            .executes(c->Shop.addHeld(c.getSource().getPlayerOrException(),team,
+                                                    IntegerArgumentType.getInteger(c,"price"),IntegerArgumentType.getInteger(c,"reserve"),
+                                                    IntegerArgumentType.getInteger(c,"reward")))))));
         }
         dispatcher.register(Commands.literal("pixelstrike")
                 .requires(source -> source.hasPermission(2))

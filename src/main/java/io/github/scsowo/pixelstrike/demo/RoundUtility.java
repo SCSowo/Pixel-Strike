@@ -31,9 +31,9 @@ public final class RoundUtility {
     private static final Map<Projectile,Vec3> shots=new LinkedHashMap<>();
     private static int time;
     private static boolean sent,dirty;
-    private record Flame(ServerPlayer owner,Vec3 pos,int end) {}
+    private record Flame(LivingEntity owner,Vec3 pos,int end) {}
 
-    private record Throw(ServerPlayer owner,ThrowFlight flight) {
+    private record Throw(LivingEntity owner,ThrowFlight flight) {
         boolean advance(ServerLevel level) {
             var state=flight.advance();
             if(flight.impact()) sound(level,flight.position(),SoundEvents.STONE_HIT,.45f);
@@ -51,10 +51,29 @@ public final class RoundUtility {
                 || !p.isAlive() || p.isSpectator() || flying.size()>=24) return false;
         var level=p.serverLevel();
         var flight=ThrowFlight.start(p,kind,power,pos->RoundDemo.arenaGlass(level,pos),RoundUtility::burning);
-        flying.add(new Throw(p,flight));
-        if(kind==Kind.SMOKE) PixelStrike.LOGGER.debug("[Pixel Strike] smoke launched");
-        sound(p.serverLevel(),p.position(),SoundEvents.SNOWBALL_THROW,.55f);
+        release(level,p,flight);
+        return true;
+    }
+
+    private static void release(ServerLevel level,LivingEntity owner,ThrowFlight flight) {
+        flying.add(new Throw(owner,flight));
+        if(flight.kind==Kind.SMOKE) PixelStrike.LOGGER.debug("[Pixel Strike] smoke launched");
+        sound(level,owner.position(),SoundEvents.SNOWBALL_THROW,.55f);
         dirty=true;
+    }
+
+    private static final int[] teamThrowAt=new int[2];
+    static int now() {return time;}
+    static boolean canThrow(Guards.Guard bot) {
+        return RoundDemo.botPlay() && time>=teamThrowAt[bot.t?0:1] && flying.size()<24
+                && bot.isAlive() && Guards.body(bot.key)==bot && !blind.containsKey(bot.key);
+    }
+    static boolean launch(Guards.Guard bot,ThrowFlight flight) {
+        if(!canThrow(bot) || !bot.loadout.utilities().remove(flight.kind)) return false;
+        teamThrowAt[bot.t?0:1]=time+36;
+        release((ServerLevel)bot.level(),bot,flight);
+        bot.swing(net.minecraft.world.InteractionHand.MAIN_HAND,true);
+        PixelStrike.LOGGER.debug("AI throw #{} {}",Guards.number(bot.key),flight.kind);
         return true;
     }
 
@@ -74,11 +93,11 @@ public final class RoundUtility {
         return !blind.containsKey(viewer.getUUID()) && !obscured(viewer.getEyePosition(),target);
     }
 
-    private static boolean smothered(Vec3 point) {
+    static boolean smothered(Vec3 point) {
         for(var cloud:smoke) if(cloud.extinguishes(point)) return true;
         return false;
     }
-    private static boolean burning(Vec3 point) {
+    static boolean burning(Vec3 point) {
         for(var f:fire.values()) if(f.pos.distanceToSqr(point)<1.8) return true;
         return false;
     }
@@ -89,7 +108,20 @@ public final class RoundUtility {
         return state.getFluidState().isEmpty() && state.getCollisionShape(level,p).isEmpty();
     }
 
-    private static void ignite(ServerLevel level,ServerPlayer owner,Vec3 at) {
+    static Vec3 nearbyFire(Guards.Guard bot) {
+        Vec3 nearest=null;
+        double range=10*10;
+        for(var f:fire.values()) {
+            double d=bot.distanceToSqr(f.pos);
+            if(d<range && sees(bot,f.pos) && clip((ServerLevel)bot.level(),bot.getEyePosition(),f.pos,bot).getType()==HitResult.Type.MISS) {
+                nearest=f.pos;
+                range=d;
+            }
+        }
+        return nearest;
+    }
+
+    private static void ignite(ServerLevel level,LivingEntity owner,Vec3 at) {
         var seed=BlockPos.containing(at);
         for(int x=-3;x<=3;x++) for(int z=-3;z<=3;z++) {
             if(x*x+z*z>9 || fire.size()>=256) continue;
@@ -105,7 +137,7 @@ public final class RoundUtility {
         }
     }
 
-    private static List<LivingEntity> targets(ServerLevel level) {
+    static List<LivingEntity> targets(ServerLevel level) {
         var targets=new ArrayList<LivingEntity>();
         for(var p:level.players()) if(RoundDemo.participant(p) && RoundDemo.inPlay(p)
                 && p.isAlive() && !p.isSpectator()) targets.add(p);
@@ -117,21 +149,22 @@ public final class RoundUtility {
     // weapons or was eliminated before the fuse/area damage resolved.
     public static final class Damage extends DamageSource {
         final Kind kind;
-        private Damage(DamageSource base,ServerPlayer owner,Kind kind,Vec3 at) {
+        private Damage(DamageSource base,LivingEntity owner,Kind kind,Vec3 at) {
             super(base.typeHolder(),owner,owner,at);
             this.kind=kind;
         }
     }
 
-    private static void hurt(ServerLevel level,ServerPlayer owner,LivingEntity target,float amount,Kind kind,Vec3 at) {
-        if(target!=owner && target instanceof ServerPlayer teammate && RoundDemo.livingAlly(owner,teammate.getUUID()))
+    private static void hurt(ServerLevel level,LivingEntity owner,LivingEntity target,float amount,Kind kind,Vec3 at) {
+        if(owner instanceof Guards.Guard bot && !bot.canHit(target)) return;
+        if(owner instanceof ServerPlayer player && target!=owner && target instanceof ServerPlayer teammate && RoundDemo.livingAlly(player,teammate.getUUID()))
             amount*=.33f;
         var damage=level.damageSources();
         var base=kind==Kind.HE?damage.explosion(owner,owner):damage.indirectMagic(owner,owner);
         target.hurt(new Damage(base,owner,kind,at),amount);
     }
 
-    static void detonate(ServerLevel level,ServerPlayer owner,Kind kind,Vec3 at) {
+    static void detonate(ServerLevel level,LivingEntity owner,Kind kind,Vec3 at) {
         dirty=true;
         RoundLoot.impulse(level,at,kind.radius,kind.force);
         switch(kind) {
@@ -159,6 +192,8 @@ public final class RoundUtility {
                 sound(level,at,he?SoundEvents.GENERIC_EXPLODE:SoundEvents.FIREWORK_ROCKET_BLAST,he?1f:1.6f);
                 level.sendParticles(he?ParticleTypes.EXPLOSION:ParticleTypes.FLASH,at.x,at.y,at.z,1,0,0,0,0);
                 for(var target:targets(level)) {
+                    // A teammate may have entered the blast area after the AI committed to a throw.
+                    if(!he && owner instanceof Guards.Guard bot && !bot.canHit(target)) continue;
                     var point=he?target.getBoundingBox().getCenter():target.getEyePosition();
                     double distance=point.distanceTo(at),range=he?7:18;
                     if(distance>=range || clip(level,at,point,owner).getType()!=HitResult.Type.MISS) continue;
@@ -231,6 +266,7 @@ public final class RoundUtility {
         smoke.clear(); shots.clear(); flying.clear(); fire.clear(); blind.clear();
         if(sent && level!=null) sync(level,false);
         time=0;
+        Arrays.fill(teamThrowAt,0);
         dirty=sent=false;
     }
 

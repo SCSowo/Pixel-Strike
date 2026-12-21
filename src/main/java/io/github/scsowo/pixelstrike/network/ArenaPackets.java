@@ -13,7 +13,11 @@ import java.util.*;
 
 public final class ArenaPackets {
     public record Request(String action,int slot,String value) {}
-    public record GunEdit(int code,boolean adding,String key,String team,int price,int reserve) {}
+    public record GunEdit(int code,boolean adding,String key,String team,int price,int reserve,Integer reward) {
+        public GunEdit(int code,boolean adding,String key,String team,int price,int reserve) {
+            this(code,adding,key,team,price,reserve,null);
+        }
+    }
     public record Menu(CompoundTag data) {}
     public record Watch(int target) {}
     public record Music(String track) {}
@@ -43,7 +47,10 @@ public final class ArenaPackets {
         c.registerMessage(15,GunEdit.class,(m,b)->{
             b.writeInt(m.code); b.writeBoolean(m.adding); b.writeUtf(m.key,GunCatalog.MAX_KEY);
             b.writeUtf(m.team,2); b.writeInt(m.price); b.writeInt(m.reserve);
-        },b->new GunEdit(b.readInt(),b.readBoolean(),b.readUtf(GunCatalog.MAX_KEY),b.readUtf(2),b.readInt(),b.readInt()),(m,s)->{
+            // Older editors omit the reward. A missing value must never reset a saved override.
+            if(m.reward!=null) b.writeInt(m.reward);
+        },b->new GunEdit(b.readInt(),b.readBoolean(),b.readUtf(GunCatalog.MAX_KEY),b.readUtf(2),
+                b.readInt(),b.readInt(),b.isReadable()?b.readInt():null),(m,s)->{
             var ctx=s.get(); var p=ctx.getSender();
             if(p!=null) ctx.enqueueWork(()->Shop.editGun(p,m));
             ctx.setPacketHandled(true);
@@ -71,7 +78,7 @@ public final class ArenaPackets {
     }
     private static int valueLimit(String action) {
         return switch(action) {
-            case "loadout","buy","refund" -> GunCatalog.MAX_KEY;
+            case "loadout","buy","refund","botAllow","botBlock" -> GunCatalog.MAX_KEY;
             case "botName" -> 32+BotRoster.NAME_LIMIT;
             case "botPro" -> 32+BotRoster.TEAM_LIMIT;
             default -> 32;
@@ -137,6 +144,7 @@ public final class ArenaPackets {
             if(who!=null) n.putString("p"+i,who.getGameProfile().getName());
         }
         if(n.getBoolean("op") && !n.getBoolean("active")) {
+            n.putBoolean("botPools",true);
             var teams=new net.minecraft.nbt.ListTag();
             BotRoster.lineups(io.github.scsowo.pixelstrike.Config.BOT_PRO_TEAMS.get()).forEach((name,players)->{
                 var team=new CompoundTag();
@@ -191,6 +199,7 @@ public final class ArenaPackets {
             open(p,""); return;
         }
         switch(m.action) {
+            case "botPool","botAllow","botBlock","botAuto" -> { Shop.botPool(p,m.action,m.slot,m.value); return; }
             case "loadout" -> { Shop.loadout(p,m.slot,m.value); return; }
             case "knives","knifeAdd","knifeRemove" -> { KnifeLoadout.request(p,m.action,m.slot,m.value); return; }
             case "records" -> {

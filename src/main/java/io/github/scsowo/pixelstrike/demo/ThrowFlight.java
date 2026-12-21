@@ -4,6 +4,7 @@ import io.github.scsowo.pixelstrike.demo.UtilityItem.Kind;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.*;
 import java.util.function.BiFunction;
@@ -25,6 +26,11 @@ public final class ThrowFlight {
 
     public static ThrowFlight start(Player owner,Kind kind,ThrowPower power,
                                     Predicate<BlockPos> arena,Predicate<Vec3> burning) {
+        return aimed(owner,kind,power,owner.getLookAngle(),arena,burning);
+    }
+
+    static ThrowFlight aimed(LivingEntity owner,Kind kind,ThrowPower power,Vec3 aim,
+                             Predicate<BlockPos> arena,Predicate<Vec3> burning) {
         var level=owner.level();
         BiFunction<Vec3,Vec3,BlockHitResult> trace=(a,b)->level.clip(
                 new ClipContext(a,b,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,owner));
@@ -34,7 +40,7 @@ public final class ThrowFlight {
             pos=lower;
         // Player move packets overwrite xo/yo/zo via absMoveTo. Use the previous tick instead.
         var movement=owner.position().subtract(owner.xOld,owner.yOld,owner.zOld);
-        return new ThrowFlight(kind,pos,power.velocity(owner.getLookAngle(),movement),trace,
+        return new ThrowFlight(kind,pos,power.velocity(aim,movement),trace,
                 p->arena.test(p) && level.hasChunkAt(p),burning);
     }
 
@@ -51,6 +57,14 @@ public final class ThrowFlight {
     public Vec3 position() {return pos;}
     public boolean impact() {return impact;}
     public Vec3 normal() {return normal;}
+
+    /** Check a candidate before releasing it. The actual projectile stays at tick zero. */
+    Vec3 predictedEnd() {
+        var preview=new ThrowFlight(kind,pos,velocity,trace,inside,burning);
+        State state;
+        do {state=preview.advance();} while(state==State.FLYING);
+        return state==State.DETONATE?preview.position():null;
+    }
 
     public State advance() {
         impact=false;
