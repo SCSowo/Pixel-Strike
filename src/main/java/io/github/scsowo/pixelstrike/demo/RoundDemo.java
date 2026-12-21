@@ -417,7 +417,9 @@ public final class RoundDemo {
         String key=MatchStats.badge(count,id.equals(objective),t,clutchDefuse);
         var feat=ui(key);
         var star=player(id);
-        return new Mvp(id,names.get(id),feat,star==null ? Soundtrack.WINDWARD : MusicKit.selected(star));
+        // Count once per awarded round, before sending a notice to each participant.
+        long total=star==null ? stats.row(id).awards+1L : MatchArchive.awardMvp(MatchArchive.profile(star),id);
+        return new Mvp(id,names.get(id),feat,star==null ? Soundtrack.WINDWARD : MusicKit.selected(star),total);
     }
 
     private static Component highlight() {

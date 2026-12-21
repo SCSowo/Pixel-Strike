@@ -154,7 +154,7 @@ final class RoundBanner {
         var skin=info==null ? DefaultPlayerSkin.getDefaultSkin(m.id()) : info.getSkinLocation();
         PlayerFaceRenderer.draw(g,skin,54,6,44);
         int x=105;
-        int count=MatchView.awards(m.id());
+        long count=m.total()>0 ? m.total() : MatchView.awards(m.id());
         var lines=new java.util.ArrayList<net.minecraft.network.chat.Component>(2);
         lines.add(UiStyle.music(m.kit()));
         if (count>0) lines.add(net.minecraft.network.chat.Component.translatable("pixelstrike.ui.mvp_count")
