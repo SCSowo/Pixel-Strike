@@ -81,8 +81,14 @@ public final class ArenaPackets {
         PixelStrikeNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(()->p),packet);
     }
     public static int open(ServerPlayer p,String msg) {
+        return open(p,msg,false);
+    }
+    private static int open(ServerPlayer p,String msg,boolean showSpawns) {
         Arena a=Arena.get(p.serverLevel());
         var n=a.current().copy();
+        if(a.selected!=0 && p.hasPermissions(2) && !RoundDemo.running()) n.putBoolean("editSpawns",true);
+        if(showSpawns && n.getBoolean("editSpawns")) n.put(SpawnPoints.KEY,n.getCompound(SpawnPoints.KEY));
+        else n.remove(SpawnPoints.KEY);
         n.putBoolean("records",!MatchArchive.results(p).isEmpty());
         n.putString("serverBuild",io.github.scsowo.pixelstrike.PixelStrike.BUILD);
         n.putInt("slot",a.selected);
@@ -191,14 +197,21 @@ public final class ArenaPackets {
                 boolean empty=RoundDemo.count(true)+RoundDemo.count(false)==0;
                 if(m.action.equals("practice")?!empty:RoundDemo.count(true)==0 || RoundDemo.count(false)==0) {open(p,"need");return;}
                 if (a.selected!=0 && !Arena.ready(n)) { open(p,"missing"); return; }
-                if (RoundDemo.start(p)==0) open(p,"failed");
-                else open(p,"close");
+                open(p,RoundDemo.startFromMenu(p));
                 return;
             }
         }
         if(Set.of("swap","skill","bot").contains(m.action)) {open(p,"");return;}
         if (a.selected==0) return;
         switch(m.action) {
+            case "spawnList" -> { open(p,"",true); return; }
+            case "spawnAdd","spawnUpdate","spawnRemove" -> {
+                var here=new SpawnPoints.Spawn(p.position(),p.getYRot(),p.getXRot());
+                String result=SpawnPoints.edit(world,n,m.action,m.value,here);
+                if(result.equals("saved")) a.store(n);
+                open(p,result,true);
+                return;
+            }
             case "name" -> n.putString("name",net.minecraft.SharedConstants.filterText(m.value).strip());
             case "import" -> {
                 if (Arrays.stream(Arena.KEYS).anyMatch(n::contains)) { open(p,"occupied"); return; }

@@ -60,7 +60,8 @@ public final class Guards {
         }
         live.clear();
     }
-    static void spawn(net.minecraft.server.level.ServerLevel w,UUID id,boolean t,Vec3 pos,CompoundTag arena,String name) {
+    static void spawn(net.minecraft.server.level.ServerLevel w,UUID id,boolean t,SpawnPoints.Spawn spawn,CompoundTag arena,String name) {
+        var pos=spawn.pos();
         var g=new Guard(TYPE.get(),w);
         g.key=id; g.t=t; g.skill=skill(id);
         var vest=new ItemStack(Items.LEATHER_CHESTPLATE);
@@ -86,7 +87,9 @@ public final class Guards {
             if(g.goal==null) g.goal=Arena.spawn(w,zone,new HashSet<>());
         }
         g.setCustomName(net.minecraft.network.chat.Component.literal(name).withStyle(style->style.withColor(t?0xff93b6:0x88d5ff)));
-        g.moveTo(pos.x,pos.y,pos.z,0,0);
+        g.moveTo(pos.x,pos.y,pos.z,spawn.yaw(),spawn.pitch());
+        g.setYHeadRot(spawn.yaw());
+        g.setYBodyRot(spawn.yaw());
         if(w.addFreshEntity(g)) {
             live.put(id,g);
             g.gun=new BotGun(g);

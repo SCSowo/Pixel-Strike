@@ -1,6 +1,7 @@
 package io.github.scsowo.pixelstrike.client;
 
 import io.github.scsowo.pixelstrike.demo.Arena;
+import io.github.scsowo.pixelstrike.demo.SpawnPoints;
 import io.github.scsowo.pixelstrike.demo.BotRoster;
 import io.github.scsowo.pixelstrike.demo.Soundtrack;
 import io.github.scsowo.pixelstrike.network.*;
@@ -35,8 +36,18 @@ public final class ArenaScreen extends Screen {
                 mc.setScreen(new PersonalScreen(n));
             return;
         }
+        if(n.contains(SpawnPoints.KEY,Tag.TAG_COMPOUND)) {
+            if(mc.screen instanceof SpawnScreen editor && editor.valid(n)) editor.refresh(n);
+            else if(mc.screen instanceof ArenaScreen a && a.openingSpawns && a.rules
+                    && a.slot==n.getInt("slot") && a.edit()) {
+                a.openingSpawns=false;
+                mc.setScreen(new SpawnScreen(a,n));
+            }
+            return;
+        }
         if("poll".equals(n.getString("msg"))) {
-            if(mc.screen instanceof BotNameScreen editor && !editor.valid(n)) {
+            if((mc.screen instanceof BotNameScreen editor && !editor.valid(n))
+                    || (mc.screen instanceof SpawnScreen spawns && !spawns.valid(n))) {
                 n.putString("msg","");
                 mc.setScreen(n.getBoolean("active") && ShopScreen.enrolled()?null:new ArenaScreen(n));
             } else if(mc.screen instanceof ArenaScreen a && !a.rules) {
@@ -70,7 +81,7 @@ public final class ArenaScreen extends Screen {
     }
     private boolean edit() { return n.getBoolean("op") && !n.getBoolean("active"); }
     private boolean naming() { return edit() && n.contains("lineups",Tag.TAG_LIST); }
-    private boolean rules,musicOpen;
+    private boolean rules,musicOpen,openingSpawns;
     private int age;
     private record Hit(int x,int y,int w,int h,Runnable action) {}
     private final java.util.List<Hit> hits=new java.util.ArrayList<>();
@@ -80,6 +91,7 @@ public final class ArenaScreen extends Screen {
     private double mouseX,mouseY;
     private void page(boolean settings) {
         rules=settings;
+        openingSpawns=false;
         hits.clear();
         n.putString("msg","");
         rebuildWidgets();
@@ -101,6 +113,10 @@ public final class ArenaScreen extends Screen {
         action(112,48,32,"next");
         button(148,48,148,tr("done"),()->page(false));
         if(slot==0) return;
+        if(n.getBoolean("editSpawns")) button(148,24,148,tr("spawns"),()->{
+            openingSpawns=true;
+            request("spawnList","");
+        });
         var name=new EditBox(font,x+7,y+70,136,15,tr("name"));
         name.setMaxLength(32);
         name.setValue(n.getString("name"));

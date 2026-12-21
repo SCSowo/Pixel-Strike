@@ -4,7 +4,7 @@
 
 |任务|服务端 demo|客户端 client|
 |---|---|---|
-|房间和回合|Arena、RoundDemo、RoundClock|ArenaScreen、RoundBanner|
+|房间和回合|Arena、SpawnPoints、RoundDemo、RoundClock|ArenaScreen、SpawnScreen、RoundBanner|
 |安放与拆除|DemoC4、Defuse、HoldClock|DefusePanel、ObjectiveView|
 |爆炸和恢复|ExplosionEngine、GlassRound|ClientFx、GlassFx|
 |经济与物品|Shop、Wallet、RoundLoot、GunCatalog、MatchSupply|ShopScreen、PersonalScreen、GunEditor|

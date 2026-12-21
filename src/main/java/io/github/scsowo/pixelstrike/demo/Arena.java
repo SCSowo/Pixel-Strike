@@ -57,6 +57,10 @@ public final class Arena extends SavedData {
         return true;
     }
     public static Vec3 spawn(ServerLevel w,int[] q,Set<BlockPos> taken) {
+        return spawn(w,q,taken,v->w.noCollision(new net.minecraft.world.phys.AABB(
+                v.x-.31,v.y,v.z-.31,v.x+.31,v.y+1.81,v.z+.31)));
+    }
+    static Vec3 spawn(ServerLevel w,int[] q,Set<BlockPos> taken,java.util.function.Predicate<Vec3> available) {
         int cx=(q[0]+q[1])>>1,cz=(q[4]+q[5])>>1;
         for(int r=0;r<=24;r++) for(int x=cx-r;x<=cx+r;x++) for(int z=cz-r;z<=cz+r;z++) {
             if (Math.max(Math.abs(x-cx),Math.abs(z-cz))!=r || x<q[0] || x>q[1] || z<q[4] || z>q[5]) continue;
@@ -66,7 +70,7 @@ public final class Arena extends SavedData {
                 var floor=w.getBlockState(p.below()).getCollisionShape(w,p.below());
                 if (floor.isEmpty() || !w.getFluidState(p).isEmpty()) continue;
                 var v=new Vec3(x+.5,y-1+floor.max(net.minecraft.core.Direction.Axis.Y),z+.5);
-                if (!w.noCollision(new net.minecraft.world.phys.AABB(v.x-.31,v.y,v.z-.31,v.x+.31,v.y+1.81,v.z+.31))) continue;
+                if (!available.test(v)) continue;
                 taken.add(p);
                 return v;
             }
