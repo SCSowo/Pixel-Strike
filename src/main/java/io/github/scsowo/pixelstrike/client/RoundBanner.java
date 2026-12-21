@@ -156,7 +156,7 @@ final class RoundBanner {
         int x=105;
         int count=MatchView.awards(m.id());
         var lines=new java.util.ArrayList<net.minecraft.network.chat.Component>(2);
-        lines.add(net.minecraft.network.chat.Component.translatable(m.nevada()?"pixelstrike.music.nevada":"pixelstrike.music.windward"));
+        lines.add(UiStyle.music(m.kit()));
         if (count>0) lines.add(net.minecraft.network.chat.Component.translatable("pixelstrike.ui.mvp_count")
                 .append("  "+count));
         var name=net.minecraft.network.chat.Component.literal(m.name()).withStyle(net.minecraft.ChatFormatting.BOLD);

@@ -1,6 +1,7 @@
 package io.github.scsowo.pixelstrike.client;
 
 import io.github.scsowo.pixelstrike.demo.Arena;
+import io.github.scsowo.pixelstrike.demo.Soundtrack;
 import io.github.scsowo.pixelstrike.network.*;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -211,7 +212,7 @@ public final class ArenaScreen extends Screen {
 
     private void musicPicker(GuiGraphics g) {
         int x=279,y=225,w=102;
-        boolean current=n.getBoolean("nevada");
+        var current=Soundtrack.read(n);
         g.fill(x,y,x+w,y+19,musicOpen?SELECTED:hover(x,y,w,19)?0xff443d60:0xff242e40);
         disc(g,current,x+5,y+1);
         g.drawCenteredString(font,tr("musicKit"),x+54,y+6,ACCENT);
@@ -223,20 +224,26 @@ public final class ArenaScreen extends Screen {
 
         // A click outside the menu dismisses it without activating the seat behind it.
         hits.clear();
-        int width=226;
-        g.fill(x-2,y-55,x+width+2,y-4,0xff090e18);
-        for(int i=0;i<2;i++) {
-            int top=y-53+i*24;
-            boolean nevada=i==0,selected=nevada==current;
+        var kits=Soundtrack.choices(n);
+        int width=250,first=y-5-kits.size()*24;
+        // Seat text and player heads render above a fill at the room's depth.
+        g.pose().pushPose();
+        g.pose().translate(0,0,220);
+        g.fill(x-2,first-2,x+width+2,y-4,0xff090e18);
+        for(int i=0;i<kits.size();i++) {
+            int top=first+i*24;
+            var kit=kits.get(i);
+            boolean selected=kit==current;
             g.fill(x,top,x+width,top+23,hover(x,top,width,23)?0xff443d60:selected?SELECTED:0xff242e40);
             if(selected) g.fill(x,top,x+2,top+23,ACCENT);
-            disc(g,nevada,x+5,top+3);
-            g.drawString(font,font.plainSubstrByWidth(music(nevada).getString(),width-31),x+26,top+7,selected?ACCENT:WHITE,false);
+            disc(g,kit,x+5,top+3);
+            g.drawString(font,font.plainSubstrByWidth(music(kit).getString(),width-31),x+26,top+7,selected?ACCENT:WHITE,false);
             hits.add(new Hit(x,top,width,23,()->{
                 musicOpen=false;
-                if(!selected) request("music",nevada?"nevada":"windward");
+                if(!selected) request("music",kit.id);
             }));
         }
+        g.pose().popPose();
     }
 
     private void room(GuiGraphics g,int mx,int my) {

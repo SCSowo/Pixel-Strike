@@ -1,21 +1,18 @@
 package io.github.scsowo.pixelstrike.demo;
 
 import java.util.*;
-import static io.github.scsowo.pixelstrike.demo.NevadaScore.Voice.*;
+import io.github.scsowo.pixelstrike.demo.BlockNote.Voice;
+import static io.github.scsowo.pixelstrike.demo.BlockNote.Voice.*;
 
 /** Standard cues use MIDI pitches at 124 BPM. Anthems use the cover recording grid. */
 public final class NevadaScore {
-    public enum Voice { HARP, PLING, BASS, FLUTE, KICK, SNARE, HAT }
-    public record Note(int millis,Voice voice,int key,float gain) {
-        public float pitch() { return (float)Math.pow(2,(key-12)/12.0); }
-    }
-    private static final Map<String,List<Note>> tracks=new HashMap<>();
+    private static final Map<String,List<BlockNote>> tracks=new HashMap<>();
     private static void phrase(String id,Voice voice,float gain,int... pairs) {
         var notes=tracks.computeIfAbsent(id,k->new ArrayList<>());
         for(int i=0;i<pairs.length;i+=2) {
             int key=pairs[i+1]-(voice==Voice.BASS?30:54);
             if(key<0 || key>24) throw new IllegalArgumentException(id);
-            notes.add(new Note(Math.round(pairs[i]*15000f/124),voice,key,gain));
+            notes.add(new BlockNote(Math.round(pairs[i]*15000f/124),voice,key,gain));
         }
     }
     private static void harp(String id,float gain,int... pairs) {
@@ -35,7 +32,7 @@ public final class NevadaScore {
     private static void part(String id,Voice voice,float gain,int... pairs) {
         var notes=tracks.computeIfAbsent(id,k->new ArrayList<>());
         for(int i=0;i<pairs.length;i+=2)
-            notes.add(new Note(116*pairs[i],voice,pairs[i+1],gain*(id.equals("mvp2")?.40f:.46f)));
+            notes.add(new BlockNote(116*pairs[i],voice,pairs[i+1],gain*(id.equals("mvp2")?.40f:.46f)));
     }
     private static boolean notesAt(String id,int t,int key) {
         return tracks.get(id).stream().anyMatch(n->n.millis()==116*t && n.voice()==HARP && n.key()==key);
@@ -101,8 +98,8 @@ public final class NevadaScore {
         harp("final",.12f,0,67,5,65,9,60,13,70,15,72,17,70,19,68,21,70,23,65,29,63,32,67,36,70,
              40,63,44,67,47,70,49,62,53,67,55,65,57,63,59,62,62,60,66,67,70,72);
         bass("final",62,36);
-        tracks.replaceAll((id,list)->list.stream().sorted(Comparator.comparingInt(Note::millis)).toList());
+        tracks.replaceAll((id,list)->list.stream().sorted(Comparator.comparingInt(BlockNote::millis)).toList());
     }
-    public static List<Note> notes(String id) { return tracks.getOrDefault(id,List.of()); }
+    public static List<BlockNote> notes(String id) { return tracks.getOrDefault(id,List.of()); }
     private NevadaScore() {}
 }

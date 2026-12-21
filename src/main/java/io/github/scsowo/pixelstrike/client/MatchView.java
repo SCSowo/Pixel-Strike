@@ -1,6 +1,7 @@
 package io.github.scsowo.pixelstrike.client;
 
 import io.github.scsowo.pixelstrike.PixelStrike;
+import io.github.scsowo.pixelstrike.demo.Soundtrack;
 import io.github.scsowo.pixelstrike.demo.ObjectiveTime;
 import io.github.scsowo.pixelstrike.demo.RoundClock;
 import io.github.scsowo.pixelstrike.network.MatchBoard;
@@ -283,9 +284,9 @@ public final class MatchView {
             painter.label(ReviewPanel.mapName(painter,info),x+6,8,164-x,MUTED);
         }
         if(info.contains("nevada")) {
-            boolean nevada=info.getBoolean("nevada");
-            UiStyle.disc(g,nevada,10,19);
-            String title=UiStyle.music(nevada).getString();
+            var kit=Soundtrack.read(info);
+            UiStyle.disc(g,kit,10,19);
+            String title=UiStyle.music(kit).getString();
             painter.text(title,30,23,145,Math.min(.85f,144f/Math.max(1,font.width(title))),false,MUTED);
         }
     }

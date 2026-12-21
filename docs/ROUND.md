@@ -167,15 +167,33 @@ MVP 卡片的称号来自 CS2 的 Panorama 文本。称号不改变 MVP 归属�
 
 首局准备播放 intro，之后准备播放 ready，解除冻结时切入 action。安放切换到 planted。常规倒计时与包倒计时各有最后十秒的提醒 round_ten、bomb_ten。死亡短音 death 在最后十秒让位给提醒。结算时各自播放 win 或 loss，有 MVP 时在第 14 刻切换为全体参赛者共享的 mvp。终局第 124 刻播放 final。技术暂停期间暂停派发音符，比赛停止时清除未播放音符。
 
-在未参赛时输入 /psmusic 可试听 MVP 曲，也可输入 /psmusic bomb_ten 等指定片段，/psmusic stop 停止试听。两套音乐盒共用 Minecraft 的“唱片机/音符盒”滑块，可以把“音乐”设为 0。音乐盒有声时会停止原版背景曲，片段结束后由原版安排下一首。可用 /psmusic windward 装备此曲。Windward-Bell.wav 是胜利与 MVP 的合成旋律试听，实际游戏使用原版音符盒。
+在未参赛时输入 /psmusic 可试听 MVP 曲，也可输入 /psmusic bomb_ten 等指定片段，/psmusic stop 停止试听。三套音乐盒共用 Minecraft 的“唱片机/音符盒”滑块，可以把“音乐”设为 0。音乐盒有声时会停止原版背景曲，片段结束后由原版安排下一首。可用 /psmusic windward 装备此曲。Windward-Bell.wav 是胜利与 MVP 的合成旋律试听，实际游戏使用原版音符盒。
 
 ## 第二套音乐盒《内华达》
 
-网络协议 15。未选择时默认使用 Nevada。赛外输入 /psmusic nevada 或 /psmusic windward 保存个人选择并试听，/psmusic mvp2 单独试听 Nevada 第二版。/psmusic stop 停止试听。
+网络协议 15。未选择时默认使用 Nevada。赛外输入 /psmusic nevada 或 /psmusic windward 保存个人选择并试听，装备 Nevada 时用 /psmusic mvp2 试听第二版。/psmusic stop 停止试听。
 
 13 个场景均由客户端用原版竖琴和低音音符盒演奏。安放后约 4 秒收尾，最后十秒再提示。两版 MVP 按本场获奖次数交替，全体参赛者听获奖者的音乐盒。有 MVP 时 Nevada 跳过个人胜负曲。技术暂停停止当前片段，恢复后从下一个音乐事件继续。音量由“唱片机/音符盒”滑块控制。
 常规片段按 124 BPM 编排。两版 MVP 按红石音乐录音约 1:23.52 和 3:22.30 的强拍对齐，每格 116 ms，客户端按帧调度。Nevada-drop-score.csv 记录实际演奏的近似扒谱，Nevada-drop-mvp.wav 和 Nevada-drop-mvp2.wav 为原版音色离线试听，试听增益为游戏谱面值的 9 倍。
 
+
+## 第三套音乐盒《黄勇&任书怀 - 你看到的我（DJ Version）》
+
+赛外在 F6 选择或输入 `/psmusic youliqi` 保存并试听。用 `/psmusic action` 试听切音，`/psmusic mvp2` 试听后半段副歌。个人选择保存在玩家的 `pixelstrike:music`，缺失或无效时沿用旧的 `pixelstrike:windward` 设置。
+
+`YouliqiScore` 按原视频字幕分段，以 128 BPM 编排。客户端用原版音符盒演奏，每个十六分音符的位置由起点计算，避免四舍五入的误差累积。下表的时间指视频中的字幕起点，游戏片段按事件时长重新编排。
+
+| 视频时间 | 原片段 | 游戏片段 |
+| --- | --- | --- |
+| 00:00 | 回合开始 | 首局 `intro`、后续准备 `ready` |
+| 00:18 | 行动开始 | `action` 保留四次切音，尾句改编为阵亡短音 `death` |
+| 00:34.6 | 炸弹倒计时 | 安放 `planted`、常规最后十秒 `round_ten`、炸弹最后十秒 `bomb_ten` |
+| 00:50.8 | MVP | 前后两句分别用于 `mvp` 和 `mvp2` |
+| 01:06.7 | 回合胜利 | 回合 `win`、全场结束 `final` |
+| 01:22.5 | 阵营选择 | 入座 `select` |
+| 01:38.6 | 回合败北 | `loss` |
+
+结算时先播放个人胜负曲，有 MVP 时在第 14 刻切到获奖者的音乐盒。全体参赛者听到同一版。内华达和你看到的我分别按本场获奖次数交替播放两版，下一场从头开始。倒计时和阵亡短音降低了音量，终局曲在正常完赛后播放。
 
 ## 阵亡观战
 

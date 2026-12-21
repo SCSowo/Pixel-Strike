@@ -1,7 +1,10 @@
 package io.github.scsowo.pixelstrike.client;
 
 import net.minecraft.Util;
+import io.github.scsowo.pixelstrike.demo.BlockNote;
 import io.github.scsowo.pixelstrike.demo.KitScore;
+import io.github.scsowo.pixelstrike.demo.Soundtrack;
+import io.github.scsowo.pixelstrike.demo.YouliqiScore;
 import io.github.scsowo.pixelstrike.demo.NevadaScore;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -12,7 +15,7 @@ import net.minecraft.util.RandomSource;
 import java.util.*;
 
 public final class RecordPlayer {
-    private static List<NevadaScore.Note> notes=List.of();
+    private static List<BlockNote> notes=List.of();
     private static final List<SimpleSoundInstance> active=new ArrayList<>();
     private static final RandomSource random=RandomSource.create();
     private static int index;
@@ -23,12 +26,13 @@ public final class RecordPlayer {
         var mc=Minecraft.getInstance();
         active.forEach(mc.getSoundManager()::stop);
         active.clear();
-        notes=NevadaScore.notes(track);
+        String prefix=Soundtrack.YOULIQI.track("");
+        notes=track.startsWith(prefix) ? YouliqiScore.notes(track.substring(prefix.length())) : NevadaScore.notes(track);
         quietUntil=0;
         cleared=false;
         if(!notes.isEmpty()) quietUntil=notes.get(notes.size()-1).millis()+1000L;
         else for(var cue:KitScore.Cue.values()) {
-            if(!track.equals("windward:"+cue.name())) continue;
+            if(!track.equals(Soundtrack.WINDWARD.track(cue.name()))) continue;
             var score=KitScore.notes(cue);
             quietUntil=score.get(score.size()-1).tick()*50L+1000L;
             break;
@@ -71,6 +75,8 @@ public final class RecordPlayer {
                 case KICK -> SoundEvents.NOTE_BLOCK_BASEDRUM;
                 case SNARE -> SoundEvents.NOTE_BLOCK_SNARE;
                 case HAT -> SoundEvents.NOTE_BLOCK_HAT;
+                case BIT -> SoundEvents.NOTE_BLOCK_BIT;
+                case GUITAR -> SoundEvents.NOTE_BLOCK_GUITAR;
             };
             var instance=new SimpleSoundInstance(sound.value().getLocation(),SoundSource.RECORDS,
                     note.gain(),note.pitch(),random,false,0,SoundInstance.Attenuation.NONE,0,0,0,true);

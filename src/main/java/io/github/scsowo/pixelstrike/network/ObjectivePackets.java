@@ -2,6 +2,7 @@ package io.github.scsowo.pixelstrike.network;
 
 import io.github.scsowo.pixelstrike.client.ObjectiveView;
 import io.github.scsowo.pixelstrike.demo.Defuse;
+import io.github.scsowo.pixelstrike.demo.Soundtrack;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -18,7 +19,7 @@ public final class ObjectivePackets {
     public record State(int generation, Vec3 center, int ticks, int owner, int progress, int duration, boolean eligible, boolean defused) {}
     public enum Kind { PHASE, OBJECTIVE, WIN, LOSS, SOLO }
     public enum Team { T, CT, NONE }
-    public record Mvp(java.util.UUID id, String name, Component feat,boolean nevada) {}
+    public record Mvp(java.util.UUID id, String name, Component feat,Soundtrack kit) {}
     public record Notice(Component title, Component detail, int duration, Kind kind, Team team, Mvp mvp, char reason) {
         public Notice(Component title,Component detail,int duration,Kind kind,Team team,Mvp mvp) {
             this(title,detail,duration,kind,team,mvp,'-');
@@ -39,13 +40,13 @@ public final class ObjectivePackets {
             b.writeChar(s.reason);
             b.writeEnum(s.kind); b.writeEnum(s.team);
             b.writeNullable(s.mvp,(buf,m) -> {
-                buf.writeUUID(m.id); buf.writeUtf(m.name); buf.writeComponent(m.feat); buf.writeBoolean(m.nevada);
+                buf.writeUUID(m.id); buf.writeUtf(m.name); buf.writeComponent(m.feat); buf.writeByte(m.kit.code);
             });
         }, b -> {
             var title=b.readComponent(); var detail=b.readComponent();
             int duration=b.readVarInt(); char reason=b.readChar();
             return new Notice(title,detail,duration,b.readEnum(Kind.class),
-                b.readEnum(Team.class),b.readNullable(buf -> new Mvp(buf.readUUID(),buf.readUtf(),buf.readComponent(),buf.readBoolean())),reason); },
+                b.readEnum(Team.class),b.readNullable(buf -> new Mvp(buf.readUUID(),buf.readUtf(),buf.readComponent(),Soundtrack.decode(buf.readUnsignedByte()))),reason); },
                 (notice,provider) -> {
                     var ctx = provider.get();
                     ctx.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,

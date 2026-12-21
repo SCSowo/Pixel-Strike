@@ -533,7 +533,8 @@ public final class RoundLoot {
         if(RoundDemo.paused()) { giveNoticeAt++; return; }
         if(initialHolder!=null && world!=null && world.getGameTime()%10==0) {
             var p=world.getServer().getPlayerList().getPlayer(initialHolder);
-            if(p==null || !carries(p)) initialHolder=null;
+            // A fast win can precede this delayed spawn hint. Keep the MVP card visible.
+            if(RoundDemo.resultPhase() || p==null || !carries(p)) initialHolder=null;
             else if(RoundDemo.inPlay(p) && world.getGameTime()>=giveNoticeAt) {
                 notifyBomb(p,ui("have"),true);
                 initialHolder=null;

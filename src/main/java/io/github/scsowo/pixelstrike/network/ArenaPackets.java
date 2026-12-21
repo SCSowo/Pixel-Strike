@@ -68,7 +68,7 @@ public final class ArenaPackets {
         n.putInt("slot",a.selected);
         n.putBoolean("op",p.hasPermissions(2));
         n.putBoolean("active",RoundDemo.running());
-        if(!RoundDemo.participant(p)) n.putBoolean("nevada",MusicKit.nevada(p));
+        if(!RoundDemo.participant(p)) MusicKit.selected(p).write(n);
         n.putString("msg",msg);
         n.putString("team",RoundDemo.team(p));
         n.putInt("nt",RoundDemo.count(true));
@@ -110,9 +110,9 @@ public final class ArenaPackets {
         if (m.action.equals("open")) { open(p,""); return; }
         if(m.action.equals("poll")) {open(p,"poll"); return;}
         if(m.action.equals("music")) {
-            if(!m.value.equals("nevada") && !m.value.equals("windward")) return;
-            boolean nevada=m.value.equals("nevada");
-            if(!RoundDemo.participant(p) && nevada!=MusicKit.nevada(p)) MusicKit.select(p,nevada);
+            var kit=Soundtrack.named(m.value);
+            if(kit==null) return;
+            if(!RoundDemo.participant(p) && kit!=MusicKit.selected(p)) MusicKit.select(p,kit);
             open(p,"poll");
             return;
         }

@@ -104,8 +104,9 @@ public final class RoundDemo {
     public static void fall(ServerPlayer p,float amount) {
         if (running() && inPlay(p)) events.fall(p.getUUID(),amount);
     }
-    private static boolean changed,hasAnthem,nevadaAnthem;
-    private static int nevadaAwards;
+    private static boolean changed;
+    private static Soundtrack anthem;
+    private static final Map<Soundtrack,Integer> anthemCounts=new EnumMap<>(Soundtrack.class);
     private static void music(Cue cue) {
         for(var p:level.players()) if(enrolled(p)) MusicKit.play(p,cue);
     }
@@ -270,7 +271,7 @@ public final class RoundDemo {
     static CompoundTag boardInfo(ServerPlayer viewer) {
         var info=new CompoundTag();
         MatchArchive.putMap(info,arena);
-        info.putBoolean("nevada",MusicKit.nevada(viewer));
+        MusicKit.selected(viewer).write(info);
         if(!solo) Shop.lossLevels(info,teams);
         return info;
     }
@@ -416,7 +417,7 @@ public final class RoundDemo {
         String key=MatchStats.badge(count,id.equals(objective),t,clutchDefuse);
         var feat=ui(key);
         var star=player(id);
-        return new Mvp(id,names.get(id),feat,star!=null && MusicKit.nevada(star));
+        return new Mvp(id,names.get(id),feat,star==null ? Soundtrack.WINDWARD : MusicKit.selected(star));
     }
 
     private static Component highlight() {
@@ -571,7 +572,7 @@ public final class RoundDemo {
         previous.clear();
         clock.begin();
         BehaviorLog.begin(clock.tScore+clock.ctScore+1);
-        hasAnthem=false;
+        anthem=null;
         music(clock.tScore+clock.ctScore==0 ? Cue.INTRO : Cue.READY);
         stats.begin();
         changed=true;
@@ -805,9 +806,8 @@ public final class RoundDemo {
             Shop.finish(id,clock.won(solo,attack),clock.result,attack,!out.contains(id),ctKills);
         }
         var mvp=award(t);
-        hasAnthem=mvp!=null;
-        nevadaAnthem=hasAnthem && mvp.nevada();
-        if(nevadaAnthem) nevadaAwards++;
+        anthem=mvp==null ? null : mvp.kit();
+        if(anthem!=null) anthemCounts.merge(anthem,1,Integer::sum);
         var fact=highlight();
         char icon=switch(clock.result) {
             case TIME -> 'H';
@@ -833,7 +833,7 @@ public final class RoundDemo {
             }
             new Notice(title,detail,clock.finished() ? RoundClock.END : 130,solo ? Kind.SOLO : won ? Kind.WIN : Kind.LOSS,
                     ownT ? Team.T : Team.CT,mvp,icon).send(p);
-            if(hasAnthem && MusicKit.nevada(p)) MusicKit.stop(p);
+            if(anthem!=null && MusicKit.selected(p)==Soundtrack.NEVADA) MusicKit.stop(p);
             else MusicKit.play(p,won ? Cue.WIN : Cue.LOSS);
         }
     }
@@ -914,11 +914,11 @@ public final class RoundDemo {
         if(clock.phase==PLANTED && DemoC4.ticksLeft()==200) music(Cue.BOMB_TEN);
         if(clock.phase==RESULT) {
             int age=RoundClock.END-clock.remaining;
-            if(age==14 && hasAnthem) for(var listener:level.players()) if(enrolled(listener))
-                MusicKit.anthem(listener,nevadaAnthem,nevadaAwards%2==0);
+            if(age==14 && anthem!=null) for(var listener:level.players()) if(enrolled(listener))
+                MusicKit.anthem(listener,anthem,anthemCounts.get(anthem)%2==0);
             if(age==30) showAce();
             if(age==124 && clock.finished()) for(var listener:level.players())
-                if(enrolled(listener) && !MusicKit.nevada(listener)) MusicKit.play(listener,Cue.FINAL);
+                if(enrolled(listener) && MusicKit.selected(listener)==Soundtrack.WINDWARD) MusicKit.play(listener,Cue.FINAL);
         }
         if (was!=RESULT && clock.phase==RESULT) {
             if (DemoC4.isActive() && clock.result!=CT_OUT) DemoC4.cancel();
@@ -963,7 +963,7 @@ public final class RoundDemo {
     public static int stop() {
         if (running()) {
             for (var p:level.players()) if (enrolled(p)) {
-                if(clock.finished() && clock.remaining==0 && MusicKit.nevada(p)) MusicKit.play(p,Cue.FINAL);
+                if(clock.finished() && clock.remaining==0 && MusicKit.selected(p)!=Soundtrack.WINDWARD) MusicKit.play(p,Cue.FINAL);
                 else MusicKit.stop(p);
                 ArenaPackets.send(p,new ArenaPackets.Watch(-2));
                 MatchBoard.EMPTY.send(p);
@@ -988,7 +988,8 @@ public final class RoundDemo {
         BehaviorLog.finish();
         releaseViews();
         pause=new MatchPause(); anchors.clear(); halfPositions.clear();
-        nevadaAwards=0;
+        anthem=null;
+        anthemCounts.clear();
         MusicKit.clearMatch();
         Shop.clear(level);
         RoundLoot.clear();

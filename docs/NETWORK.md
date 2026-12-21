@@ -30,8 +30,10 @@ PixelStrikeNetwork 的 main 通道当前要求两端协议 15。ObjectivePackets
 
 ## 音乐盒、记分板和场内观战
 
-F6 菜单仅向可切换的玩家发送 `nevada`。缺少此字段时隐藏选择器。`music` 请求只接受 `nevada` 和 `windward`，服务端再次检查参赛状态，复用 `MusicKit.select` 保存并试听，用 `poll` 回传选择。重复选择不重播。
+F6 菜单仅向可切换的玩家发送 `musicKit` 和兼容字段 `nevada`。旧服只有 `nevada` 时展示原有两套，缺少该字段时隐藏选择器。`music` 请求只接受 `nevada`、`windward` 和 `youliqi`。服务端复查参赛状态，用 `MusicKit.select` 保存并试听，用 `poll` 回传选择。重复选择不重播。
 
-参赛者的 `Store` 和观众的 `overlay=tv` 附带可选 `board`，包含 `slot`、`map`、接收者的 `nevada` 和多人对局的 `ctLoss`、`tLoss`（0 至 4）。缺少字段时省略对应信息。档位只读，沿用 `Wallet.finish` 的结算规则。未改动 `MatchBoard` 二进制格式和协议号。
+`Notice`（5）中 MVP 的音乐盒沿用原布尔值占用的一个字节，0 表示风曳晚钟，1 表示内华达，2 表示你看到的我。客户端按稳定编号读取，未知值回退到内华达。`Music`（12）沿用 24 字符以内的曲目名，新曲使用 `youliqi:<片段>`。网络只传曲目名，旧客户端没有新乐谱，使用新曲需要两端更新。
+
+参赛者的 `Store` 和观众的 `overlay=tv` 附带可选 `board`，包含 `slot`、`map`、接收者的 `musicKit`、`nevada` 和多人对局的 `ctLoss`、`tLoss`（0 至 4）。缺少字段时省略对应信息。档位只读，沿用 `Wallet.finish` 的结算规则。未改动 `MatchBoard` 二进制格式和协议号。
 
 `RoundDemo` 每 5 tick 重新判断场内观众，暂停时照常检查。仅向符合条件的非参赛者发送 `broadcast=true` 的全图及 `overlay=tv`。全图使用 CT 为 0、T 为 1 的实时点位，不保留消失的点，不启用拾取和双架。转播包含 `paused`、`swapped`、按队内座次计算的 `position` 及存活选手的护甲、资金、生命、持包状态和武器。缺少座次时按记分板顺序排列。离场和结束时同步清空记分板与雷达。

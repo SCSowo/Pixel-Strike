@@ -7,6 +7,7 @@ import io.github.scsowo.pixelstrike.demo.BlockSnapshot;
 import io.github.scsowo.pixelstrike.demo.DemoC4;
 import io.github.scsowo.pixelstrike.demo.RoundDemo;
 import io.github.scsowo.pixelstrike.demo.MusicKit;
+import io.github.scsowo.pixelstrike.demo.Soundtrack;
 import io.github.scsowo.pixelstrike.demo.KitScore;
 import net.minecraft.commands.arguments.EntityArgument;
 import io.github.scsowo.pixelstrike.demo.ExplosionEngine;
@@ -33,10 +34,10 @@ public final class PixelStrikeCommand {
         dispatcher.register(record);
         var music=Commands.literal("psmusic").executes(c ->
                 MusicKit.preview(c.getSource().getPlayerOrException(),KitScore.Cue.MVP))
-                .then(Commands.literal("nevada").executes(c -> MusicKit.select(c.getSource().getPlayerOrException(),true)))
-                .then(Commands.literal("windward").executes(c -> MusicKit.select(c.getSource().getPlayerOrException(),false)))
                 .then(Commands.literal("mvp2").executes(c -> MusicKit.second(c.getSource().getPlayerOrException())))
                 .then(Commands.literal("stop").executes(c -> MusicKit.preview(c.getSource().getPlayerOrException(),null)));
+        for(var kit:Soundtrack.ALL)
+            music.then(Commands.literal(kit.id).executes(c -> MusicKit.select(c.getSource().getPlayerOrException(),kit)));
         for(var cue:KitScore.Cue.values())
             music.then(Commands.literal(cue.name().toLowerCase(java.util.Locale.ROOT))
                     .executes(c -> MusicKit.preview(c.getSource().getPlayerOrException(),cue)));
