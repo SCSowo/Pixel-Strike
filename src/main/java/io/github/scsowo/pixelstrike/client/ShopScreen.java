@@ -37,6 +37,7 @@ public final class ShopScreen extends Screen {
     public static boolean enrolled() { return world!=null && world==Minecraft.getInstance().level && !state.isEmpty(); }
     static CompoundTag boardInfo() {return state.getCompound("board");}
     static boolean paused() { return enrolled() && state.getBoolean("paused"); }
+    static boolean canThrow() { return enrolled() && state.getBoolean("canThrow"); }
     public static void accept(CompoundTag tag) {
         var mc=Minecraft.getInstance();
         if(!enrolled() || tag.isEmpty() || !tag.getString("team").equals(state.getString("team"))) deltaUntil=0;

@@ -531,6 +531,7 @@ public final class Shop {
     private static void sync(ServerPlayer p,boolean open) {
         var tag=new CompoundTag();
         tag.putBoolean("paused",RoundDemo.paused());
+        tag.putBoolean("canThrow",RoundDemo.botPlay() && RoundDemo.inPlay(p));
         tag.putInt("cash",accounts.get(p.getUUID()).cash);
         tag.put("board",RoundDemo.boardInfo(p));
         RoundDemo.report(p,tag);

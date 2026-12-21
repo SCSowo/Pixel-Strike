@@ -39,11 +39,16 @@ public final class RoundUtility {
         final Kind kind;
         Vec3 pos,velocity;
         int age;
-        Throw(ServerPlayer owner,Kind kind) {
+        Throw(ServerPlayer owner,Kind kind,ThrowPower power) {
             this.owner=owner;
             this.kind=kind;
             pos=owner.getEyePosition();
-            velocity=owner.getLookAngle().scale(owner.isShiftKeyDown()?.52:1.26).add(0,.12,0);
+            var lower=pos.add(0,-.5*(1-power.strength),0);
+            if(power!=ThrowPower.HIGH && clip(owner.serverLevel(),pos,lower,owner).getType()==HitResult.Type.MISS)
+                pos=lower;
+            // Player move packets overwrite xo/yo/zo via absMoveTo. Use the previous tick instead.
+            var movement=owner.position().subtract(owner.xOld,owner.yOld,owner.zOld);
+            velocity=power.velocity(owner.getLookAngle(),movement);
         }
         boolean advance(ServerLevel level) {
             var next=pos.add(velocity);
@@ -92,10 +97,10 @@ public final class RoundUtility {
         return velocity.subtract(normal.scale(2*velocity.dot(normal))).scale(.48);
     }
 
-    static boolean launch(ServerPlayer p,Kind kind) {
+    static boolean launch(ServerPlayer p,Kind kind,ThrowPower power) {
         if(!RoundDemo.botPlay() || !RoundDemo.participant(p) || !RoundDemo.inPlay(p)
                 || !p.isAlive() || p.isSpectator() || flying.size()>=24) return false;
-        flying.add(new Throw(p,kind));
+        flying.add(new Throw(p,kind,power));
         if(kind==Kind.SMOKE) PixelStrike.LOGGER.debug("[Pixel Strike] smoke launched");
         sound(p.serverLevel(),p.position(),SoundEvents.SNOWBALL_THROW,.55f);
         dirty=true;

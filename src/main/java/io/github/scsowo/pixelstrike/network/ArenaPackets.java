@@ -102,6 +102,7 @@ public final class ArenaPackets {
     private static void handle(ServerPlayer p,Request m) {
         if (p.isRemoved()) return;
         if (m.action.equals("watch")) { RoundDemo.cycle(p,m.slot); return; }
+        if (m.action.equals("throw")) { UtilityItem.release(p,m.slot,m.value); return; }
         if (m.action.equals("refund")) { Shop.refund(p,m.slot,m.value); return; }
         if (m.action.equals("shop") || m.action.equals("buy")) {
             Shop.request(p,m.action.equals("shop"),m.slot,m.value);
