@@ -23,6 +23,11 @@ public final class ArenaScreen extends Screen {
     }
     public static void open(CompoundTag n) {
         var mc=Minecraft.getInstance();
+        if(mc.screen instanceof MatchTerminatedScreen) return;
+        if(n.getBoolean("terminated")) {
+            if(mc.level!=null && mc.player!=null) mc.setScreen(new MatchTerminatedScreen());
+            return;
+        }
         if("records".equals(n.getString("msg")) || "loadout".equals(n.getString("msg"))) {
             if(mc.screen instanceof ArenaScreen || mc.screen instanceof PersonalScreen)
                 mc.setScreen(new PersonalScreen(n));

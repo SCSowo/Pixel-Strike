@@ -930,6 +930,20 @@ public final class RoundDemo {
         }
     }
 
+    public static void stopFromMenu(ServerPlayer operator) {
+        if(!running() || !operator.hasPermissions(2)) return;
+        // Snapshot the roster before reset() clears it. Send after the camera,
+        // shop and HUD reset so they cannot obscure the acknowledgement.
+        var recipients=level.players().stream().filter(p->enrolled(p)
+                && !p.getUUID().equals(operator.getUUID())).toList();
+        stop();
+        var notice=new CompoundTag();
+        notice.putString("msg","close");
+        notice.putBoolean("terminated",true);
+        var menu=new ArenaPackets.Menu(notice);
+        for(var p:recipients) ArenaPackets.send(p,menu);
+    }
+
     public static int stop() {
         if (running()) {
             for (var p:level.players()) if (enrolled(p)) {

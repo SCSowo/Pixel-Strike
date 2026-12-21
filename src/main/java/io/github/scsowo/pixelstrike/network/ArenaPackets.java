@@ -117,7 +117,7 @@ public final class ArenaPackets {
             return;
         }
         if (RoundDemo.running()) {
-            if (m.action.equals("stop") && p.hasPermissions(2)) RoundDemo.stop();
+            if (m.action.equals("stop")) RoundDemo.stopFromMenu(p);
             open(p,""); return;
         }
         switch(m.action) {

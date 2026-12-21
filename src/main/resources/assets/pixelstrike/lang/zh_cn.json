@@ -110,6 +110,8 @@
   "pixelstrike.ui.now_t": "T",
   "pixelstrike.ui.now_ct": "CT",
   "pixelstrike.ui.decider": "赛点",
+  "pixelstrike.ui.terminated": "比赛已终止",
+  "pixelstrike.ui.intervention": "竞技安全系统已介入",
   "pixelstrike.ui.match_win": "胜利",
   "pixelstrike.ui.match_loss": "失败",
   "pixelstrike.tab.final": "比赛结果",

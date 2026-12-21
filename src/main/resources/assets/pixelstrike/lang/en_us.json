@@ -110,6 +110,8 @@
   "pixelstrike.ui.now_t": "TERRORISTS",
   "pixelstrike.ui.now_ct": "COUNTER-TERRORISTS",
   "pixelstrike.ui.decider": "MATCH POINT",
+  "pixelstrike.ui.terminated": "Match terminated",
+  "pixelstrike.ui.intervention": "Competitive security system engaged",
   "pixelstrike.ui.match_win": "WIN",
   "pixelstrike.ui.match_loss": "LOSS",
   "pixelstrike.tab.final": "MATCH RESULT",
