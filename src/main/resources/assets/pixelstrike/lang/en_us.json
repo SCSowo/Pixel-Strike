@@ -25,6 +25,8 @@
   "pixelstrike.menu.back": "Back",
   "pixelstrike.menu.done": "Done",
   "pixelstrike.menu.rules": "Rules",
+  "pixelstrike.menu.mapSettings": "Map settings",
+  "pixelstrike.menu.capacity": "Player limit",
   "pixelstrike.menu.maps": "Map Selection",
   "pixelstrike.menu.playable": "Playable",
   "pixelstrike.menu.currentMap": "Current Map",

@@ -25,6 +25,8 @@
   "pixelstrike.menu.back": "返回房间",
   "pixelstrike.menu.done": "完成",
   "pixelstrike.menu.rules": "规则设置",
+  "pixelstrike.menu.mapSettings": "地图设置",
+  "pixelstrike.menu.capacity": "人数上限",
   "pixelstrike.menu.maps": "地图选择",
   "pixelstrike.menu.playable": "可游玩",
   "pixelstrike.menu.currentMap": "当前地图",

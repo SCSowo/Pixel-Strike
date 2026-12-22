@@ -51,6 +51,7 @@ final class PersonalScreen extends Screen {
     }
     private boolean botPool() {return starter() || "botPool".equals(data.getString("group"));}
     private boolean starter() {return data.getString("group").startsWith("start");}
+    private boolean managing() {return parent instanceof ManagementScreen admin && admin.rules && admin.edit();}
     @Override public boolean isPauseScreen(){return false;}
     @Override public void onClose(){
         if(parent!=null) {minecraft.setScreen(parent);return;}
@@ -62,7 +63,7 @@ final class PersonalScreen extends Screen {
         else if(parent instanceof ManagementScreen manager) manager.tick();
     }
     private float reviewScale() {
-        return Math.min((width-12f)/ReviewPanel.W,(height-12f)/ReviewPanel.H);
+        return MenuPage.scale(width,height)*MenuPage.W/ReviewPanel.W;
     }
     private double localX(double x) {return (x-width*.5)/reviewScale()+ReviewPanel.W*.5;}
     private double localY(double y) {return (y-height*.5)/reviewScale()+ReviewPanel.H*.5;}
@@ -118,6 +119,7 @@ final class PersonalScreen extends Screen {
             pose.translate((width-ReviewPanel.W*s)/2,(height-ReviewPanel.H*s)/2,0);
             pose.scale(s,s,1);
             review.render(new ReviewPainter(g,minecraft),localX(mx),localY(my));
+            g.fill(0,0,ReviewPanel.W,1,UiStyle.ACCENT);
             click=null;
             long id=data.getList("games",Tag.TAG_COMPOUND).getCompound(review.selected()).getLong("matchId");
             int round=review.selectedRound();
@@ -129,16 +131,19 @@ final class PersonalScreen extends Screen {
             pose.popPose();
             return;
         }
-        float scale=Math.min(1.25f,Math.min((width-12f)/W,(height-12f)/H));
+        float scale=MenuPage.scale(width,height);
         float x=(width-W*scale)/2,y=(height-H*scale)/2;
         u=(mx-x)/scale; v=(my-y)/scale; click=null;
         var pose=g.pose();
         pose.pushPose();
         pose.translate(x,y,0); pose.scale(scale,scale,1);
-        g.fillGradient(0,0,W,H,0xfd122234,0xfd08111d);
-        g.fill(0,0,W,1,UiStyle.ACCENT);
-        g.drawString(font,title,14,14,TEXT,false);
-        tab(g,"ESC",483,8,44,false,DIM,this::onClose);
+        pose.translate((W-MenuPage.W)/2,(H-MenuPage.H)/2,0);
+        MenuPage.background(g);
+        pose.translate((MenuPage.W-W)/2,(MenuPage.H-H)/2,0);
+        UiStyle.logo(g,7,3,26);
+        g.drawString(font,fit(title.getString(),57),42,12,TEXT,false);
+        tab(g,ArenaScreen.tr("spawn_back").getString(),483,8,50,false,DIM,this::onClose);
+        g.fill(7,36,W-7,37,0xff36485f);
         itemTip=null;
         if(botPool()) bots(g); else loadout(g);
         pose.popPose();
@@ -205,9 +210,9 @@ final class PersonalScreen extends Screen {
         }
         label(g,"出战",14,43,44,color);
         tab(g,"$0  /  "+Component.translatable("pixelstrike.menu.loadout").getString(),59,37,125,false,color,
-                ()->botRequest(parent instanceof ManagementScreen?"startPool":"starter",side*2+1,""));
+                ()->botRequest(managing()?"startPool":"starter",side*2+1,""));
         label(g,"备选  /  点击替换",202,43,160,TEXT);
-        if(parent instanceof ManagementScreen && data.getBoolean("editGuns")) {
+        if(managing() && data.getBoolean("editGuns")) {
             if(data.contains("heldGun")) {
                 var held=data.getCompound("heldGun");
                 tab(g,"+ "+GunEditor.text("add").getString(),375,37,80,true,UiStyle.ACCENT,
@@ -253,7 +258,7 @@ final class PersonalScreen extends Screen {
     private void knives(GuiGraphics g,int side,int color) {
         var items=data.getList("items",Tag.TAG_COMPOUND);
         String chosen=data.getString("chosen");
-        boolean admin=parent instanceof ManagementScreen && data.getBoolean("editKnives");
+        boolean admin=managing() && data.getBoolean("editKnives");
         label(g,(side==1?"CT":"T")+"  /  "+knifeText("slot"),14,43,170,color);
         label(g,"备选  /  点击替换",202,43,94,TEXT);
         if(admin) {
@@ -342,7 +347,7 @@ final class PersonalScreen extends Screen {
         label(g,stack.getHoverName().getString(),x+30,y+8,w-32,TEXT);
         String price="$"+entry.getInt("price");
         label(g,price,x+30,y+23,w-32,PRICE);
-        boolean edit=parent instanceof ManagementScreen && data.getBoolean("editGuns");
+        boolean edit=managing() && data.getBoolean("editGuns");
         if(entry.contains("reserve")) {
             var ammo=GunEditor.text("reserve").append(" "+entry.getInt("reserve"));
             int left=x+38+font.width(price),right=x+w-(edit?34:2);

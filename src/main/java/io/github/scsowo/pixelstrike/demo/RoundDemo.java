@@ -41,12 +41,19 @@ public final class RoundDemo {
     }
     public static int count(boolean t) { return (int)teams.values().stream().filter(v->v==t).count(); }
     private static UUID[] seats=new UUID[MatchSeats.PAGE];
+    private static int tLimit=MatchSeats.COMPETITIVE,ctLimit=MatchSeats.COMPETITIVE;
+    public static int limit(boolean t) {return t?tLimit:ctLimit;}
     public static int teamSize() {return seats.length/2;}
     public static boolean teamSize(int size) {
+        return limits(size,size);
+    }
+    public static boolean limits(int t,int ct) {
         if(running()) return false;
-        var next=MatchSeats.resize(seats,size);
+        var next=MatchSeats.resize(seats,t,ct);
         if(next==null) return false;
         seats=next;
+        tLimit=t;
+        ctLimit=ct;
         return true;
     }
     public static UUID seat(int i) {
@@ -58,14 +65,14 @@ public final class RoundDemo {
         for(int i=0;i<seats.length;i++) if(p.getUUID().equals(seats[i])) seats[i]=null;
     }
     public static boolean move(ServerPlayer p,int i) {
-        if(running() || i<0 || i>=seats.length || seats[i]!=null) return false;
+        if(running() || !MatchSeats.allowed(i,tLimit,ctLimit) || seats[i]!=null) return false;
         withdraw(p);
         seats[i]=p.getUUID();
         teams.put(seats[i],MatchSeats.attacker(i));
         return true;
     }
     public static void bot(int i,boolean add) {
-        if(running() || i<0 || i>=seats.length) return;
+        if(running() || !MatchSeats.allowed(i,tLimit,ctLimit)) return;
         if(add && seats[i]==null) {
             seats[i]=UUID.randomUUID();
             Guards.roster.add(seats[i]);
@@ -93,6 +100,7 @@ public final class RoundDemo {
     }
     private static void switchTeams() {
         MatchSeats.swap(seats);
+        int previous=tLimit;tLimit=ctLimit;ctLimit=previous;
         teams.replaceAll((id,t)->!t);
     }
     static boolean arenaGlass(ServerLevel world,BlockPos pos) {
@@ -612,6 +620,7 @@ public final class RoundDemo {
             }
         }
         if(!solo) for(var id:playModes.keySet()) RoundLoot.stash(player(id));
+        maps.clearCorners();
         BehaviorLog.start(world,maps.selected,solo);
         clock = new RoundClock();
         MatchArchive.begin(maps.selected);
@@ -1111,6 +1120,7 @@ public final class RoundDemo {
         playModes.clear();
         Guards.ids.clear();
         seats=new UUID[MatchSeats.PAGE];
+        tLimit=ctLimit=MatchSeats.COMPETITIVE;
         teams.clear(); spawns.clear(); afterHalf.clear(); out.clear();
         if(level!=null) for(var p:level.getServer().getPlayerList().getPlayers()) restoreMode(p);
         names.clear(); carrierKills.clear(); kills.clear(); planterId=defuserId=null;

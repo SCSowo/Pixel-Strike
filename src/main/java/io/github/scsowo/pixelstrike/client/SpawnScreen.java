@@ -7,11 +7,8 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.Mth;
 
 import java.util.List;
 import java.util.Locale;
@@ -20,7 +17,7 @@ import static io.github.scsowo.pixelstrike.client.ArenaScreen.tr;
 import static io.github.scsowo.pixelstrike.client.UiStyle.*;
 
 /** The server records the operator's pose. Only a versioned row selection travels upstream. */
-final class SpawnScreen extends Screen {
+final class SpawnScreen extends MenuPage {
     private static final int ROWS=5;
     private static SpawnScreen walking;
     private final ClientLevel world;
@@ -31,7 +28,8 @@ final class SpawnScreen extends Screen {
     private CompoundTag data;
     private String side="t",message="";
     private List<SpawnPoints.Spawn> points;
-    private int page,x,y,age;
+    private int page,age;
+    private final ZoneMap map=new ZoneMap();
     private boolean pending;
 
     SpawnScreen(ArenaScreen parent,CompoundTag n) {
@@ -92,14 +90,14 @@ final class SpawnScreen extends Screen {
     List<SpawnMarkers.Marker> markers() { return markers; }
 
     @Override public boolean keyPressed(int key,int scan,int mods) {
-        if(!ArenaKeys.MANAGE.isUnbound() && ArenaKeys.MANAGE.matches(key,scan)) {
+        if(!ArenaKeys.MENU.isUnbound() && ArenaKeys.MENU.matches(key,scan)) {
             walk();
             return true;
         }
         return super.keyPressed(key,scan,mods);
     }
     @Override public boolean mouseClicked(double mx,double my,int button) {
-        if(ArenaKeys.MANAGE.matchesMouse(button)) {
+        if(ArenaKeys.MENU.matchesMouse(button)) {
             walk();
             return true;
         }
@@ -112,6 +110,7 @@ final class SpawnScreen extends Screen {
         message=external ? "" : n.getString("msg");
         data=n.getCompound(SpawnPoints.KEY);
         markers=SpawnMarkers.read(data);
+        map.invalidate();
         if(!external && SpawnPoints.list(data,side).size()>points.size()) page=points.size()/ROWS;
         if(minecraft.screen==this) rebuildWidgets();
     }
@@ -120,11 +119,6 @@ final class SpawnScreen extends Screen {
         if(pending) return;
         pending=true;
         parent.request(action,SpawnPoints.selection(data,side,index));
-    }
-
-    private Button button(int dx,int dy,int width,Component text,Runnable click) {
-        return addRenderableWidget(Button.builder(text,b->click.run())
-                .bounds(x+dx,y+dy,width,17).build());
     }
 
     private void select(String team,int number) {
@@ -137,77 +131,66 @@ final class SpawnScreen extends Screen {
 
     private void tab(String team,int dx,int color) {
         int count=SpawnPoints.list(data,team).size();
-        var label=tr(team).copy().append("   "+count+" / "+SpawnPoints.LIMIT);
-        button(dx,28,143,label.withStyle(s->s.withColor(color & 0xffffff)),()->select(team,0));
+        var label=tr(team).copy().append("  "+count+"/"+SpawnPoints.LIMIT);
+        action(dx,50,108,23,ItemStack.EMPTY,label,side.equals(team)?color:0,()->select(team,0));
     }
 
     @Override protected void init() {
-        x=width>=540 ? 10 : width/2-151;
-        y=height/2-114;
         points=SpawnPoints.list(data,side);
         page=Math.min(page,Math.max(0,(points.size()-1)/ROWS));
-        button(6,6,57,tr("spawn_back"),this::onClose);
-        button(67,6,48,Component.literal("    ").append(ArenaKeys.MANAGE.getTranslatedKeyMessage()),this::walk);
-        tab("t",6,T);
-        tab("ct",153,CT);
+        button(458,11,80,tr("spawn_back"),this::onClose);
+        button(417,11,32,Component.empty(),this::walk);
+        tab("t",12,T);
+        tab("ct",125,CT);
         for(int i=0;i<ROWS;i++) {
             int index=page*ROWS+i;
             if(index>=points.size()) break;
-            int row=56+i*25;
-            button(196,row,48,tr("spawn_update"),()->send("spawnUpdate",index));
-            button(248,row,48,tr("spawn_remove"),()->send("spawnRemove",index));
+            int row=86+i*35;
+            button(127,row,50,tr("spawn_update"),()->send("spawnUpdate",index));
+            button(181,row,52,tr("spawn_remove"),()->send("spawnRemove",index));
         }
-        button(6,184,182,tr("spawn_add"),()->send("spawnAdd",points.size())).active=points.size()<SpawnPoints.LIMIT;
-        button(196,184,26,tr("prev"),()->select(side,page-1)).active=page>0;
-        button(270,184,26,tr("next"),()->select(side,page+1)).active=points.size()>(page+1)*ROWS;
+        if(points.isEmpty()) action(12,81,221,177,new ItemStack(Items.COMPASS),
+                tr("spawn_add"),0,()->send("spawnAdd",0));
+        boolean paged=points.size()>ROWS;
+        if(!points.isEmpty()) action(12,267,paged?123:221,27,ItemStack.EMPTY,tr("spawn_add"),ACCENT,
+                ()->send("spawnAdd",points.size())).active=points.size()<SpawnPoints.LIMIT;
+        if(paged) {
+            button(140,270,24,tr("prev"),()->select(side,page-1)).active=page>0;
+            button(209,270,24,tr("next"),()->select(side,page+1)).active=points.size()>(page+1)*ROWS;
+        }
     }
 
-    private String coords(SpawnPoints.Spawn p) {
-        var v=p.pos();
-        return String.format(Locale.ROOT,"X %.2f   Y %.2f   Z %.2f",v.x,v.y,v.z);
-    }
-
-    private String angles(SpawnPoints.Spawn p) {
-        return String.format(Locale.ROOT,"%.1f°   %.1f°",Mth.wrapDegrees(p.yaw()),p.pitch());
-    }
-
-    @Override public void render(GuiGraphics g,int mx,int my,float partial) {
-        int color=side.equals("t") ? T : CT;
-        int left=x+(side.equals("t")?6:153);
-        g.fillGradient(x,y,x+302,y+228,0xf21a2532,0xf210151f);
-        g.fill(x,y,x+302,y+1,ACCENT);
-        g.drawCenteredString(font,title,x+151,y+11,WHITE);
-        g.drawCenteredString(font,tr("slot",slot),x+264,y+11,MUTED);
-        g.fill(left,y+46,left+143,y+48,color);
+    @Override void renderPage(GuiGraphics g,int mx,int my,float partial) {
+        heading(g,title);
+        g.drawString(font,tr("slot",slot),154,16,MUTED,false);
+        map.draw(g,parent.n,-1,false,markers);
+        int color=side.equals("t")?T:CT;
         for(int i=0;i<ROWS;i++) {
-            int index=page*ROWS+i,top=y+53+i*25;
-            if(index>=SpawnPoints.LIMIT) break;
-            boolean exists=index<points.size();
-            g.fill(x+6,top,x+192,top+23,exists?0xff253043:0x5515202e);
-            g.drawString(font,String.format(Locale.ROOT,"%02d",index+1),x+12,top+8,exists?color:MUTED,false);
-            if(!exists) continue;
-            var point=points.get(index);
-            var pos=coords(point);
-            var pose=g.pose();
-            pose.pushPose();
-            pose.translate(x+33,top+3,0);
-            float scale=Math.min(1f,154f/font.width(pos));
-            pose.scale(scale,scale,1);
-            g.drawString(font,pos,0,0,WHITE,false);
-            pose.popPose();
-            g.drawString(font,angles(point),x+33,top+13,MUTED,false);
+            int index=page*ROWS+i,top=81+i*35;
+            if(index>=points.size()) break;
+            var pos=points.get(index).pos();
+            boolean hover=mx>=12 && mx<233 && my>=top && my<top+30;
+            g.fill(12,top,123,top+30,hover?SELECTED:0xff202c3f);
+            if(hover) map.highlight(g,pos);
+            g.drawString(font,String.format(Locale.ROOT,"%02d",index+1),17,top+11,color,false);
+            String xyz=String.format(Locale.ROOT,"%.1f  %.1f  %.1f",pos.x,pos.y,pos.z);
+            g.drawString(font,MapScreen.shorten(font,xyz,84),34,top+11,WHITE,false);
+            if(mx>=12 && mx<123 && my>=top && my<top+30)
+                g.renderTooltip(font,Component.literal(coords(pos)),mx,my);
         }
         int pages=Math.max(1,(points.size()+ROWS-1)/ROWS);
-        g.drawCenteredString(font,(page+1)+" / "+pages,x+246,y+189,WHITE);
-        if(!message.isEmpty()) g.drawCenteredString(font,tr(message),x+151,y+211,
-                message.equals("saved") ? ACCENT : 0xffffbc87);
-        else if(minecraft.player!=null) {
-            var p=minecraft.player;
-            var here=new SpawnPoints.Spawn(p.position(),p.getYRot(),p.getXRot());
-            g.drawCenteredString(font,font.plainSubstrByWidth(coords(here)+"     "+angles(here),288),x+151,y+211,MUTED);
-        }
-        super.render(g,mx,my,partial);
-        g.renderItem(spyglass,x+69,y+6);
+        if(pages>1) g.drawCenteredString(font,(page+1)+" / "+pages,186,276,WHITE);
+        int labelX=points.isEmpty()?W/2:390;
+        if(!message.isEmpty()) g.drawCenteredString(font,tr(message),labelX,276,message.equals("saved")?ACCENT:0xffffbc87);
+        else if(minecraft.player!=null) g.drawCenteredString(font,coords(minecraft.player.position()),labelX,276,MUTED);
+        super.renderPage(g,mx,my,partial);
+        g.renderItem(spyglass,425,13);
+        if(mx>=417 && mx<449 && my>=11 && my<31)
+            g.renderTooltip(font,ArenaKeys.MENU.getTranslatedKeyMessage(),mx,my);
+    }
+
+    private String coords(net.minecraft.world.phys.Vec3 v) {
+        return String.format(Locale.ROOT,"X %.2f   Y %.2f   Z %.2f",v.x,v.y,v.z);
     }
 
     @Override public void tick() {

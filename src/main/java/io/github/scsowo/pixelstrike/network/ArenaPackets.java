@@ -113,6 +113,12 @@ public final class ArenaPackets {
     private static int open(ServerPlayer p,String msg,boolean showSpawns) {
         Arena a=Arena.get(p.serverLevel());
         var n=a.current().copy();
+        n.remove("corner");
+        var corner=a.corner(p);
+        if(editSpawns(p,a) && corner!=null) {
+            n.putLong("corner",corner.first().asLong());
+            n.putString("cornerKey",corner.zone());
+        } else if(corner!=null) a.cancelCorner(p);
         if(editSpawns(p,a)) n.putBoolean("editSpawns",true);
         if(showSpawns && n.getBoolean("editSpawns")) n.put(SpawnPoints.KEY,n.getCompound(SpawnPoints.KEY));
         else n.remove(SpawnPoints.KEY);
@@ -131,6 +137,8 @@ public final class ArenaPackets {
 
         n.putBoolean("swapped",RoundDemo.switched());
         n.putInt("teamSize",RoundDemo.teamSize());
+        n.putInt("tLimit",RoundDemo.limit(true));
+        n.putInt("ctLimit",RoundDemo.limit(false));
         for(int i=0;i<RoundDemo.teamSize()*2;i++) {
             var id=RoundDemo.seat(i);
             if(id==null) continue;
@@ -224,7 +232,20 @@ public final class ArenaPackets {
         Arena a=Arena.get(world);
         if (m.slot!=a.selected) { open(p,"refresh"); return; }
         var n=a.current().copy();
+        n.remove("corner");
         switch(m.action) {
+            case "editSlot" -> {
+                if(m.value.matches("[0-8]")) a.editSlot(Integer.parseInt(m.value));
+                open(p,"");return;
+            }
+            case "teamLimit" -> {
+                if(m.value.matches("(t|ct):([1-9]|10)")) {
+                    int value=Integer.parseInt(m.value.substring(m.value.indexOf(':')+1));
+                    boolean t=m.value.startsWith("t:");
+                    RoundDemo.limits(t?value:RoundDemo.limit(true),t?RoundDemo.limit(false):value);
+                }
+                open(p,"");return;
+            }
             case "teamSize" -> {
                 if(m.value.equals("5") || m.value.equals("10")) RoundDemo.teamSize(Integer.parseInt(m.value));
                 open(p,"");return;
@@ -240,8 +261,8 @@ public final class ArenaPackets {
             }
             case "selectMap" -> { open(p,a.selectPlayable(m.value)?"":"refresh"); return; }
             case "prev","next" -> {
-                a.selected=Math.floorMod(a.selected+(m.action.equals("next")?1:-1),Arena.SLOTS+1);
-                a.setDirty(); open(p,""); return;
+                a.editSlot(Math.floorMod(a.selected+(m.action.equals("next")?1:-1),Arena.SLOTS+1));
+                open(p,""); return;
             }
             case "start","practice" -> {
                 boolean empty=RoundDemo.count(true)+RoundDemo.count(false)==0;
@@ -274,7 +295,12 @@ public final class ArenaPackets {
                     n.putIntArray(Arena.KEYS[i],q);
                 }
             }
-            case "corner" -> n.putLong("corner",p.blockPosition().asLong());
+            case "corner" -> {
+                if(!m.value.isEmpty() && !Arrays.asList(Arena.KEYS).contains(m.value)) return;
+                a.startCorner(p,m.value);
+                open(p,m.value.isEmpty()?"saved":"zoneWalk");return;
+            }
+            case "cancelCorner" -> {a.cancelCorner(p);open(p,"");return;}
             case "unbound" -> n.remove("bounds");
             case "set","finish" -> {
                 if (!Arrays.asList(Arena.KEYS).contains(m.value)) return;
@@ -282,14 +308,17 @@ public final class ArenaPackets {
                 boolean bounds=m.value.equals("bounds");
                 int[] q;
                 if(m.action.equals("finish")) {
-                    if(!n.contains("corner")) { open(p,"first"); return; }
-                    q=Arena.zone(net.minecraft.core.BlockPos.of(n.getLong("corner")),here);
-                    n.remove("corner");
+                    var corner=a.corner(p);
+                    if(corner==null || !corner.zone().isEmpty() && !m.value.equals(corner.zone())) {
+                        open(p,"first");return;
+                    }
+                    q=Arena.zone(corner.first(),here);
                 } else {
                     if(bounds) return;
                     q=Arena.zone(here.offset(-3,-1,-3),here.offset(3,3,3));
                 }
                 if(!Arena.valid(q,bounds)) { open(p,"large"); return; }
+                a.cancelCorner(p);
                 n.putIntArray(m.value,q);
                 if(m.value.equals("ct") || m.value.equals("t")) n.putFloat(m.value+"Yaw",p.getYRot());
             }

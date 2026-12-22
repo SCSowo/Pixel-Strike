@@ -1,24 +1,34 @@
 package io.github.scsowo.pixelstrike.client;
 
+import io.github.scsowo.pixelstrike.demo.Arena;
+import io.github.scsowo.pixelstrike.demo.MatchSeats;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.AbstractSliderButton;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import io.github.scsowo.pixelstrike.demo.MatchSeats;
+import java.util.Arrays;
+import org.lwjgl.glfw.GLFW;
 
 import static io.github.scsowo.pixelstrike.client.UiStyle.*;
 
-/** A server-authorized control window sharing the lobby's live team roster. */
+/** The same room as every player, with server-authorized configuration pages. */
 final class ManagementScreen extends ArenaScreen {
-    private final ItemStack map=new ItemStack(Items.MAP),settings=new ItemStack(Items.COMPARATOR),
-            spawn=new ItemStack(Items.COMPASS),gun=new ItemStack(Items.CROSSBOW),knife=new ItemStack(Items.IRON_SWORD),
-            bots=new ItemStack(Items.TARGET);
+    private final ItemStack map=new ItemStack(Items.MAP),gun=new ItemStack(Items.CROSSBOW),
+            knife=new ItemStack(Items.IRON_SWORD),bots=new ItemStack(Items.TARGET);
+    private final ZoneMap preview=new ZoneMap();
+    private int zone;
+    private EditBox name;
+    private Button quick,finish;
 
     ManagementScreen(CompoundTag data) {
-        super(data,Component.translatable(ArenaKeys.MANAGE.getName()));
+        super(data,Component.translatable("key.pixelstrike.manage"));
+        selectZone(0);
     }
 
     // Resolve navigation from the current screen, never from a global "admin mode" flag.
@@ -31,52 +41,222 @@ final class ManagementScreen extends ArenaScreen {
         return screen instanceof ManagementScreen manager?manager:null;
     }
 
-    @Override void controls(GuiGraphics g,boolean active) {
-        if(edit()) chip(g,368,12,81,"swap",WHITE,()->request("swap",""));
-        chip(g,457,12,81,"back",ACCENT,()->minecraft.setScreen(new ArenaScreen(n)));
-        header(g,368,tr(active?"live":"room").getString(),ACCENT);
+    int selectedZone() {return zone;}
+    void selectZone(int i) {
+        int pending=Arrays.asList(Arena.KEYS).indexOf(n.getString("cornerKey"));
+        zone=pending>=0?pending:i;
+    }
+    void refresh(CompoundTag next) {
+        next.putString("msg",n.getString("msg"));
+        boolean changed=n.contains("corner")!=next.contains("corner") || Arrays.stream(Arena.KEYS)
+                .anyMatch(key->n.contains(key)!=next.contains(key));
+        n=next;
+        if(mapSettings && changed) {
+            selectZone(zone);
+            rebuildWidgets();
+        }
+    }
+
+    @Override protected void init() {
+        super.init();
+        if(!rules || !edit()) return;
+        button(458,11,80,tr("spawn_back"),this::onClose);
+        if(mapSettings) {
+            mapControls();
+            return;
+        }
+        if(n.contains("tLimit")) {
+            addRenderableWidget(new Capacity(0,78));
+            addRenderableWidget(new Capacity(1,111));
+        }
         int side="CT".equals(n.getString("team"))?1:0;
-        tool(g,69,map,tr("maps"),edit() && n.contains("maps",Tag.TAG_LIST),
-                ()->minecraft.setScreen(new MapScreen(n,this)));
-        tool(g,92,settings,tr("rules"),edit(),()->page(true));
-        tool(g,115,spawn,tr("spawns"),edit() && n.getBoolean("editSpawns"),this::spawns);
-        tool(g,138,gun,tr("loadout"),edit(),()->PersonalScreen.load(side*30,""));
-        tool(g,161,bots,GunEditor.text("botPool"),edit() && n.getBoolean("botPools"),
-                ()->PersonalScreen.botRequest("botPool",side*2,""));
-        tool(g,184,knife,Component.translatable("pixelstrike.knives.slot"),edit(),
-                ()->PersonalScreen.knife("knives",side,""));
-        if(edit() && n.contains("teamSize")) {
-            mode(g,12,MatchSeats.COMPETITIVE,"competitive");
-            mode(g,190,MatchSeats.CASUAL,"casual");
-        }
-        boolean empty=n.getInt("nt")+n.getInt("nc")==0;
-        String action=active?"stop":empty?"practice":"start";
-        chip(g,368,225,170,action,active?T:ACCENT,()->request(action,""));
+        tool(150,map,tr("mapSettings"),()->page(true,true));
+        tool(187,gun,tr("loadout"),()->PersonalScreen.load(side*30,""));
+        tool(224,bots,GunEditor.text("botPool"),()->PersonalScreen.botRequest("botPool",side*2,""))
+                .active=n.getBoolean("botPools");
+        tool(261,knife,Component.translatable("pixelstrike.knives.slot"),()->PersonalScreen.knife("knives",side,""));
     }
 
-    private void mode(GuiGraphics g,int x,int size,String key) {
-        boolean selected=n.getInt("teamSize")==size;
-        boolean enabled=n.getInt("nt")<=size && n.getInt("nc")<=size && !selected;
-        g.fill(x,225,x+170,244,selected?SELECTED:enabled && hover(x,225,170,19)?0xff443d60:0xff242e40);
-        if(selected) g.fill(x,242,x+170,244,ACCENT);
-        g.drawCenteredString(font,tr(key).getString()+"  "+size+"v"+size,x+85,231,selected?ACCENT:enabled?WHITE:MUTED);
-        if(enabled) hit(x,225,170,19,()->request("teamSize",Integer.toString(size)));
+    private final class Capacity extends AbstractSliderButton {
+        private final int side;
+        private boolean dragging;
+        Capacity(int side,int row) {
+            super(90,row,393,18,tr("capacity"),(limit(side)-1)/9.0);
+            this.side=side;
+            updateMessage();
+        }
+        private int selected() {
+            return Mth.clamp((int)Math.round(value*9)+1,Math.max(1,n.getInt(side==0?"nt":"nc")),MatchSeats.CASUAL);
+        }
+        @Override protected void updateMessage() {
+            setMessage(Component.literal((side==0?ReviewStats.Team.A:ReviewStats.Team.B).label()+"  "+selected()));
+        }
+        @Override protected void applyValue() {
+            value=(selected()-1)/9.0;
+        }
+        @Override public void onClick(double mx,double my) {
+            dragging=true;
+            super.onClick(mx,my);
+        }
+        private void save() {
+            if(selected()!=limit(side)) request("teamLimit",(side==0?"t:":"ct:")+selected());
+        }
+        @Override public void onRelease(double mx,double my) {
+            super.onRelease(mx,my);
+            dragging=false;
+            save();
+        }
+        @Override public boolean keyPressed(int key,int scan,int mods) {
+            if(key!=GLFW.GLFW_KEY_RIGHT && key!=GLFW.GLFW_KEY_LEFT) return super.keyPressed(key,scan,mods);
+            value+=(key==GLFW.GLFW_KEY_RIGHT?1:-1)/9.0;
+            applyValue();
+            updateMessage();
+            save();
+            return true;
+        }
+        @Override public void renderWidget(GuiGraphics g,int mx,int my,float partial) {
+            if(!dragging) value=(limit(side)-1)/9.0;
+            int ink=side==0?T:CT;
+            int left=getX()+4,top=getY()+9,right=getX()+getWidth()-4;
+            int current=left+(right-left)*(selected()-1)/9;
+            g.drawString(font,(side==0?ReviewStats.Team.A:ReviewStats.Team.B).label(),getX()-54,top-4,ink,false);
+            g.fill(left,top-1,right,top+1,0xff46516a);
+            g.fill(left,top-1,current,top+1,ink);
+            for(int i=0;i<10;i++) {
+                int mark=left+(right-left)*i/9;
+                g.fill(mark-1,top-2,mark+1,top+2,mark<=current?ink:MUTED);
+            }
+            g.fill(current-3,top-6,current+4,top+6,isHoveredOrFocused()?WHITE:ink);
+            g.drawCenteredString(font,Integer.toString(selected()),right+31,top-4,ink);
+        }
     }
 
-    private void tool(GuiGraphics g,int y,ItemStack icon,Component text,boolean enabled,Runnable action) {
-        boolean over=enabled && hover(368,y,170,21);
-        g.fill(368,y,538,y+21,over?SELECTED:0xff1e293a);
-        g.renderItem(icon,375,y+2);
-        if(!enabled) {
-            g.pose().pushPose();
-            g.pose().translate(0,0,200);
-            g.fill(368,y,538,y+21,0x9c101828);
-            g.pose().popPose();
+    private Button tool(int row,ItemStack icon,Component caption,Runnable click) {
+        return action(12,row,526,32,icon,caption,0,click);
+    }
+
+    private void mapControls() {
+        if(slot==0) {
+            for(int i=1;i<=Arena.SLOTS;i++) {
+                int index=i;
+                int x=12+(i-1)%4*133,y=51+(i-1)/4*125;
+                var caption=tr("slot",i);
+                for(var entry:n.getList("maps",net.minecraft.nbt.Tag.TAG_COMPOUND)) {
+                    var saved=(CompoundTag)entry;
+                    if(saved.getInt("slot")==i && !saved.getString("name").isBlank())
+                        caption=Component.literal(MapScreen.shorten(font,saved.getString("name"),80));
+                }
+                action(x,y,127,118,map,caption,0,()->request("editSlot",Integer.toString(index)));
+            }
+            return;
         }
-        g.drawString(font,text,399,y+7,enabled?(over?ACCENT:WHITE):MUTED,false);
-        if(enabled) {
-            g.drawString(font,tr("next"),524,y+7,ACCENT,false);
-            hit(368,y,170,21,action);
+        for(int i=0;i<=Arena.SLOTS;i++) {
+            int index=i;
+            var label=i==0?tr("test"):Component.literal(Integer.toString(i));
+            action(i==0?146:216+(i-1)*29,11,i==0?66:25,20,ItemStack.EMPTY,label,
+                    i==slot?ACCENT:0,()->request("editSlot",Integer.toString(index)));
+        }
+        boolean pending=n.contains("corner");
+        String draft=name==null?n.getString("name"):name.getValue();
+        name=addRenderableWidget(new EditBox(font,19,58,143,13,tr("name")));
+        name.setBordered(false);
+        name.setMaxLength(32);
+        name.setValue(draft);
+        name.setHint(tr("unnamed"));
+        button(173,51,60,tr("name"),()->request("name",name.getValue()));
+        for(int i=0;i<Arena.KEYS.length;i++) {
+            int index=i;
+            String id=Arena.KEYS[i];
+            addRenderableWidget(new Button(12,80+i*28,221,25,tr(id),b->{
+                zone=index;
+                n.putString("msg","");
+                rebuildWidgets();
+            },message->message.get()) {
+                @Override public void renderWidget(GuiGraphics g,int mx,int my,float partial) {
+                    int y=getY(),ink=ZoneMap.color(index);
+                    boolean chosen=index==zone;
+                    g.fill(12,y,233,y+25,chosen?0x44000000|(ink&0xffffff):isHoveredOrFocused()?SELECTED:0xff202c3f);
+                    if(chosen) g.fill(12,y,15,y+25,ink);
+                    g.drawString(font,getMessage(),23,y+9,ink,false);
+                    int[] q=n.getIntArray(id);
+                    if(chosen && pending && minecraft.player!=null) {
+                        int[] draftBox=Arena.zone(net.minecraft.core.BlockPos.of(n.getLong("corner")),minecraft.player.blockPosition());
+                        int tint=Arena.valid(draftBox,index==4)?ink:0xffff5757;
+                        g.drawString(font,ZoneMap.dims(draftBox),96,y+9,tint,false);
+                        g.renderOutline(213,y+9,7,7,tint);
+                    } else if(q.length==6) {
+                        g.drawString(font,ZoneMap.dims(q),96,y+9,chosen?WHITE:MUTED,false);
+                        g.fill(213,y+9,220,y+16,ink);
+                    } else g.renderOutline(213,y+9,7,7,MUTED);
+                }
+            }).active=!pending;
+        }
+        if(pending) {
+            action(12,226,221,31,new ItemStack(Items.SPYGLASS),ArenaKeys.MENU.getTranslatedKeyMessage(),0,
+                    ()->ZonePreview.walk(this));
+        } else {
+            boolean empty=Arrays.stream(Arena.KEYS).noneMatch(n::contains);
+            boolean border=n.contains("bounds");
+            action(12,226,empty || border?119:221,31,new ItemStack(Items.COMPASS),tr("spawns"),0,this::spawns)
+                    .active=n.getBoolean("editSpawns");
+            if(empty) button(136,231,97,tr("import"),()->request("import",""));
+            if(border) button(136,231,97,tr("unbound"),()->request("unbound",""));
+        }
+        String key=Arena.KEYS[zone];
+        int ink=ZoneMap.color(zone);
+        action(12,267,163,27,ItemStack.EMPTY,Component.literal("1   ").append(tr("corner")),pending?0:ink,
+                ()->request("corner",key)).active=!pending;
+        finish=action(206,267,zone==4 && !pending?332:151,27,ItemStack.EMPTY,Component.literal("2   ").append(tr("finish")),pending?ink:0,
+                ()->request("finish",key));
+        finish.active=pending;
+        quick=null;
+        if(pending) action(366,267,172,27,new ItemStack(Items.BARRIER),tr("botReset"),0,
+                ()->request("cancelCorner",""));
+        else if(zone!=4) quick=action(366,267,172,27,new ItemStack(Items.RECOVERY_COMPASS),tr("set"),0,
+                ()->request("set",key));
+
+    }
+
+    @Override public boolean keyPressed(int key,int scan,int mods) {
+        if(mapSettings && n.contains("corner") && !name.isFocused() && ArenaKeys.MENU.matches(key,scan)) {
+            ZonePreview.walk(this);
+            return true;
+        }
+        return super.keyPressed(key,scan,mods);
+    }
+
+    @Override void renderPage(GuiGraphics g,int mx,int my,float partial) {
+        if(!rules) {super.renderPage(g,mx,my,partial);return;}
+        heading(g,tr(mapSettings?"mapSettings":"rules"));
+        if(mapSettings) drawMap(g);
+        else {
+            g.fill(12,50,538,140,0xff111c2c);
+            g.drawString(font,tr("capacity"),24,59,MUTED,false);
+            g.drawString(font,tr(casual()?"casual":"competitive"),154,16,ACCENT,false);
+        }
+        super.renderPage(g,mx,my,partial);
+    }
+
+    private void drawMap(GuiGraphics g) {
+        if(slot==0) {
+            g.drawString(font,tr("test"),154,16,ACCENT,false);
+            return;
+        }
+        if(n.contains("corner") && minecraft.player!=null)
+            finish.active=Arena.valid(Arena.zone(net.minecraft.core.BlockPos.of(n.getLong("corner")),
+                    minecraft.player.blockPosition()),zone==4);
+        g.fill(12,50,168,72,0xff0b1321);
+        g.fill(12,71,168,72,name.isFocused()?ACCENT:MUTED);
+        preview.draw(g,n,zone,quick!=null && quick.isHoveredOrFocused(),java.util.List.of());
+        int ink=ZoneMap.color(zone);
+        g.fill(175,279,206,281,ink);
+        for(int i=0;i<5;i++) g.fill(193+i,275+i,194+i,285-i,ink);
+        String msg=n.getString("msg");
+        if(!msg.isEmpty()) {
+            String value=tr(msg).getString();
+            int len=font.width(value);
+            g.fill(530-len,54,534,70,0xee0e1623);
+            g.drawString(font,value,532-len,58,msg.equals("saved")?ACCENT:0xffffbc87,false);
         }
     }
 }
