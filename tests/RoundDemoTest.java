@@ -20,6 +20,8 @@ public class RoundDemoTest {
         boolean half=clock.ctScore+clock.tScore==12;
         assert clock.halftime(false)==half && !clock.halftime(true);
         assert clock.combat(false)==(!half && !clock.finished());
+        assert clock.pickupWindow(false,true)==(!half && !clock.finished());
+        assert !clock.pickupWindow(false,false);
         assert clock.plantWindow(false)==(t && !half && !clock.finished());
         int wins=clock.tScore+clock.ctScore;
         clock.decide(EXPLODED);
@@ -29,6 +31,7 @@ public class RoundDemoTest {
         assert clock.phase==RESULT && wins==clock.tScore+clock.ctScore;
         for(int i=0;i<RoundClock.END;i++)clock.tick(false,1,1);
         assert !clock.combat(false);
+        assert !clock.pickupWindow(false,true);
         assert !clock.plantWindow(false);
     }
     static void match() {

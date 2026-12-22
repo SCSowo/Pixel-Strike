@@ -451,10 +451,10 @@ public final class RoundLoot {
     }
 
     public static void pickup(ServerPlayer p,int id) {
-        if(world!=p.serverLevel() || !RoundDemo.canTakeLoot(p) || p.isUsingItem() || p.containerMenu!=p.inventoryMenu ||
+        if(world!=p.serverLevel() || p.isUsingItem() || p.containerMenu!=p.inventoryMenu ||
                 !(world.getEntity(id) instanceof ItemEntity item) || !item.isAlive()
                 || !item.getPersistentData().getBoolean(MANUAL) || !moving.containsKey(item)) return;
-        if (Shop.stale(item.getItem())) return;
+        if (!RoundDemo.canTakeLoot(p,gun(item.getItem())) || Shop.stale(item.getItem())) return;
         Vec3 eye=p.getEyePosition();
         var box=item.getBoundingBox().inflate(.24);
         var hit=box.clip(eye,eye.add(p.getLookAngle().scale(3.5)));

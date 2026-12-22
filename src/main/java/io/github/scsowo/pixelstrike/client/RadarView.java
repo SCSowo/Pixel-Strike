@@ -107,7 +107,8 @@ public final class RadarView {
         int id=-1;
         for(int candidate:loot) {
             var e=world.getEntity(candidate);
-            if(!(e instanceof net.minecraft.world.entity.item.ItemEntity) || !e.isAlive()) continue;
+            if(!(e instanceof net.minecraft.world.entity.item.ItemEntity item) || !e.isAlive()) continue;
+            if(map.getBoolean("gunsOnly") && !io.github.scsowo.pixelstrike.demo.RoundLoot.gun(item.getItem())) continue;
             var hit=e.getBoundingBox().inflate(.24).clip(eye,end);
             if(hit.isPresent() && eye.distanceToSqr(hit.get())<best) {
                 best=eye.distanceToSqr(hit.get());

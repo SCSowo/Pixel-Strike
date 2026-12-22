@@ -700,10 +700,9 @@ public final class RoundDemo {
         return p!=null && p.serverLevel()==level && spawns.containsKey(p.getUUID());
     }
 
-    static boolean canTakeLoot(ServerPlayer p) {
+    static boolean canTakeLoot(ServerPlayer p,boolean gun) {
         return participant(p) && !paused() && !out.contains(p.getUUID()) && p.isAlive()
-                && !p.isSpectator() && clock.phase!=RESULT
-                && (clock.phase==READY || clock.combat(solo));
+                && !p.isSpectator() && clock.pickupWindow(solo,gun);
     }
 
     public static boolean halftime() { return clock.halftime(solo); }

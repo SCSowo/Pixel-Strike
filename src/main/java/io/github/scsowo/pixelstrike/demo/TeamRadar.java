@@ -80,7 +80,8 @@ final class TeamRadar {
             data.putBoolean("stacking",TeamStack.active());
             data.put("dots",dots);
             data.putIntArray("loot",RoundLoot.manualIds());
-            data.putBoolean("locked",viewers.stream().noneMatch(RoundDemo::canTakeLoot));
+            data.putBoolean("locked",viewers.stream().noneMatch(p->RoundDemo.canTakeLoot(p,true)));
+            data.putBoolean("gunsOnly",RoundDemo.resultPhase());
             var message=new ArenaPackets.Radar(data);
             for (var p:audience) if (solo || teams.get(p.getUUID())==t) ArenaPackets.send(p,message);
         }
