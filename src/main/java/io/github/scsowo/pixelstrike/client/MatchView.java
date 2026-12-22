@@ -258,7 +258,17 @@ public final class MatchView {
     }
 
     @SubscribeEvent
+    public static void positionChat(net.minecraftforge.client.event.CustomizeGuiOverlayEvent.Chat e) {
+        var mc=Minecraft.getInstance();
+        if(mc.screen!=null || visible(mc)) return;
+        var layout=broadcastLayout(e.getGuiGraphics());
+        if(layout!=null) e.setPosX(Math.max(e.getPosX(),Math.round(154*layout.scale())));
+    }
+
+    @SubscribeEvent
     public static void vanilla(RenderGuiOverlayEvent.Pre e) {
+        if(ShopScreen.enrolled() && e.getOverlay().id().equals(VanillaGuiOverlay.FOOD_LEVEL.id()))
+            e.setCanceled(true);
         if (e.getOverlay().id().equals(VanillaGuiOverlay.PLAYER_LIST.id()) && visible(Minecraft.getInstance()))
             e.setCanceled(true);
     }
@@ -269,7 +279,8 @@ public final class MatchView {
 
     @SubscribeEvent(priority=EventPriority.LOWEST)
     public static void opening(net.minecraftforge.client.event.ScreenEvent.Opening e) {
-        if(ShopScreen.enrolled() && ShopScreen.journey(e.getNewScreen())) e.setCanceled(true);
+        if(ShopScreen.enrolled() && (ShopScreen.journey(e.getNewScreen()) ||
+                e.getNewScreen()!=null && e.getNewScreen().getClass().getName().equals("com.tacz.guns.client.gui.GunRefitScreen"))) e.setCanceled(true);
     }
 
     @SubscribeEvent(priority=EventPriority.LOWEST)

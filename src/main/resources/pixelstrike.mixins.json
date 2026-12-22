@@ -6,6 +6,7 @@
   "client": ["JourneyHudMixin", "JourneyRadarMixin", "AllyMixin", "OutlineColorMixin", "GroundGunMixin"],
   "mixins": [
     "CapacityMixin",
+    "RefitMixin",
     "ReserveMixin",
     "KillIconMixin",
     "StackMixin",

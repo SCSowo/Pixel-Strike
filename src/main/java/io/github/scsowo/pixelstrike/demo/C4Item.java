@@ -28,6 +28,16 @@ public class C4Item extends Item {
         return !world.isOutsideBuildHeight(a.target) && world.getBlockState(a.target).canBeReplaced()
                 && !world.getBlockState(below).getCollisionShape(world,below).isEmpty();
     }
+    @Override public net.minecraft.world.InteractionResultHolder<ItemStack> use(Level world,
+            net.minecraft.world.entity.player.Player player,net.minecraft.world.InteractionHand hand) {
+        var stack=player.getItemInHand(hand);
+        if(!RoundLoot.temporary(stack)) return net.minecraft.world.InteractionResultHolder.pass(stack);
+        if(world.isClientSide()) return net.minecraft.world.InteractionResultHolder.success(stack);
+        if(player instanceof ServerPlayer p && RoundDemo.running() && RoundDemo.canPlant(p))
+            return new net.minecraft.world.InteractionResultHolder<>(begin(p,hand,p.blockPosition()),stack);
+        return net.minecraft.world.InteractionResultHolder.fail(stack);
+    }
+
     @Override public InteractionResult useOn(UseOnContext c) {
         // Let the server start vanilla continuous use only after validating the clicked site.
         if (c.getLevel().isClientSide()) return InteractionResult.SUCCESS;
@@ -37,14 +47,20 @@ public class C4Item extends Item {
             if (c.getLevel().isOutsideBuildHeight(target) || !c.getLevel().getBlockState(target).canBeReplaced())
                 return InteractionResult.FAIL;
             DemoC4.plant(p,Vec3.atCenterOf(target),DemoC4.DEFAULT_SECONDS);
-        } else {
-            if(p.isUsingItem()) return InteractionResult.CONSUME;
-            var a=new Attempt(target,p.position());
-            if(!valid(p,c.getItemInHand(),a)) return InteractionResult.FAIL;
-            attempts.put(p,a);
-            p.startUsingItem(c.getHand());
-            if(p.isUsingItem()) C4Sound.plant(p.serverLevel(),Vec3.atCenterOf(target),0);
+        } else return begin(p,c.getHand(),target);
+        return InteractionResult.CONSUME;
+    }
+    private InteractionResult begin(ServerPlayer p,net.minecraft.world.InteractionHand hand,BlockPos target) {
+        if(p.isUsingItem()) return InteractionResult.CONSUME;
+        var stack=p.getItemInHand(hand);
+        var a=new Attempt(target,p.position());
+        if(!valid(p,stack,a)) {
+            a=new Attempt(p.blockPosition(),p.position());
+            if(!valid(p,stack,a)) return InteractionResult.FAIL;
         }
+        attempts.put(p,a);
+        p.startUsingItem(hand);
+        if(p.isUsingItem()) C4Sound.plant(p.serverLevel(),Vec3.atCenterOf(a.target),0);
         return InteractionResult.CONSUME;
     }
     @Override public void onUseTick(Level world,LivingEntity entity,ItemStack stack,int left) {

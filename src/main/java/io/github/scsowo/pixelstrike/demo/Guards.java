@@ -195,6 +195,8 @@ public final class Guards {
             float before=getHealth();
             boolean hit=super.hurt(source,amount);
             if(hit) {
+                clue=e.position();
+                until=tickCount+45;
                 RoundDemo.botHit(killer,key,before-getHealth());
                 if(!isAlive()) fallen(killer,source instanceof RoundUtility.Damage hitBy ?
                         hitBy.kind.stack():((LivingEntity)e).getMainHandItem());
@@ -216,9 +218,24 @@ public final class Guards {
             detourUntil=0;
             getNavigation().stop();
         }
+        private double facing(LivingEntity target) {
+            var delta=target.getEyePosition().subtract(getEyePosition()).multiply(1,0,1);
+            if(delta.lengthSqr()<.01) return 1;
+            return Vec3.directionFromRotation(0,getYHeadRot()).dot(delta.normalize());
+        }
+        private boolean spot(LivingEntity target) {
+            return BotRules.inView(facing(target),target.getUUID().equals(focus)) && hasLineOfSight(target);
+        }
         private void travel(String mode,Vec3 dest,double speed) {
             if(dest==null || distanceToSqr(dest)<.45) {hold(mode);return;}
             var nav=getNavigation();
+            if(onClimbable() && dest.y>getY()+.45) {
+                nav.stop();
+                var center=Vec3.atCenterOf(blockPosition()).subtract(position());
+                setDeltaMovement(center.x*.15,.22,center.z*.15);
+                nextPath=tickCount;
+                return;
+            }
             boolean changed=!mode.equals(task) || destination==null || destination.distanceToSqr(dest)>9;
             if(changed) {
                 if(mode.equals("search") && !task.equals(mode)) searches++;
@@ -263,7 +280,9 @@ public final class Guards {
                 int leash=mode.equals("escort")?6:radius;
                 if(distance>leash*leash) {travel(mode,anchor,1.27);return;}
                 hold(mode);
-                if(enemyBase!=null) {
+                if(clue!=null && tickCount<until) {
+                    getLookControl().setLookAt(clue.x,getEyeY(),clue.z,16,14);
+                } else if(enemyBase!=null) {
                     var facing=enemyBase.subtract(position()).multiply(1,0,1).normalize()
                             .yRot((number(key)%3-1)*.48f);
                     getLookControl().setLookAt(getX()+facing.x*10,getEyeY(),getZ()+facing.z*10,18,15);
@@ -353,10 +372,10 @@ public final class Guards {
             if(!t && planted && closeToBomb()) {hold("defuse");return;}
             LivingEntity p=null;
             double range=48*48;
-            for(var human:w.players()) if(canHit(human) && human.isAlive() && distanceToSqr(human)<range && hasLineOfSight(human)) {
+            for(var human:w.players()) if(canHit(human) && human.isAlive() && distanceToSqr(human)<range && spot(human)) {
                 p=human;range=distanceToSqr(p);
             }
-            for(var g:live.values()) if(g.t!=t && g.isAlive() && distanceToSqr(g)<range && hasLineOfSight(g)) {
+            for(var g:live.values()) if(g.t!=t && g.isAlive() && distanceToSqr(g)<range && spot(g)) {
                 p=g;range=distanceToSqr(g);
             }
             if(p!=null) {
@@ -371,12 +390,12 @@ public final class Guards {
                 return;
             }
             if(p!=null) {
-                getLookControl().setLookAt(p,45,45);
+                getLookControl().setLookAt(p,12+skill*3,14);
                 if(recovery && range>144) travel("recover",dropped.position(),1.42);
                 else if(!t && planted) travel("retake",DemoC4.center(),1.4);
                 else if(range>144 && !guard && !carrier && !planted && (t || !entered)) travel("contact",p.position(),1.1);
                 else hold("fight");
-                if(seen>=24-8*skill && --cooldown<=0) cooldown=gun.fire(p,skill);
+                if(seen>=24-8*skill && --cooldown<=0 && BotRules.linedUp(facing(p))) cooldown=gun.fire(p,skill);
                 return;
             }
             if(!t && planted) {travel("retake",DemoC4.center(),1.42);return;}
@@ -406,7 +425,9 @@ public final class Guards {
                     && (!planted || clue.distanceToSqr(DemoC4.center())<18*18)) {
                 travel("search",clue,1.35);return;
             }
-            clue=null;
+            if(clue!=null && tickCount<until)
+                getLookControl().setLookAt(clue.x,getEyeY(),clue.z,16,14);
+            else clue=null;
             if(scavenge()) return;
             if(planted) {patrol(DemoC4.center(),10,"protect");return;}
             if(t && (escort || dropped!=null || countAlive(true)<=2)) {

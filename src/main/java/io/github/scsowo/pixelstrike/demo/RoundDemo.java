@@ -700,9 +700,9 @@ public final class RoundDemo {
         return p!=null && p.serverLevel()==level && spawns.containsKey(p.getUUID());
     }
 
-    static boolean canTakeLoot(ServerPlayer p,boolean gun) {
+    static boolean canTakeLoot(ServerPlayer p,boolean equipment) {
         return participant(p) && !paused() && !out.contains(p.getUUID()) && p.isAlive()
-                && !p.isSpectator() && clock.pickupWindow(solo,gun);
+                && !p.isSpectator() && clock.pickupWindow(solo,equipment);
     }
 
     public static boolean halftime() { return clock.halftime(solo); }
@@ -743,7 +743,10 @@ public final class RoundDemo {
 
     private static void announce(ServerLevel world, Notice notice) {
         for (var p : world.players()) {
-            if (running() && !enrolled(p)) continue;
+            if (running() && !enrolled(p)) {
+                if(watchingArena(p)) notice.send(p);
+                continue;
+            }
             if (notice.kind()==Kind.PHASE && running() && !solo) {
                 var team=teams.get(p.getUUID()) ? Team.T : Team.CT;
                 new Notice(notice.title(),notice.detail(),notice.duration(),Kind.PHASE,team,null).send(p);
@@ -910,6 +913,9 @@ public final class RoundDemo {
         };
         stats.finish(icon,mvp==null ? null : mvp.id());
         if(!solo) MatchArchive.round(stats,spawns.keySet());
+        for(var p:level.players()) if(watchingArena(p))
+            new Notice(ui(t?"t_win":"ct_win"),Component.literal("CT  "+clock.ctScore+"  :  "+clock.tScore+"  T"),
+                    clock.finished()?RoundClock.END:130,Kind.WIN,t?Team.T:Team.CT,mvp,icon).send(p);
         changed=true;
         for (UUID id : spawns.keySet()) {
             var p = player(id);
@@ -940,6 +946,12 @@ public final class RoundDemo {
         if (!running()) { updateBar(0,0); return; }
         if(botPlay()) for(var id:spawns.keySet()) if(!out.contains(id))
             Director.remember(Guards.isBot(id)?Guards.body(id):player(id));
+        for(var p:level.players()) if(enrolled(p)) {
+            var food=p.getFoodData();
+            food.setFoodLevel(20);
+            food.setExhaustion(0);
+            food.setSaturation(0);
+        }
         observers();
         if(level.getGameTime()%5==0) broadcastView();
         if (paused()) { pauseTick(); return; }

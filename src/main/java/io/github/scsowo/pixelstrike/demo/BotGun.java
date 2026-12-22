@@ -40,7 +40,7 @@ final class BotGun {
         if(failed || bot.getMainHandItem().isEmpty()) return 20;
         var v=target.position().add(0,target.getBbHeight()*.65,0).subtract(bot.getEyePosition());
         var rng=bot.getRandom();
-        double spread=3.2-1.2*skill;
+        double spread=4.0-1.2*skill;
         float pitch=(float)(-Math.toDegrees(Math.atan2(v.y,v.horizontalDistance()))+rng.nextGaussian()*spread);
         float yaw=(float)(Math.toDegrees(Math.atan2(-v.x,v.z))+rng.nextGaussian()*spread);
         bot.setXRot(pitch);

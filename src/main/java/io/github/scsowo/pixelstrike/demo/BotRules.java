@@ -1,6 +1,10 @@
 package io.github.scsowo.pixelstrike.demo;
 
 final class BotRules {
+    static boolean inView(double forward,boolean tracking) {
+        return forward>=(tracking?.17:.5);
+    }
+    static boolean linedUp(double forward) {return forward>=.985;}
     static double recoveryCost(double distance,double height,boolean stalled) {
         return distance+Math.abs(height)*2+(stalled?1000:0);
     }

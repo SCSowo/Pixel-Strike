@@ -28,10 +28,24 @@ public final class Shop {
     static void died(ServerPlayer p) {
         armor.remove(p.getUUID());
         var w=accounts.get(p.getUUID());
-        if(w!=null) w.purchases.clear();
+        if(w!=null) {
+            w.purchases.clear();
+            w.lostWeapons=true;
+        }
     }
     static void prepare(ServerPlayer p) {
         var inv=p.getInventory();
+        var wallet=accounts.get(p.getUUID());
+        // Other mods can restore inventory after LivingDropsEvent. Never clear a survivor's gun.
+        if(wallet!=null && wallet.lostWeapons) {
+            for(int i=0;i<inv.getContainerSize();i++) {
+                var stack=inv.getItem(i);
+                if(issued(stack) && RoundLoot.gun(stack)) inv.removeItemNoUpdate(i);
+            }
+            var carried=p.containerMenu.getCarried();
+            if(issued(carried) && RoundLoot.gun(carried)) p.containerMenu.setCarried(ItemStack.EMPTY);
+            wallet.lostWeapons=false;
+        }
         boolean pistol=false,issuedKnife=false;
         for(int i=0;i<inv.getContainerSize();i++) {
             var s=inv.getItem(i);

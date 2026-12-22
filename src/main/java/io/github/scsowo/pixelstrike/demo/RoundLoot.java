@@ -47,6 +47,10 @@ public final class RoundLoot {
         return new ItemStack(Items.IRON_SWORD);
     }
 
+    public static boolean resultEquipment(ItemStack stack) {
+        return gun(stack) || stack.is(UTILITY) || stack.is(Items.SHEARS);
+    }
+
     private static int category(ItemStack s) {
         if(s.isEmpty()) return -1;
         if(current(s)) return 3;
@@ -346,6 +350,7 @@ public final class RoundLoot {
         p.stopUsingItem();
         var inv=p.getInventory();
         var locker=new CompoundTag();
+        p.getFoodData().addAdditionalSaveData(locker);
         locker.putInt("selected",inv.selected);
         locker.put("inventory",inv.save(new ListTag()));
         locker.put("cursor",p.containerMenu.getCarried().save(new CompoundTag()));
@@ -375,6 +380,7 @@ public final class RoundLoot {
         extra.add(ItemStack.of(locker.getCompound("cursor")));
         inv.load(locker.getList("inventory",Tag.TAG_COMPOUND));
         inv.selected=locker.getInt("selected");
+        if(locker.contains("foodLevel")) p.getFoodData().readAdditionalSaveData(locker);
         data.remove(LOCKER);
         for(var s:extra) if(!s.isEmpty() && !inv.add(s) && !s.isEmpty()) p.drop(s,false);
         p.inventoryMenu.broadcastChanges();
@@ -454,7 +460,7 @@ public final class RoundLoot {
         if(world!=p.serverLevel() || p.isUsingItem() || p.containerMenu!=p.inventoryMenu ||
                 !(world.getEntity(id) instanceof ItemEntity item) || !item.isAlive()
                 || !item.getPersistentData().getBoolean(MANUAL) || !moving.containsKey(item)) return;
-        if (!RoundDemo.canTakeLoot(p,gun(item.getItem())) || Shop.stale(item.getItem())) return;
+        if (!RoundDemo.canTakeLoot(p,resultEquipment(item.getItem())) || Shop.stale(item.getItem())) return;
         Vec3 eye=p.getEyePosition();
         var box=item.getBoundingBox().inflate(.24);
         var hit=box.clip(eye,eye.add(p.getLookAngle().scale(3.5)));

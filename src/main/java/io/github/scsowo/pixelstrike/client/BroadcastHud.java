@@ -89,6 +89,8 @@ final class BroadcastHud {
             return;
         }
 
+        g.fill(face,y+19,face+20,y+29,0xe008101a);
+        g.drawCenteredString(font,Integer.toString(row.kills()),face+10,y+20,ink);
         if(carrier) RoundBanner.icon(g,left?x+104:x+WIDTH-104,y+8,false,.8f);
         var cash="$"+n.getInt("cash");
         g.drawString(font,cash,left?x+30:x+WIDTH-30-font.width(cash),y+17,0xffa1e5b2,false);

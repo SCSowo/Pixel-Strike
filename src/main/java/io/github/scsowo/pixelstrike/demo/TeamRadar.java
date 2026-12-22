@@ -31,6 +31,7 @@ final class TeamRadar {
         data.remove("corner");
         data.putInt("round",round);
         data.putBoolean("broadcast",true);
+        data.putIntArray("loot",RoundLoot.manualIds());
         data.putBoolean("locked",true);
         data.putBoolean("planted",DemoC4.isActive());
         if(DemoC4.isActive()) add(dots,-1,DemoC4.center(),2);
@@ -81,7 +82,7 @@ final class TeamRadar {
             data.put("dots",dots);
             data.putIntArray("loot",RoundLoot.manualIds());
             data.putBoolean("locked",viewers.stream().noneMatch(p->RoundDemo.canTakeLoot(p,true)));
-            data.putBoolean("gunsOnly",RoundDemo.resultPhase());
+            data.putBoolean("equipmentOnly",RoundDemo.resultPhase());
             var message=new ArenaPackets.Radar(data);
             for (var p:audience) if (solo || teams.get(p.getUUID())==t) ArenaPackets.send(p,message);
         }
