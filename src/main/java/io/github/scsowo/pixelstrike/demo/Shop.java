@@ -46,21 +46,19 @@ public final class Shop {
             if(issued(carried) && RoundLoot.gun(carried)) p.containerMenu.setCarried(ItemStack.EMPTY);
             wallet.lostWeapons=false;
         }
-        boolean pistol=false,issuedKnife=false;
+        boolean primary=false,pistol=false,issuedKnife=false;
         for(int i=0;i<inv.getContainerSize();i++) {
             var s=inv.getItem(i);
             used(s);
             MatchSupply.refill(s,half);
-            if(RoundLoot.gun(s) && sidearm(s)) pistol=true;
+            if(RoundLoot.gun(s)) {if(sidearm(s)) pistol=true; else primary=true;}
             if(issued(s) && RoundLoot.matchKnife(s)) issuedKnife=true;
         }
-        if(!pistol && inv.getFreeSlot()>=0) {
-            String team=RoundDemo.attacker(p)?"T":"CT";
-            String key=team.equals("T")?"glock_17":"m1911";
-            for(var product:products) if(product.key.equals(key) && (product.team.isEmpty() || product.team.equals(team))) {
-                give(p,product,inv.getFreeSlot());
-                break;
-            }
+        for(boolean secondary:new boolean[]{true,false}) {
+            if((secondary?pistol:primary) || inv.getFreeSlot()<0) continue;
+            var pool=Pool.of(RoundDemo.attacker(p),secondary);
+            var product=startingGun(p,pool);
+            if(product!=null) give(p,product,inv.getFreeSlot());
         }
         if(!issuedKnife && inv.getFreeSlot()>=0) {
             var knife=KnifeLoadout.selected(p);
@@ -486,6 +484,52 @@ public final class Shop {
         entry.putInt("reserve",MatchSupply.supply(v.item.getTag()).reserve());
         entry.put("stack",v.item.save(new CompoundTag()));
         return entry;
+    }
+
+    private static Product startingGun(ServerPlayer p,Pool pool) {
+        var allowed=catalogData.starters(pool);
+        String selected=MatchArchive.profile(p).getString("pixelstrike:start_"+pool.name());
+        Product first=null;
+        for(var v:products) if(pool.accepts(v.team,v.group) && allowed.contains(v.key)) {
+            if(v.key.equals(selected)) return v;
+            if(first==null) first=v;
+        }
+        if(first!=null || !pool.pistol) return first;
+        var fallback=findGun(pool.team.equals("T")?"glock_17":"m1911");
+        return fallback!=null && pool.accepts(fallback.team,fallback.group)?fallback:null;
+    }
+
+    public static void starter(ServerPlayer p,String action,int code,String key) {
+        boolean admin=!action.equals("starter");
+        if((admin && !p.hasPermissions(2)) || p.isRemoved() || RoundDemo.running() || code<0 || code>=4) return;
+        ensureCatalog(p.serverLevel());
+        var pool=Pool.values()[code];
+        var allowed=catalogData.starters(pool);
+        String pref="pixelstrike:start_"+pool.name();
+        if(action.equals("startReset")) catalogData.resetStarter(pool);
+        else if(!key.isEmpty()) {
+            var gun=findGun(key);
+            if(gun==null || !pool.accepts(gun.team,gun.group)) return;
+            if(admin) catalogData.starter(pool,key,action.equals("startAllow"));
+            else if(allowed.contains(key)) MatchArchive.profile(p).putString(pref,key);
+        }
+        var selected=startingGun(p,pool);
+        var tag=new CompoundTag();
+        tag.putString("msg","loadout");
+        tag.putString("group",admin?"startPool":"starter");
+        tag.putInt("code",code);
+        tag.putString("focus",key);
+        tag.putBoolean("auto",catalogData.starters(pool).isEmpty());
+        var items=new ListTag();
+        for(var v:products) if(pool.accepts(v.team,v.group)) {
+            boolean enabled=catalogData.starters(pool).contains(v.key);
+            if(!admin && !enabled && v!=selected) continue;
+            var entry=details(v);
+            entry.putBoolean("allowed",admin?enabled:v==selected);
+            items.add(entry);
+        }
+        tag.put("items",items);
+        ArenaPackets.send(p,new ArenaPackets.Menu(tag));
     }
 
     public static void botPool(ServerPlayer p,String action,int code,String key) {

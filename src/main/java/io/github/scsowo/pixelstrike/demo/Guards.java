@@ -224,7 +224,7 @@ public final class Guards {
             return Vec3.directionFromRotation(0,getYHeadRot()).dot(delta.normalize());
         }
         private boolean spot(LivingEntity target) {
-            return BotRules.inView(facing(target),target.getUUID().equals(focus)) && hasLineOfSight(target);
+            return (skill==3 || BotRules.inView(facing(target),target.getUUID().equals(focus))) && hasLineOfSight(target);
         }
         private void travel(String mode,Vec3 dest,double speed) {
             if(dest==null || distanceToSqr(dest)<.45) {hold(mode);return;}
@@ -371,7 +371,7 @@ public final class Guards {
             boolean guard=!t && guardSpot!=null && tickCount<guardUntil && runner(guardSpot,false)==this;
             if(!t && planted && closeToBomb()) {hold("defuse");return;}
             LivingEntity p=null;
-            double range=48*48;
+            double range=skill==3?128*128:48*48;
             for(var human:w.players()) if(canHit(human) && human.isAlive() && distanceToSqr(human)<range && spot(human)) {
                 p=human;range=distanceToSqr(p);
             }
@@ -385,17 +385,18 @@ public final class Guards {
                 clue=p.position();until=tickCount+120;
             } else {seen=0;focus=null;}
             if(RoundDemo.botPlay() && progress==0 && !(carrier && RoundDemo.atSite(blockPosition()))
-                    && utility.act(this,p,seen,skill)) {
+                    && (skill!=3 || p==null) && utility.act(this,p,seen,skill)) {
                 hold("throw");
                 return;
             }
             if(p!=null) {
-                getLookControl().setLookAt(p,12+skill*3,14);
+                getLookControl().setLookAt(p,skill==3?180:12+skill*3,skill==3?180:14);
                 if(recovery && range>144) travel("recover",dropped.position(),1.42);
                 else if(!t && planted) travel("retake",DemoC4.center(),1.4);
                 else if(range>144 && !guard && !carrier && !planted && (t || !entered)) travel("contact",p.position(),1.1);
                 else hold("fight");
-                if(seen>=24-8*skill && --cooldown<=0 && BotRules.linedUp(facing(p))) cooldown=gun.fire(p,skill);
+                if((skill==3 || seen>=24-8*skill && BotRules.linedUp(facing(p))) && --cooldown<=0)
+                    cooldown=gun.fire(p,skill);
                 return;
             }
             if(!t && planted) {travel("retake",DemoC4.center(),1.42);return;}

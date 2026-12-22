@@ -25,6 +25,9 @@ public class DisplayTest {
         var local=RadarWindow.view(100,-80,256,130,false,177.25,22.75);
         assert local.span()==72 && local.x(177.25)==65 && local.y(22.75)==65;
         assert local.x(181.25)-local.x(177.25)==7;
+        assert local.edge(265,165,65,65,5).equals(new RadarWindow.Icon(125,95));
+        assert local.edge(-40,65,65,65,5).equals(new RadarWindow.Icon(5,65));
+        assert local.edge(25,25,65,65,5).equals(new RadarWindow.Icon(25,25));
         var edge=RadarWindow.view(100,-80,256,130,false,102,174);
         assert edge.west()==100 && edge.north()==104 && edge.y(176)==130;
         var full=RadarWindow.view(100,-80,256,400,true,177.25,22.75);

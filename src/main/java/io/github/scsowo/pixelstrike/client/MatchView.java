@@ -1,5 +1,8 @@
 package io.github.scsowo.pixelstrike.client;
 
+import java.util.Map;
+import java.util.HashMap;
+import java.util.UUID;
 import io.github.scsowo.pixelstrike.PixelStrike;
 import io.github.scsowo.pixelstrike.demo.Soundtrack;
 import io.github.scsowo.pixelstrike.demo.ObjectiveTime;
@@ -37,6 +40,7 @@ public final class MatchView {
         var info=mc.getConnection()==null?null:mc.getConnection().getPlayerInfo(id);
         PlayerFaceRenderer.draw(g,info==null?DefaultPlayerSkin.getDefaultSkin(id):info.getSkinLocation(),x,y,size);
     }
+    private static final Map<UUID,Long> recentVictims=new HashMap<>();
     static void overlay(CompoundTag tag) {
         long now=net.minecraft.Util.getMillis();
         if(tag.getString("overlay").equals("tv")) {tv=new BroadcastHud(tag);tvTime=now;}
@@ -44,12 +48,18 @@ public final class MatchView {
             pendingAce=tag.getUUID("player");
         }
         else if(tag.getString("overlay").equals("frag")) {
+            if(tag.hasUUID("victimId")) {
+                recentVictims.values().removeIf(t->now-t>1500);
+                if(recentVictims.putIfAbsent(tag.getUUID("victimId"),now)!=null) return;
+            }
+            TacticalReplay.frag(tag);
             feed.addFirst(new Frag(tag.getString("killer"),WeaponIcon.read(tag,"",tag.getString("gun")),
                     tag.getString("victim"),tag.getBoolean("attack"),now));
             if(feed.size()>5) feed.removeLast();
         }
     }
     @SubscribeEvent public static void logout(net.minecraftforge.client.event.ClientPlayerNetworkEvent.LoggingOut event) {
+        TacticalReplay.clear();
         last=null;wasHeld=loggedDraw=false;accept(MatchBoard.EMPTY);
     }
     static boolean reviewable() {return last!=null;}
@@ -127,6 +137,7 @@ public final class MatchView {
         int right=width-6,limit=Math.min(105,(width/2-48)/2);
         int y=broadcast && width<800?55:width<600?36:6;
         for(var f:feed) {
+            if(broadcast && y+18>layout.top()-3) break;
             String from=font.plainSubstrByWidth(f.from,limit),to=font.plainSubstrByWidth(f.to,limit);
             int icon=right-24-font.width(to),x=icon-19-font.width(from);
             g.fill(x-5,y,right,y+18,0xdc0b121b);
@@ -148,7 +159,7 @@ public final class MatchView {
         board=next.rows().isEmpty() ? null : next;
         roster.clear();
         for(var row:next.rows()) roster.put(row.id(),row);
-        if(board==null) {tv=null;feed.clear();}
+        if(board==null) {tv=null;feed.clear();recentVictims.clear();}
         if(board==null || !board.result()) {
             pendingAce=null;
             var mc=Minecraft.getInstance();
@@ -346,8 +357,6 @@ public final class MatchView {
         g.fill(W/2,0,W,1,T);
         var info=ShopScreen.enrolled()?ShopScreen.boardInfo():tv==null?new CompoundTag():tv.boardInfo();
         heading(g,mc,b.solo(),info);
-        g.drawCenteredString(font,"CT  "+b.ct(),199,16,CT);
-        g.drawCenteredString(font,b.t()+"  T",285,16,T);
         g.drawCenteredString(font,finalScore(b)?"—":b.planted() ? "C4 "+b.seconds() : ObjectiveTime.display(b.seconds()),
                 242,16,b.planted() ? T : WHITE);
         int number=b.t()+b.ct()+(b.result() ? 0 : 1);

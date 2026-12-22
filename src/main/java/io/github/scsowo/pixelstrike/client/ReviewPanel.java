@@ -74,6 +74,7 @@ final class ReviewPanel {
 
     void move(int step) {select(selected+step);}
     int selected() {return selected;}
+    int selectedRound() {return round;}
     int round() {return round;}
 
     private static int teamColor(CompoundTag game,Team team,int period,int view) {

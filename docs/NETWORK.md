@@ -83,3 +83,7 @@ F6 菜单仅向可切换的玩家发送 `musicKit`、支持的曲目数量 `musi
 参赛者的 `Store` 和观众的 `overlay=tv` 附带可选 `board`，包含 `slot`、`map`、接收者的 `musicKit`、`nevada` 和多人对局的 `ctLoss`、`tLoss`（0 至 4）。缺少字段时省略对应信息。档位只读，沿用 `Wallet.finish` 的结算规则。未改动 `MatchBoard` 二进制格式和协议号。
 
 `RoundDemo` 每 5 tick 重新判断场内观众，暂停时照常检查。仅向符合条件的非参赛者发送 `broadcast=true` 的全图及 `overlay=tv`。全图使用 CT 为 0、T 为 1 的实时点位，不保留消失的点，不启用拾取和双架。转播包含 `paused`、`swapped`、按队内座次计算的 `position` 及存活选手的护甲、资金、生命、持包状态和武器。缺少座次时按记分板顺序排列。离场和结束时同步清空记分板与雷达。
+
+## 赛前配枪与回顾
+
+沿用 Request。starter 查看或选择个人初始枪，startPool、startAllow、startBlock、startReset 只在非比赛期且有 2 级权限时生效。栏号依次为 T 主、T 副、CT 主、CT 副。roomRecords 根据每个请求者的权限和观赛记录过滤。雷达新增 matchId、replayRound 和点位的第五项高度，回放不额外请求敌人位置。烟雾网格边长改为 13 格，客户端与服务端应同时更新。

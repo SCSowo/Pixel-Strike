@@ -78,7 +78,7 @@ public final class ArenaPackets {
     }
     private static int valueLimit(String action) {
         return switch(action) {
-            case "loadout","buy","refund","botAllow","botBlock" -> GunCatalog.MAX_KEY;
+            case "loadout","buy","refund","starter","startAllow","startBlock","botAllow","botBlock" -> GunCatalog.MAX_KEY;
             case "botName" -> 32+BotRoster.NAME_LIMIT;
             case "botPro" -> 32+BotRoster.TEAM_LIMIT;
             default -> 32;
@@ -117,6 +117,7 @@ public final class ArenaPackets {
         if(showSpawns && n.getBoolean("editSpawns")) n.put(SpawnPoints.KEY,n.getCompound(SpawnPoints.KEY));
         else n.remove(SpawnPoints.KEY);
         n.putBoolean("records",!MatchArchive.results(p).isEmpty());
+        if(!RoundDemo.running()) n.putBoolean("roomRecords",MatchArchive.hasRoom(p));
         n.putString("serverBuild",io.github.scsowo.pixelstrike.PixelStrike.BUILD);
         n.putInt("slot",a.selected);
         n.putBoolean("op",p.hasPermissions(2));
@@ -201,13 +202,14 @@ public final class ArenaPackets {
             open(p,""); return;
         }
         switch(m.action) {
+            case "starter","startPool","startAllow","startBlock","startReset" -> { Shop.starter(p,m.action,m.slot,m.value); return; }
             case "botPool","botAllow","botBlock","botAuto" -> { Shop.botPool(p,m.action,m.slot,m.value); return; }
             case "loadout" -> { Shop.loadout(p,m.slot,m.value); return; }
             case "knives","knifeAdd","knifeRemove" -> { KnifeLoadout.request(p,m.action,m.slot,m.value); return; }
-            case "records" -> {
+            case "records","roomRecords" -> {
                 var tag=new CompoundTag();
                 tag.putString("msg","records");
-                tag.put("games",MatchArchive.review(p));
+                tag.put("games",m.action.equals("roomRecords")?MatchArchive.room(p):MatchArchive.review(p));
                 send(p,new Menu(tag)); return;
             }
             case "seat" -> {

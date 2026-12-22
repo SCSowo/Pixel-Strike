@@ -49,7 +49,8 @@ final class PersonalScreen extends Screen {
     static void botRequest(String action,int code,String key) {
         PixelStrikeNetwork.CHANNEL.sendToServer(new ArenaPackets.Request(action,code,key));
     }
-    private boolean botPool() {return "botPool".equals(data.getString("group"));}
+    private boolean botPool() {return starter() || "botPool".equals(data.getString("group"));}
+    private boolean starter() {return data.getString("group").startsWith("start");}
     @Override public boolean isPauseScreen(){return false;}
     @Override public void onClose(){
         if(parent!=null) {minecraft.setScreen(parent);return;}
@@ -78,7 +79,16 @@ final class PersonalScreen extends Screen {
         return super.mouseScrolled(x,y,amount);
     }
     @Override public boolean mouseClicked(double x,double y,int button) {
-        if(review!=null) return button==0 && review.click(localX(x),localY(y));
+        if(review!=null) {
+            double rx=localX(x),ry=localY(y);
+            if(button!=0) return false;
+            if(rx<600 || rx>=628 || ry<69 || ry>=87) return review.click(rx,ry);
+            long id=data.getList("games",Tag.TAG_COMPOUND).getCompound(review.selected()).getLong("matchId");
+            int round=review.selectedRound();
+            if(!TacticalReplay.available(id,round)) return false;
+            minecraft.setScreen(new TacticalReplay(this,id,round));
+            return true;
+        }
         if(button!=0 || click==null) {pendingRemoval=null;return false;}
         var run=click;
         click=null;
@@ -108,6 +118,14 @@ final class PersonalScreen extends Screen {
             pose.translate((width-ReviewPanel.W*s)/2,(height-ReviewPanel.H*s)/2,0);
             pose.scale(s,s,1);
             review.render(new ReviewPainter(g,minecraft),localX(mx),localY(my));
+            click=null;
+            long id=data.getList("games",Tag.TAG_COMPOUND).getCompound(review.selected()).getLong("matchId");
+            int round=review.selectedRound();
+            if(TacticalReplay.available(id,round)) {
+                u=localX(mx);v=localY(my);
+                g.fill(600,69,628,87,u>=600 && u<628 && v>=69 && v<87?0xff454365:0xff312e48);
+                for(int i=0;i<8;i++) g.fill(610+i,73+i/2,611+i,82-i/2,UiStyle.ACCENT);
+            }
             pose.popPose();
             return;
         }
@@ -128,13 +146,15 @@ final class PersonalScreen extends Screen {
     }
     private void bots(GuiGraphics g) {
         int code=data.getInt("code"),side=code/2,group=code%2;
+        String mode=data.getString("group");
+        boolean personal=mode.equals("starter");
         int color=side==0?PINK:BLUE;
-        tab(g,"T",102,8,40,side==0,PINK,()->botRequest("botPool",group,""));
-        tab(g,"CT",145,8,40,side==1,BLUE,()->botRequest("botPool",2+group,""));
-        tab(g,GunEditor.text("primary").getString(),195,8,90,group==0,UiStyle.ACCENT,()->botRequest("botPool",side*2,""));
-        tab(g,GunEditor.text("secondary").getString(),289,8,90,group==1,UiStyle.ACCENT,()->botRequest("botPool",side*2+1,""));
+        tab(g,"T",102,8,40,side==0,PINK,()->botRequest(mode,group,""));
+        tab(g,"CT",145,8,40,side==1,BLUE,()->botRequest(mode,2+group,""));
+        tab(g,GunEditor.text("primary").getString(),195,8,90,group==0,UiStyle.ACCENT,()->botRequest(mode,side*2,""));
+        tab(g,GunEditor.text("secondary").getString(),289,8,90,group==1,UiStyle.ACCENT,()->botRequest(mode,side*2+1,""));
         boolean auto=data.getBoolean("auto");
-        tab(g,GunEditor.text("auto").getString(),388,8,88,auto,UiStyle.ACCENT,()->botRequest("botAuto",code,""));
+        if(!personal) tab(g,GunEditor.text("auto").getString(),388,8,88,auto,UiStyle.ACCENT,()->botRequest(starter()?"startReset":"botAuto",code,""));
         var items=data.getList("items",Tag.TAG_COMPOUND);
         int selectedCount=0;
         for(int i=0;i<items.size();i++) if(items.getCompound(i).getBoolean("allowed")) selectedCount++;
@@ -147,13 +167,13 @@ final class PersonalScreen extends Screen {
             var entry=items.getCompound(page*15+i);
             boolean on=entry.getBoolean("allowed");
             int x=12+i%3*173,y=62+i/3*44;
-            box(g,x,y,169,40,on,color,()->botRequest(on?"botBlock":"botAllow",code,entry.getString("key")));
+            box(g,x,y,169,40,on,color,()->botRequest(personal?"starter":starter()?(on?"startBlock":"startAllow"):(on?"botBlock":"botAllow"),code,entry.getString("key")));
             var stack=ItemStack.of(entry.getCompound("stack"));
             g.renderItem(stack,x+8,y+12);
             String name=stack.getHoverName().getString();
             if(u>=x && u<x+169 && v>=y && v<y+40) itemTip=name+"  /  "+entry.getString("key");
             label(g,fit(name,128),x+32,y+8,128,on?color:TEXT);
-            label(g,"$"+entry.getInt("price"),x+32,y+23,65,PRICE);
+            label(g,starter()?"$0":"$"+entry.getInt("price"),x+32,y+23,65,PRICE);
             var state=GunEditor.text(auto?"auto":on?"on":"off");
             g.drawString(font,state,x+160-font.width(state),y+23,on?color:DIM,false);
         }
@@ -183,7 +203,9 @@ final class PersonalScreen extends Screen {
             int i=item.getInt("slot");
             if(i<0) pool.add(item); else if(i<5) slots[i]=item;
         }
-        label(g,"出战  /  选择槽位",14,43,160,color);
+        label(g,"出战",14,43,44,color);
+        tab(g,"$0  /  "+Component.translatable("pixelstrike.menu.loadout").getString(),59,37,125,false,color,
+                ()->botRequest(parent instanceof ManagementScreen?"startPool":"starter",side*2+1,""));
         label(g,"备选  /  点击替换",202,43,160,TEXT);
         if(parent instanceof ManagementScreen && data.getBoolean("editGuns")) {
             if(data.contains("heldGun")) {

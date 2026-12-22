@@ -48,6 +48,16 @@ public final class GunCatalog extends SavedData {
     }
     void automatic(Pool pool) {if(pools.remove(pool)!=null) setDirty();}
 
+    private final Map<Pool,Set<String>> starters=new EnumMap<>(Pool.class);
+    Set<String> starters(Pool pool) {return Collections.unmodifiableSet(starters.getOrDefault(pool,Set.of()));}
+    void starter(Pool pool,String key,boolean enabled) {
+        if(!validKey(key)) return;
+        var set=starters.computeIfAbsent(pool,k->new LinkedHashSet<>());
+        if(enabled && set.size()>=MAX_GUNS*2) return;
+        if(enabled?set.add(key):set.remove(key)) setDirty();
+    }
+    void resetStarter(Pool pool) {if(starters.remove(pool)!=null) setDirty();}
+
     int reward(String weapon) {
         var e=changes.get(weapon.startsWith("tacz:")?weapon.substring(5):weapon);
         return e!=null && Shop.gunId(e.key).equals(weapon)?e.reward:Wallet.reward(weapon);
@@ -78,7 +88,10 @@ public final class GunCatalog extends SavedData {
     boolean put(Entry e) {
         if(!e.valid() || (changes.size()>=MAX_GUNS && !changes.containsKey(e.key))) return false;
         changes.put(e.key,e);
-        for(var pool:Pool.values()) if(!e.team.isEmpty() && !e.team.equals(pool.team)) select(pool,e.key,false);
+        for(var pool:Pool.values()) if(!e.team.isEmpty() && !e.team.equals(pool.team)) {
+            select(pool,e.key,false);
+            if(starters(pool).contains(e.key)) starter(pool,e.key,false);
+        }
         setDirty();
         return true;
     }
@@ -92,6 +105,8 @@ public final class GunCatalog extends SavedData {
             int reward=n.contains("reward",Tag.TAG_INT)?n.getInt("reward"):Wallet.reward(Shop.gunId(key));
             saved.put(new Entry(key,n.getString("team"),n.getInt("price"),n.getInt("reserve"),reward));
         }
+        for(var pool:Pool.values()) for(var key:tag.getCompound("starters").getList(pool.name(),Tag.TAG_STRING))
+            saved.starter(pool,key.getAsString(),true);
         var pools=tag.getCompound("botPools");
         for(var pool:Pool.values()) for(var v:pools.getList(pool.name(),Tag.TAG_STRING)) {
             String key=v.getAsString();
@@ -121,6 +136,13 @@ public final class GunCatalog extends SavedData {
             if(!choices.isEmpty()) groups.put(pool.name(),choices);
         });
         tag.put("botPools",groups);
+        var defaults=new CompoundTag();
+        starters.forEach((pool,keys)->{
+            var choices=new ListTag();
+            for(String key:keys) choices.add(StringTag.valueOf(key));
+            defaults.put(pool.name(),choices);
+        });
+        tag.put("starters",defaults);
         return tag;
     }
 }

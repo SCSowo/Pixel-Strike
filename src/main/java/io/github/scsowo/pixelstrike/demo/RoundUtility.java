@@ -164,7 +164,7 @@ public final class RoundUtility {
     private static void hurt(ServerLevel level,LivingEntity owner,LivingEntity target,float amount,Kind kind,Vec3 at) {
         if(owner instanceof Guards.Guard bot && !bot.canHit(target)) return;
         if(owner instanceof ServerPlayer player && target!=owner && target instanceof ServerPlayer teammate && RoundDemo.livingAlly(player,teammate.getUUID()))
-            amount*=.33f;
+            amount*=.5f;
         var damage=level.damageSources();
         var base=kind==Kind.HE?damage.explosion(owner,owner):damage.indirectMagic(owner,owner);
         var source=new Damage(base,owner,kind,at);

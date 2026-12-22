@@ -75,9 +75,16 @@ public class GunCatalogTest {
         data.select(T_PRIMARY,"he_grenade",true);
         data.select(CT_PRIMARY,"ump45",true);
         data.select(CT_PISTOL,"cz75",true);
+        data.starter(T_PISTOL,"glock_17",true);
+        data.starter(CT_PRIMARY,"addon:ump45",true);
+        data.starter(T_PISTOL,"m1911",true);
+        data.starter(T_PISTOL,"m1911",false);
         var tag=data.save(new CompoundTag());
         var loaded=GunCatalog.load(tag);
         assert !loaded.isDirty();
+        assert loaded.starters(T_PISTOL).equals(java.util.Set.of("glock_17"));
+        assert loaded.starters(CT_PRIMARY).equals(java.util.Set.of("addon:ump45"));
+        assert loaded.starters(CT_PISTOL).isEmpty();
         assert loaded.reward("tacz:ump45")==0 && loaded.reward("addon:ump45")==16000;
         assert loaded.reward("other:ump45")==300 && loaded.reward("tacz:ai_awp")==100;
         assert loaded.reward("knife")==1500 && loaded.reward("he_grenade")==300;
@@ -93,6 +100,9 @@ public class GunCatalogTest {
         assert loaded.pool(CT_PRIMARY).isEmpty() && loaded.pool(CT_PISTOL).contains("cz75");
         loaded.select(T_PRIMARY,"ak47",false);
         assert loaded.pool(T_PRIMARY).isEmpty();
+        loaded.resetStarter(CT_PRIMARY);
+        assert loaded.starters(CT_PRIMARY).isEmpty() && loaded.starters(T_PISTOL).size()==1;
+        tag.remove("starters");
         tag.remove("botPools");
         tag.getList("guns",net.minecraft.nbt.Tag.TAG_COMPOUND).getCompound(0).remove("reward");
         var legacy=GunCatalog.load(tag);

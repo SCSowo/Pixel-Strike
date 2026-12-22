@@ -192,7 +192,42 @@ public class ArenaScreen extends Screen {
         } else g.drawCenteredString(font,tr("map",slot,n.getString("name")),x+151,y+53,0xe5ecff);
         String msg=n.getString("msg");
         if (!msg.isEmpty()) g.drawCenteredString(font,tr(msg),x+151,y+h-12,0xffdf99);
+        else if(edit() && slot>0 && minecraft.player!=null) {
+            var here=minecraft.player.blockPosition();
+            var first=n.contains("corner")?net.minecraft.core.BlockPos.of(n.getLong("corner")):here;
+            var q=Arena.zone(first,here);
+            String dims=(q[1]-q[0]+1)+" × "+(q[3]-q[2]+1)+" × "+(q[5]-q[4]+1);
+            String end=here.toShortString();
+            g.drawCenteredString(font,n.contains("corner") ? first.toShortString()+" → "+end+"    "+dims : end,
+                    x+151,y+h-12,Arena.valid(q,true)?0x9cddff:0xff8989);
+            if(x>118 || width-x-302>118) zonePreview(g,q,x>118?x-116:x+306,y+55);
+        }
         super.render(g,mx,my,partial);
+        if(edit() && slot>0 && minecraft.player!=null && x<=118 && mx>=x+6 && mx<x+144 && my>=y+90 && my<y+107) {
+            var pos=minecraft.player.blockPosition();
+            zonePreview(g,Arena.zone(n.contains("corner")?net.minecraft.core.BlockPos.of(n.getLong("corner")):pos,pos),x+157,y+98);
+        }
+    }
+    private void zonePreview(GuiGraphics g,int[] candidate,int px,int py) {
+        int minX=candidate[0],maxX=candidate[1],minZ=candidate[4],maxZ=candidate[5];
+        for(String id:Arena.KEYS) {
+            int[] a=n.getIntArray(id);
+            if(a.length!=6) continue;
+            minX=Math.min(minX,a[0]);maxX=Math.max(maxX,a[1]);
+            minZ=Math.min(minZ,a[4]);maxZ=Math.max(maxZ,a[5]);
+        }
+        double scale=100.0/Math.max(1.0+maxX-minX,1.0+maxZ-minZ);
+        g.fill(px,py,px+112,py+112,0xf0111924);
+        for(int i=4;i>=-1;i--) {
+            var a=i<0?candidate:n.getIntArray(Arena.KEYS[i]);
+            if(a.length!=6) continue;
+            int color=switch(i){case 0->T;case 1->CT;case 2,3->0xffffcf74;case 4->0xff637589;default->0xff87f1bd;};
+            int u=px+6+(int)((a[0]-minX)*scale),v=py+6+(int)((a[4]-minZ)*scale);
+            int w=Math.max(2,(int)((a[1]-a[0]+1)*scale)),h=Math.max(2,(int)((a[5]-a[4]+1)*scale));
+            g.fill(u,v,u+w,v+h,0x33000000|(color&0xffffff));
+            g.renderOutline(u,v,w,h,color|0xff000000);
+            if(i>=0 && i<4) g.drawCenteredString(font,Arena.KEYS[i].toUpperCase(java.util.Locale.ROOT),u+w/2,v+h/2-4,color);
+        }
     }
     void spawns() {
         if(!edit() || !n.getBoolean("editSpawns") || openingSpawns) return;
@@ -378,7 +413,11 @@ public class ArenaScreen extends Screen {
             if(!"-".equals(n.getString("team"))) chip(g,12,225,81,"leave",T,()->request("leave",""));
             chip(g,101,225,81,"loadout",ACCENT,()->PersonalScreen.load("CT".equals(n.getString("team"))?30:0,""));
             if(n.getBoolean("records")) chip(g,190,225,81,"review",ACCENT,()->request("records",""));
-            else if(MatchView.reviewable()) chip(g,190,225,81,"review",ACCENT,()->MatchView.review(this));
+            if(n.getBoolean("roomRecords")) {
+                g.fill(389,225,538,244,hover(389,225,149,19)?0xff443d60:0xff242e40);
+                g.drawCenteredString(font,tr("room").getString()+" / "+tr("review").getString(),463,231,ACCENT);
+                hit(389,225,149,19,()->request("roomRecords",""));
+            } else if(!n.getBoolean("records") && MatchView.reviewable()) chip(g,190,225,81,"review",ACCENT,()->MatchView.review(this));
         } else if(ShopScreen.enrolled()) chip(g,12,225,95,"shop",ACCENT,()->request("shop",""));
         if(n.contains("nevada")) musicPicker(g);
     }

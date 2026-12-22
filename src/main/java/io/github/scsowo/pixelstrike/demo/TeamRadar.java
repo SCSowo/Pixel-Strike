@@ -21,15 +21,21 @@ final class TeamRadar {
         return delta.lengthSqr()<=160*160 && facing.dot(delta.normalize())>=0.64;
     }
 
+    private static void capture(CompoundTag data,int round) {
+        data.putInt("round",round);
+        data.putLong("matchId",MatchArchive.matchId());
+        data.putInt("replayRound",round+(RoundDemo.resultPhase()?0:1));
+    }
+
     static void add(ListTag dots,int id,Vec3 pos,int kind) {
-        dots.add(new IntArrayTag(new int[]{id,(int)Math.round(pos.x*8),(int)Math.round(pos.z*8),kind}));
+        dots.add(new IntArrayTag(new int[]{id,(int)Math.round(pos.x*8),(int)Math.round(pos.z*8),kind,(int)Math.round(pos.y*8)}));
     }
 
     // Only RoundDemo's non-participant audience may receive the full set of dots.
     static void broadcast(CompoundTag arena,List<ServerPlayer> audience,ListTag dots,int round) {
         var data=arena.copy();
         data.remove("corner");
-        data.putInt("round",round);
+        capture(data,round);
         data.putBoolean("broadcast",true);
         data.putIntArray("loot",RoundLoot.manualIds());
         data.putBoolean("locked",true);
@@ -75,7 +81,7 @@ final class TeamRadar {
                 add(dots,-1,DemoC4.center(),2);
             var data=arena.copy();
             data.remove("corner");
-            data.putInt("round",round);
+            capture(data,round);
             data.putBoolean("attack",t);
             data.putBoolean("planted",planted);
             data.putBoolean("stacking",TeamStack.active());

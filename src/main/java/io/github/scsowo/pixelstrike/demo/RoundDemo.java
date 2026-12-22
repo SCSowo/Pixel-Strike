@@ -366,7 +366,7 @@ public final class RoundDemo {
 
     private static final Set<UUID> viewers=new HashSet<>();
     static boolean watchingArena(ServerPlayer p) {
-        return running() && !solo && !enrolled(p) && p.serverLevel()==level && (p.getAbilities().flying || p.isSpectator())
+        return running() && !solo && !enrolled(p) && p.serverLevel()==level
                 && Arena.inside(arena.getIntArray("bounds"),p.blockPosition(),true);
     }
     private static void endBroadcast(ServerPlayer p) {
@@ -470,7 +470,9 @@ public final class RoundDemo {
         var star=player(id);
         // Count once per awarded round, before sending a notice to each participant.
         long total=star==null ? stats.row(id).awards+1L : MatchArchive.awardMvp(MatchArchive.profile(star),id);
-        return new Mvp(id,names.get(id),feat,star==null ? Soundtrack.WINDWARD : MusicKit.selected(star),total);
+        var kit=star!=null ? MusicKit.selected(star) :
+                Guards.isBot(id) ? Soundtrack.botAnthem(Guards.skill(id)) : Soundtrack.WINDWARD;
+        return new Mvp(id,names.get(id),feat,kit,total);
     }
 
     private static Component highlight() {
@@ -838,6 +840,7 @@ public final class RoundDemo {
     private static void sendFrag(UUID killer,UUID victim,String weapon) {
         var tag=new CompoundTag();
         tag.putString("overlay","frag");
+        tag.putUUID("victimId",victim);
         tag.putString("killer",names.getOrDefault(killer,"AI"));
         tag.putString("victim",names.getOrDefault(victim,"AI"));
         tag.putBoolean("attack",Boolean.TRUE.equals(teams.get(killer)));
@@ -1017,7 +1020,7 @@ public final class RoundDemo {
         if(clock.phase==PLANTED && DemoC4.ticksLeft()==200) music(Cue.BOMB_TEN);
         if(clock.phase==RESULT) {
             int age=RoundClock.END-clock.remaining;
-            if(age==14 && anthem!=null) for(var listener:level.players()) if(enrolled(listener))
+            if(age==14 && anthem!=null) for(var listener:level.players()) if(enrolled(listener) || watchingArena(listener))
                 MusicKit.anthem(listener,anthem,anthemCounts.get(anthem)%2==0);
             if(age==30) showAce();
             if(age==124 && clock.finished()) for(var listener:level.players())

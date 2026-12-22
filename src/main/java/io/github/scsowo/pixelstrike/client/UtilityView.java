@@ -151,7 +151,7 @@ public final class UtilityView {
             buf.begin(VertexFormat.Mode.QUADS,DefaultVertexFormat.POSITION_COLOR);
             for(var volume:volumes) {
                 var center=volume.cloud.center;
-                if(event.getFrustum()!=null && !event.getFrustum().isVisible(AABB.ofSize(center,11,11,11))) continue;
+                if(event.getFrustum()!=null && !event.getFrustum().isVisible(AABB.ofSize(center,SmokeCloud.SIZE,SmokeCloud.SIZE,SmokeCloud.SIZE))) continue;
                 volume.prepare();
                 var delta=center.subtract(eye);
                 pose.pushPose();

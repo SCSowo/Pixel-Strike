@@ -30,7 +30,7 @@ public final class BotRoster {
     }
     void cycle(String compactId) {
         var bot=bots.get(find(compactId));
-        if(bot!=null) bot.skill=(bot.skill+1)%3;
+        if(bot!=null) bot.skill=(bot.skill+1)%4;
     }
     private static boolean valid(String value,int limit) {
         return value.length()<=limit && value.codePoints().noneMatch(c->c=='§' || Character.isISOControl(c)
