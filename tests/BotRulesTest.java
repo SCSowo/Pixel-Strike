@@ -1,6 +1,16 @@
 package io.github.scsowo.pixelstrike.demo;
 public class BotRulesTest {
     public static void main(String[] args) {
+        var plan=new BotRules.AttackPlan();
+        assert !plan.choose(true,false);
+        assert !plan.choose(false,false);
+        assert plan.choose(false,false);
+        assert plan.choose(false,true);
+        assert !plan.choose(false,true);
+        assert plan.choose(true,true);
+        assert BotRules.postScore(true,2,6,9,true)>BotRules.postScore(true,0,8,8,true);
+        assert BotRules.postScore(true,0,6,9,true)>BotRules.postScore(false,2,8,8,true);
+        assert BotRules.postScore(true,0,8,6,false)>BotRules.postScore(true,2,1,5,false);
         assert BotRules.recoveryCost(10,7,false)>BotRules.recoveryCost(17,0,false);
         assert BotRules.recoveryCost(3,0,true)>BotRules.recoveryCost(90,0,false);
         assert BotRules.recoveryCost(8,0,false)<BotRules.recoveryCost(10,0,false);

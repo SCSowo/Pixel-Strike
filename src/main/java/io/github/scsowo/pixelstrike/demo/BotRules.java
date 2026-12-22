@@ -1,6 +1,24 @@
 package io.github.scsowo.pixelstrike.demo;
 
 final class BotRules {
+    /** One call per round, shared by all attackers. Never commit to the same site three times. */
+    static final class AttackPlan {
+        private boolean b;
+        private int streak;
+        boolean choose(boolean newHalf,boolean rollB) {
+            if(newHalf) streak=0;
+            boolean next=streak>=2 ? !b : rollB;
+            streak=next==b ? streak+1 : 1;
+            return b=next;
+        }
+    }
+
+    static double postScore(boolean visible,int walls,double spacing,double range,boolean planted) {
+        double cover=walls>=2 ? 14 : walls==1 ? 6 : 0;
+        return (visible ? 60 : 0)+cover+Math.min(8,spacing)*2
+                -Math.max(0,4-spacing)*10-Math.abs(range-(planted?8:5));
+    }
+
     static boolean inView(double forward,boolean tracking) {
         return forward>=(tracking?.17:.5);
     }

@@ -121,19 +121,35 @@ public final class RoundUtility {
         return nearest;
     }
 
+    static Vec3 surface(ServerLevel level,BlockPos base) {
+        if(level.isOutsideBuildHeight(base) || !level.hasChunkAt(base)) return null;
+        var state=level.getBlockState(base);
+        if(state.isAir()) return null;
+        var shape=state.getCollisionShape(level,base);
+        if(shape.isEmpty()) shape=state.getShape(level,base);
+        double top=shape.isEmpty()?1:shape.max(Direction.Axis.Y);
+        var point=Vec3.atBottomCenterOf(base).add(0,top+.08,0);
+        var cell=BlockPos.containing(point);
+        if(level.isOutsideBuildHeight(cell) || !level.noCollision(new AABB(point,point).inflate(.025))) return null;
+        return point;
+    }
+
+    // Cross the higher of the two faces. A direct diagonal ray would hit every upward step.
+    static boolean clearStep(ServerLevel level,LivingEntity owner,Vec3 a,Vec3 b) {
+        double y=Math.max(a.y,b.y);
+        var start=new Vec3(a.x,y,a.z);
+        var end=new Vec3(b.x,y,b.z);
+        return clip(level,a,start,owner).getType()==HitResult.Type.MISS
+                && clip(level,start,end,owner).getType()==HitResult.Type.MISS
+                && clip(level,end,b,owner).getType()==HitResult.Type.MISS;
+    }
+
     private static void ignite(ServerLevel level,LivingEntity owner,Vec3 at) {
-        var seed=BlockPos.containing(at);
-        for(int x=-3;x<=3;x++) for(int z=-3;z<=3;z++) {
-            if(x*x+z*z>9 || fire.size()>=256) continue;
-            var start=Vec3.atCenterOf(seed.offset(x,0,z)).add(0,.5,0);
-            if(!level.hasChunkAt(BlockPos.containing(start))) continue;
-            var hit=clip(level,start,start.add(0,-3,0),owner);
-            if(hit.getType()!=HitResult.Type.BLOCK || hit.getDirection()!=Direction.UP) continue;
-            var point=hit.getLocation().add(0,.08,0);
+        var points=FlameSpread.from(at,base->inArena(level,base)?surface(level,base):null,
+                (a,b)->!smothered(b) && clearStep(level,owner,a,b));
+        for(var point:points) {
             var cell=BlockPos.containing(point);
-            if(!open(level,cell) || smothered(point)
-                    || clip(level,at,point,owner).getType()!=HitResult.Type.MISS) continue;
-            fire.put(cell,new Flame(owner,point,time+140));
+            if(fire.size()<1024 || fire.containsKey(cell)) fire.put(cell,new Flame(owner,point,time+140));
         }
     }
 
@@ -290,6 +306,10 @@ public final class RoundUtility {
         for(var cloud:smoke) clouds.add(cloud.save());
         tag.put("clouds",clouds);
         tag.putLongArray("fire",fire.keySet().stream().mapToLong(BlockPos::asLong).toArray());
+        byte[] heights=new byte[fire.size()];
+        int i=0;
+        for(var f:fire.values()) heights[i++]=(byte)Math.round((f.pos.y-Math.floor(f.pos.y))*255);
+        tag.putByteArray("fireY",heights);
         var throwsList=new ListTag();
         for(var projectile:flying) {
             var t=projectile.flight;

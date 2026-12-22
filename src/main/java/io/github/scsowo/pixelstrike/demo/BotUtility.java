@@ -25,7 +25,7 @@ final class BotUtility {
     static double clearance(Kind kind) {
         return switch(kind) {
             case HE -> 8;
-            case FIRE -> 5;
+            case FIRE -> FlameSpread.RADIUS+2;
             case FLASH -> 19;
             case SMOKE -> 0;
         };

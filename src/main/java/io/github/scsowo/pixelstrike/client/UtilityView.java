@@ -28,7 +28,7 @@ public final class UtilityView {
     private record Flight(ItemStack stack,Vec3 pos,Vec3 velocity,int age) {}
     private static final List<Flight> flights=new ArrayList<>();
     private static final List<FogVolume> volumes=new ArrayList<>();
-    private static long[] flames=new long[0];
+    private static Vec3[] flames=new Vec3[0];
     private static ClientLevel world;
     private static long received,animated;
     private static int flash;
@@ -37,7 +37,7 @@ public final class UtilityView {
         world=null;
         flights.clear();
         volumes.clear();
-        flames=new long[0];
+        flames=new Vec3[0];
         flash=0;
     }
 
@@ -47,7 +47,13 @@ public final class UtilityView {
         flights.clear();
         received=animated=world.getGameTime();
         flash=data.getInt("flash");
-        flames=data.getLongArray("fire");
+        var cells=data.getLongArray("fire");
+        var heights=data.getByteArray("fireY");
+        flames=new Vec3[cells.length];
+        for(int i=0;i<cells.length;i++) {
+            double offset=i<heights.length?Byte.toUnsignedInt(heights[i])/255.0:.08;
+            flames[i]=Vec3.atBottomCenterOf(BlockPos.of(cells[i])).add(0,offset,0);
+        }
         for(var n:data.getList("throws",Tag.TAG_COMPOUND)) {
             if(flights.size()>=24) break;
             var t=(CompoundTag)n;
@@ -82,11 +88,10 @@ public final class UtilityView {
             for(var volume:volumes) volume.tick();
         }
         var rng=world.random;
-        for(long value:flames) {
-            var p=BlockPos.of(value);
-            world.addParticle(ParticleTypes.FLAME,p.getX()+rng.nextDouble(),p.getY()+.08,
-                    p.getZ()+rng.nextDouble(),0,.035+rng.nextDouble()*.045,0);
-            if(rng.nextInt(7)==0) world.addParticle(ParticleTypes.SMOKE,p.getX()+.5,p.getY()+.35,p.getZ()+.5,0,.09,0);
+        for(var p:flames) {
+            world.addParticle(ParticleTypes.FLAME,p.x-.5+rng.nextDouble(),p.y,
+                    p.z-.5+rng.nextDouble(),0,.035+rng.nextDouble()*.045,0);
+            if(rng.nextInt(7)==0) world.addParticle(ParticleTypes.SMOKE,p.x,p.y+.27,p.z,0,.09,0);
         }
     }
 
@@ -104,8 +109,8 @@ public final class UtilityView {
 
     static boolean burning(Vec3 pos) {
         if(world==null || world!=Minecraft.getInstance().level) return false;
-        for(long cell:flames) {
-            if(pos.distanceToSqr(BlockPos.getX(cell)+.5,BlockPos.getY(cell)+.08,BlockPos.getZ(cell)+.5)<1.8)
+        for(var cell:flames) {
+            if(pos.distanceToSqr(cell)<1.8)
                 return true;
         }
         return false;

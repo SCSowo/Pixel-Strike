@@ -691,6 +691,7 @@ public final class RoundDemo {
             p.clearFire();
         });
         if (swap || clock.tScore+clock.ctScore==0) Shop.beginHalf(level,spawns.keySet());
+        Guards.plan(level,arena,swap || clock.tScore+clock.ctScore==0);
         for(var id:Guards.ids) Guards.spawn(level,id,teams.get(id),spawns.get(id),arena,names.get(id));
         RoundLoot.start(level);
         for(var p:level.players()) if(enrolled(p)) Shop.prepare(p);
