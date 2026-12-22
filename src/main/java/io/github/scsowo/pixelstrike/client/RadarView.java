@@ -141,10 +141,10 @@ public final class RadarView {
         if(e.phase!=TickEvent.Phase.END) return;
         var mc=Minecraft.getInstance();
         ShopScreen.tick(mc);
-        SpawnScreen.tickPreview(mc);
+        SpawnPanel.tickPreview(mc);
         ZonePreview.tick(mc);
         while(ArenaKeys.MENU.consumeClick()) if(mc.player!=null && mc.screen==null
-                && !SpawnScreen.resume(mc) && !ZonePreview.resume(mc))
+                && !SpawnPanel.resume(mc) && !ZonePreview.resume(mc))
             PixelStrikeNetwork.CHANNEL.sendToServer(new ArenaPackets.Request("open",0,""));
         if(world==null) return;
         if(world!=mc.level || (!ShopScreen.paused() && world.getGameTime()-received>30)) {clear();return;}

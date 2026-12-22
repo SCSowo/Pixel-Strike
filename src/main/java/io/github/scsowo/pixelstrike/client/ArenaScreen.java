@@ -51,27 +51,23 @@ public class ArenaScreen extends MenuPage {
             return;
         }
         if("spawnPoll".equals(n.getString("msg"))) {
-            SpawnScreen.poll(n);
+            SpawnPanel.poll(n);
             return;
         }
         if(n.contains(SpawnPoints.KEY,Tag.TAG_COMPOUND)) {
-            if(mc.screen instanceof SpawnScreen editor && editor.valid(n)) editor.refresh(n);
-            else if(mc.screen instanceof ManagementScreen a && a.openingSpawns
-                    && a.slot==n.getInt("slot") && a.edit()) {
-                a.openingSpawns=false;
-                mc.setScreen(new SpawnScreen(a,n));
-            }
+            if(mc.screen instanceof ManagementScreen a && a.points!=null && a.points.valid(n))
+                a.points.refresh(n);
             return;
         }
         if("poll".equals(n.getString("msg"))) {
-            SpawnScreen.poll(n);
+            SpawnPanel.poll(n);
             boolean lost=manager!=null && !n.getBoolean("op");
             boolean playing=n.getBoolean("active") && ShopScreen.enrolled();
             if(lost || (mc.screen instanceof ArenaScreen && manager==null && n.getBoolean("op"))
                     || (manager!=null && n.getBoolean("active") && (manager.rules || mc.screen instanceof BotNameScreen || mc.screen instanceof PersonalScreen))
                     || (mc.screen instanceof MapScreen picker && !picker.refresh(n))
                     || (mc.screen instanceof BotNameScreen editor && !editor.valid(n))
-                    || (mc.screen instanceof SpawnScreen spawns && !spawns.valid(n))
+                    || (manager!=null && manager.points!=null && !manager.points.valid(n))
                     || (manager!=null && manager.rules && manager.slot!=n.getInt("slot"))) {
                 n.putString("msg","");
                 mc.setScreen(playing?null:next(n,null));
@@ -110,7 +106,7 @@ public class ArenaScreen extends MenuPage {
     }
     boolean edit() { return this instanceof ManagementScreen && n.getBoolean("op") && !n.getBoolean("active"); }
     private boolean naming() { return edit() && n.contains("lineups",Tag.TAG_LIST); }
-    boolean rules,mapSettings,openingSpawns;
+    boolean rules,mapSettings;
     private boolean musicOpen;
     private int age;
     private record Hit(int x,int y,int w,int h,Runnable action) {}
@@ -126,7 +122,6 @@ public class ArenaScreen extends MenuPage {
     void page(boolean settings,boolean map) {
         rules=settings;
         mapSettings=map;
-        openingSpawns=false;
         hits.clear();
         n.putString("msg","");
         rebuildWidgets();
@@ -143,11 +138,6 @@ public class ArenaScreen extends MenuPage {
     @Override void renderPage(GuiGraphics g,int mx,int my,float partial) {
         if(rules) {super.renderPage(g,mx,my,partial);return;}
         room(g,mx,my);
-    }
-    void spawns() {
-        if(!edit() || !n.getBoolean("editSpawns") || openingSpawns) return;
-        openingSpawns=true;
-        request("spawnList","");
     }
     boolean hover(int x,int y,int w,int h) {
         return mouseX>=x && mouseX<x+w && mouseY>=y && mouseY<y+h;

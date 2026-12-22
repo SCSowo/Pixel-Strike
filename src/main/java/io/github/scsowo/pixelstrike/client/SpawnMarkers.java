@@ -55,7 +55,7 @@ public final class SpawnMarkers {
     @SubscribeEvent public static void render(RenderLevelStageEvent event) {
         if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_PARTICLES) return;
         var mc=Minecraft.getInstance();
-        var editor=SpawnScreen.preview(mc);
+        var editor=SpawnPanel.preview(mc);
         if(editor==null || editor.markers().isEmpty() || mc.options.hideGui) return;
         var eye=event.getCamera().getPosition();
         var markers=new ArrayList<>(editor.markers());
@@ -185,7 +185,7 @@ public final class SpawnMarkers {
 
     @SubscribeEvent public static void hint(RenderGuiEvent.Post event) {
         var mc=Minecraft.getInstance();
-        if(mc.screen!=null || mc.options.hideGui || SpawnScreen.preview(mc)==null) return;
+        if(mc.screen!=null || mc.options.hideGui || SpawnPanel.preview(mc)==null) return;
         var g=event.getGuiGraphics();
         var key=ArenaKeys.MENU.getTranslatedKeyMessage();
         var title=ArenaScreen.tr("spawns");

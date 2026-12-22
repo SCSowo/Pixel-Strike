@@ -4,7 +4,7 @@
 
 |任务|服务端 demo|客户端 client|
 |---|---|---|
-|房间和回合|Arena、SpawnPoints、RoundDemo、RoundClock|MenuPage、ArenaScreen、ManagementScreen、MapScreen、ZoneMap、ZonePreview、SpawnScreen、SpawnMarkers、RoundBanner|
+|房间和回合|Arena、SpawnPoints、RoundDemo、RoundClock|MenuPage、ArenaScreen、ManagementScreen、MapScreen、ZoneMap、ZonePreview、SpawnPanel、SpawnMarkers、RoundBanner|
 |战术雷达与选图预览|TeamRadar、RadarPreviews、RadarChunk、RadarFloor（两端共用）|RadarView、RadarWindow、MapRadar|
 |安放与拆除|DemoC4、Defuse、HoldClock|DefusePanel、ObjectiveView|
 |爆炸和恢复|ExplosionEngine、GlassRound|ClientFx、GlassFx|

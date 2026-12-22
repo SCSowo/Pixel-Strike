@@ -29,14 +29,26 @@ public final class SpawnPointsGameTest {
         }
         var a=new Spawn(Vec3.atBottomCenterOf(t).add(.45,0,0),37.25f,-8.5f);
         var b=new Spawn(Vec3.atBottomCenterOf(ct).add(.25,0,0),-112,19);
+        map.putIntArray("a",Arena.zone(t.south(),t.south().east()));
+        map.putIntArray("b",Arena.zone(ct.north(),ct.north().east()));
+        UUID p=UUID.randomUUID(),q=UUID.randomUUID(),r=UUID.randomUUID();
+        var roster=Map.of(p,true,q,true,r,false);
+        var slots=new Arena();
+        slots.editSlot(1);
+        slots.store(map);
+        var saved=Arena.load(slots.save(new CompoundTag())).current();
+        h.assertTrue(Arena.ready(saved) && !saved.contains(SpawnPoints.KEY),"map without fixed points not playable");
+        h.assertTrue(SpawnPoints.EMPTY.draw(world,saved,roster,false).size()==3,"automatic spawns without a list");
+        h.assertTrue(SpawnPoints.edit(world,saved,"spawnAdd","t:0:0",a).equals("saved"),"optional T point");
+        h.assertTrue(SpawnPoints.edit(world,saved,"spawnRemove","t:0:1",a).equals("saved"),"remove last T point");
+        h.assertTrue(Arena.ready(saved) && !SpawnPoints.configured(saved.getCompound(SpawnPoints.KEY)),
+                "empty point list invalidated the map");
         h.assertTrue(SpawnPoints.edit(world,map,"spawnAdd","t:0:0",a).equals("saved"),"T add");
         h.assertTrue(SpawnPoints.edit(world,map,"spawnAdd","ct:0:1",a).equals("spawn_zone"),"wrong side");
         var overlap=new Spawn(a.pos().add(.1,0,0),0,0);
         h.assertTrue(SpawnPoints.edit(world,map,"spawnAdd","t:1:1",overlap).equals("spawn_overlap"),"adjacent overlapping boxes");
         h.assertTrue(SpawnPoints.edit(world,map,"spawnAdd","ct:0:1",b).equals("saved"),"CT add");
         var data=map.getCompound(SpawnPoints.KEY);
-        UUID p=UUID.randomUUID(),q=UUID.randomUUID(),r=UUID.randomUUID();
-        var roster=Map.of(p,true,q,true,r,false);
         for(boolean swap:List.of(false,true)) {
             var draw=SpawnPoints.available(world,map,data).draw(world,map,roster,swap);
             h.assertTrue(draw.size()==3 && draw.containsValue(a) && draw.containsValue(b),"lost fixed point");
