@@ -99,10 +99,25 @@ public final class PixelStrike {
     public void onInteract(net.minecraftforge.event.entity.player.PlayerInteractEvent event) {
         if(event instanceof net.minecraftforge.event.entity.player.PlayerInteractEvent.RightClickBlock click
                 && click.getEntity() instanceof ServerPlayer player && RoundDemo.protectedAt(player,click.getPos()))
+        {
             click.setUseBlock(net.minecraftforge.eventbus.api.Event.Result.DENY);
+            // Adventure mode checks CanPlaceOn before dispatching Item.useOn.
+            if(RoundDemo.participant(player) && !player.isSpectator() && !RoundDemo.halftime()
+                    && !RoundDemo.paused() && click.getItemStack().getItem() instanceof io.github.scsowo.pixelstrike.demo.C4Item bomb) {
+                click.setCancellationResult(bomb.useOn(new net.minecraft.world.item.context.UseOnContext(
+                        player,click.getHand(),click.getHitVec())));
+                click.setCanceled(true);
+                return;
+            }
+        }
         if (event.isCancelable() && event.getEntity() instanceof ServerPlayer p
                 && (RoundDemo.paused() || RoundDemo.halftime() || p.isSpectator())
                 && RoundDemo.participant(p)) event.setCanceled(true);
+    }
+
+    @SubscribeEvent
+    public void onHeal(net.minecraftforge.event.entity.living.LivingHealEvent event) {
+        if(event.getEntity() instanceof ServerPlayer p && RoundDemo.participant(p)) event.setCanceled(true);
     }
 
     @SubscribeEvent

@@ -14,6 +14,9 @@ public final class RoundClock {
         return phase==Phase.LIVE || phase==Phase.PLANTED ||
                 (phase==Phase.RESULT && remaining>0 && !finished() && !halftime(solo));
     }
+    public boolean pickupWindow(boolean solo,boolean equipment) {
+        return phase==Phase.READY || (combat(solo) && (phase!=Phase.RESULT || equipment));
+    }
     public boolean plantWindow(boolean solo) {
         return phase==Phase.LIVE || (phase==Phase.RESULT && result==Outcome.CT_OUT && combat(solo));
     }

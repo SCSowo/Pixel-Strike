@@ -30,7 +30,7 @@ public final class BotRoster {
     }
     void cycle(String compactId) {
         var bot=bots.get(find(compactId));
-        if(bot!=null) bot.skill=(bot.skill+1)%3;
+        if(bot!=null) bot.skill=(bot.skill+1)%4;
     }
     private static boolean valid(String value,int limit) {
         return value.length()<=limit && value.codePoints().noneMatch(c->c=='§' || Character.isISOControl(c)
@@ -84,7 +84,7 @@ public final class BotRoster {
             var bot=bots.get(seats[first+i]);
             if(bot==null || bot.manual) continue;
             bot.name=switch(action) {
-                case "botRandom" -> names.remove(names.size()-1);
+                case "botRandom" -> names.isEmpty()?"":names.remove(names.size()-1);
                 case "botPro" -> lineup.get(i);
                 default -> "";
             };

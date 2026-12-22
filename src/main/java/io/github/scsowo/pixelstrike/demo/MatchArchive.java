@@ -10,6 +10,30 @@ public final class MatchArchive {
     private static final String KEY="pixelstrike:results";
     private static final String MVP_TOTAL="pixelstrike:mvp_total";
     private static long start;
+    static long matchId() {return start;}
+    private static final String WATCHED="pixelstrike:watched";
+
+    static void remember(ListTag games,CompoundTag game) {
+        games.add(0,game);
+        while(games.size()>12) games.remove(games.size()-1);
+    }
+    private static boolean allowed(ServerPlayer p,CompoundTag game) {
+        if(p.hasPermissions(2)) return true;
+        for(long id:profile(p).getLongArray(WATCHED)) if(id==game.getLong("matchId")) return true;
+        return false;
+    }
+    public static boolean hasRoom(ServerPlayer p) {
+        for(var entry:Arena.get(p.serverLevel()).completed)
+            if(allowed(p,(CompoundTag)entry)) return true;
+        return false;
+    }
+    public static ListTag room(ServerPlayer p) {
+        var maps=Arena.get(p.serverLevel());
+        var games=new ListTag();
+        for(var entry:maps.completed) if(allowed(p,(CompoundTag)entry)) games.add(entry);
+        return review(games,maps);
+    }
+
     private static int slot;
     private static CompoundTag first;
     private static boolean saved;
@@ -76,8 +100,7 @@ public final class MatchArchive {
         // Migrate even non-winners before the oldest result rolls out.
         mvpTotal(profile,owner);
         var history=profile.getList(KEY,Tag.TAG_COMPOUND);
-        history.add(0,game);
-        while(history.size()>12) history.remove(history.size()-1);
+        remember(history,game);
         profile.put(KEY,history);
     }
 
@@ -138,6 +161,18 @@ public final class MatchArchive {
             list.add(n);
         }
         game.put("rows",list);
+        game.putLong("matchId",start);
+        game.putInt("self",-1);
+        var maps=Arena.get(level);
+        remember(maps.completed,game);
+        maps.setDirty();
+        for(var viewer:level.players()) if(RoundDemo.watchingArena(viewer)) {
+            var data=profile(viewer);
+            long[] old=data.getLongArray(WATCHED),ids=new long[Math.min(12,old.length+1)];
+            ids[0]=start;
+            System.arraycopy(old,0,ids,1,ids.length-1);
+            data.putLongArray(WATCHED,ids);
+        }
         for(int i=0;i<rows.size();i++) {
             var p=level.getPlayerByUUID(rows.get(i).id());
             if(!(p instanceof ServerPlayer player)) continue;

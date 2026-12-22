@@ -64,7 +64,7 @@ final class TaczRoundEvents {
                     if(victim instanceof ServerPlayer p && RoundDemo.participant(p) && RoundDemo.inPlay(p)) {
                         if(a instanceof Guards.Guard && team==RoundDemo.attacker(p)) {set.invoke(e,0f);return;}
                         DamageReport.shot((net.minecraft.world.entity.Entity)bullet.invoke(e),a,p,gun.invoke(e).toString(),critical);
-                        if(a!=p && team==RoundDemo.attacker(p)) base*=.33f;
+                        if(a!=p && team==RoundDemo.attacker(p)) base*=.5f;
                         set.invoke(e,Shop.mitigate(p,base,critical));
                     } else if(victim instanceof Guards.Guard g && g.t!=team && RoundDemo.botPlay()) {
                         DamageReport.shot((net.minecraft.world.entity.Entity)bullet.invoke(e),a,g,gun.invoke(e).toString(),critical);

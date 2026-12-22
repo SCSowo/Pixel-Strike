@@ -187,7 +187,7 @@ public final class SpawnMarkers {
         var mc=Minecraft.getInstance();
         if(mc.screen!=null || mc.options.hideGui || SpawnScreen.preview(mc)==null) return;
         var g=event.getGuiGraphics();
-        var key=ArenaKeys.MENU.getTranslatedKeyMessage();
+        var key=ArenaKeys.MANAGE.getTranslatedKeyMessage();
         var title=ArenaScreen.tr("spawns");
         int w=mc.font.width(key)+mc.font.width(title)+24;
         int x=(g.guiWidth()-w)/2;

@@ -41,7 +41,7 @@ final class TeamLabels {
         }
     }
 
-    static void draw(GuiGraphics g,Font font) {
+    static void draw(GuiGraphics g,Font font,int headerHeight) {
         if(frame.isEmpty()) return;
         var labels=new ArrayList<>(frame.values());
         labels.sort(Comparator.comparingInt(Tag::y).reversed().thenComparingInt(Tag::x));
@@ -51,7 +51,7 @@ final class TeamLabels {
             int width=font.width(tag.name)+font.width(health)+15;
             int x=Math.max(1,Math.min(tag.x-width/2,g.guiWidth()-width-1));
             var box=new Box(x,tag.y-HEIGHT-6,width).above(placed);
-            if(box.y<0) continue;
+            if(box.y<headerHeight) continue;
             placed.add(box);
             placed.sort(Comparator.comparingInt(Box::y).reversed());
             int y=box.y;

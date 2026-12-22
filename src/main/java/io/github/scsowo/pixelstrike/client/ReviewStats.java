@@ -5,7 +5,7 @@ import net.minecraft.nbt.CompoundTag;
 
 /** Part 0 = match, 1/2 = halves. Round numbers are one-based, zero means no filter. */
 final class ReviewStats {
-    // Seats 0..4 start on attack. The archive stores the final side of each
+    // Team A starts on attack. The archive stores the final side of each
     // player and the scores after RoundClock.switchSides exchanged the totals.
     enum Team {
         A,B;

@@ -4,6 +4,8 @@ import io.github.scsowo.pixelstrike.PixelStrike;
 import io.github.scsowo.pixelstrike.demo.SpawnPoints.Spawn;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.GameType;
 import io.github.scsowo.pixelstrike.demo.KitScore.Cue;
 import net.minecraft.world.phys.Vec3;
 import java.util.*;
@@ -38,28 +40,36 @@ public final class RoundDemo {
         return t==null ? "-" : t ? "T" : "CT";
     }
     public static int count(boolean t) { return (int)teams.values().stream().filter(v->v==t).count(); }
-    private static final UUID[] seats=new UUID[10];
+    private static UUID[] seats=new UUID[MatchSeats.PAGE];
+    public static int teamSize() {return seats.length/2;}
+    public static boolean teamSize(int size) {
+        if(running()) return false;
+        var next=MatchSeats.resize(seats,size);
+        if(next==null) return false;
+        seats=next;
+        return true;
+    }
     public static UUID seat(int i) {
         return seats[i];
     }
     public static void withdraw(ServerPlayer p) {
         if(running()) return;
         teams.remove(p.getUUID());
-        for(int i=0;i<10;i++) if(p.getUUID().equals(seats[i])) seats[i]=null;
+        for(int i=0;i<seats.length;i++) if(p.getUUID().equals(seats[i])) seats[i]=null;
     }
     public static boolean move(ServerPlayer p,int i) {
-        if(running() || i<0 || i>=10 || seats[i]!=null) return false;
+        if(running() || i<0 || i>=seats.length || seats[i]!=null) return false;
         withdraw(p);
         seats[i]=p.getUUID();
-        teams.put(seats[i],i<5);
+        teams.put(seats[i],MatchSeats.attacker(i));
         return true;
     }
     public static void bot(int i,boolean add) {
-        if(running() || i<0 || i>=10) return;
+        if(running() || i<0 || i>=seats.length) return;
         if(add && seats[i]==null) {
             seats[i]=UUID.randomUUID();
             Guards.roster.add(seats[i]);
-            teams.put(seats[i],i<5);
+            teams.put(seats[i],MatchSeats.attacker(i));
         } else if(!add && Guards.ids.remove(seats[i])) {
             teams.remove(seats[i]);
             seats[i]=null;
@@ -82,9 +92,7 @@ public final class RoundDemo {
         if(!running()) switchTeams();
     }
     private static void switchTeams() {
-        for(int i=0;i<5;i++){
-            UUID id=seats[i]; seats[i]=seats[i+5]; seats[i+5]=id;
-        }
+        MatchSeats.swap(seats);
         teams.replaceAll((id,t)->!t);
     }
     static boolean arenaGlass(ServerLevel world,BlockPos pos) {
@@ -129,7 +137,30 @@ public final class RoundDemo {
     private static final Map<UUID,Vec3> anchors=new HashMap<>();
     public static boolean paused() { return pause.active(); }
 
-    private static final Map<UUID,net.minecraft.world.level.GameType> playModes=new HashMap<>();
+    // The death camera returns to the in-match mode. The lobby mode must also survive offline stops.
+    private static final Map<UUID,GameType> playModes=new HashMap<>();
+    private static final String ORIGINAL_MODE="pixelstrike:original_game_mode";
+    private static boolean enterMatchMode(ServerPlayer player) {
+        var original=player.gameMode.getGameModeForPlayer();
+        var mode=solo && original!=GameType.SPECTATOR?original:GameType.ADVENTURE;
+        if(original!=mode) {
+            player.setCamera(player);
+            if(!player.setGameMode(mode)) return false;
+            var root=player.getPersistentData();
+            var saved=root.getCompound(Player.PERSISTED_NBT_TAG);
+            saved.putInt(ORIGINAL_MODE,original.getId());
+            root.put(Player.PERSISTED_NBT_TAG,saved);
+        }
+        playModes.put(player.getUUID(),mode);
+        return true;
+    }
+    private static void restoreMode(ServerPlayer player) {
+        var saved=player.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG);
+        if(!saved.contains(ORIGINAL_MODE)) return;
+        var original=GameType.byId(saved.getInt(ORIGINAL_MODE));
+        if(player.gameMode.getGameModeForPlayer()==original || player.setGameMode(original))
+            saved.remove(ORIGINAL_MODE);
+    }
     public static boolean blockManualSpectator(ServerPlayer p) {
         return participant(p) && !out.contains(p.getUUID());
     }
@@ -230,6 +261,8 @@ public final class RoundDemo {
     public static void reconnect(ServerPlayer p) {
         if(!participant(p) || !out.contains(p.getUUID())) exitWatch(p);
         else { watching.remove(p.getUUID()); changed=true; }
+        if(!participant(p)) restoreMode(p);
+        else if(!out.contains(p.getUUID())) p.setGameMode(playModes.get(p.getUUID()));
         if (participant(p) && paused()) {
             pause.reconnect(p.getUUID());
             changed=true;
@@ -287,7 +320,11 @@ public final class RoundDemo {
         var info=new CompoundTag();
         MatchArchive.putMap(info,arena);
         MusicKit.selected(viewer).write(info);
-        if(!solo) Shop.lossLevels(info,teams);
+        if(!solo) {
+            Shop.lossLevels(info,teams);
+            info.putInt("teamSize",teamSize());
+        }
+        info.put("cash",Shop.boardCash(teams,viewer.getUUID(),watchingArena(viewer)));
         return info;
     }
 
@@ -317,7 +354,7 @@ public final class RoundDemo {
             Director.cut(teams.get(victim.getUUID()),id);
             kills.merge(id,1,Integer::sum);
             String weapon=DamageReport.last(victim.getUUID());
-            income(id,Wallet.reward(weapon),"击败敌人");
+            income(id,Shop.killReward(weapon),"击败敌人");
             sendFrag(id,victim.getUUID(),weapon);
             if (RoundLoot.carries(victim)) carrierKills.merge(id,1,Integer::sum);
         }
@@ -329,7 +366,7 @@ public final class RoundDemo {
 
     private static final Set<UUID> viewers=new HashSet<>();
     static boolean watchingArena(ServerPlayer p) {
-        return running() && !solo && !enrolled(p) && p.serverLevel()==level && (p.getAbilities().flying || p.isSpectator())
+        return running() && !solo && !enrolled(p) && p.serverLevel()==level
                 && Arena.inside(arena.getIntArray("bounds"),p.blockPosition(),true);
     }
     private static void endBroadcast(ServerPlayer p) {
@@ -355,13 +392,12 @@ public final class RoundDemo {
         data.putBoolean("paused",paused());
         var dots=new net.minecraft.nbt.ListTag();
         // Keep lobby order even when TAB re-sorts by damage or a player is eliminated.
-        int position=0;
+        int tPosition=0,ctPosition=0;
         for(int i=0;i<seats.length;i++) {
-            if(i==5) position=0;
             UUID id=seats[i];
             if(id==null || !spawns.containsKey(id)) continue;
             var row=new CompoundTag();
-            row.putInt("position",position++);
+            row.putInt("position",MatchSeats.attacker(i)?tPosition++:ctPosition++);
             data.put(id.toString(),row);
             net.minecraft.world.entity.LivingEntity e=Guards.isBot(id)?Guards.body(id):player(id);
             if(e==null || e.level()!=level || !e.isAlive() || out.contains(id)) continue;
@@ -434,7 +470,9 @@ public final class RoundDemo {
         var star=player(id);
         // Count once per awarded round, before sending a notice to each participant.
         long total=star==null ? stats.row(id).awards+1L : MatchArchive.awardMvp(MatchArchive.profile(star),id);
-        return new Mvp(id,names.get(id),feat,star==null ? Soundtrack.WINDWARD : MusicKit.selected(star),total);
+        var kit=star!=null ? MusicKit.selected(star) :
+                Guards.isBot(id) ? Soundtrack.botAnthem(Guards.skill(id)) : Soundtrack.WINDWARD;
+        return new Mvp(id,names.get(id),feat,kit,total);
     }
 
     private static Component highlight() {
@@ -480,7 +518,7 @@ public final class RoundDemo {
     public static int assign(ServerPlayer p, boolean attacker) {
         if (running()) return 0;
         if(Objects.equals(teams.get(p.getUUID()),attacker)) return 1;
-        for(int i=attacker?0:5;i<(attacker?5:10);i++) if(move(p,i)) return 1;
+        for(int i=0;i<seats.length;i++) if(MatchSeats.attacker(i)==attacker && move(p,i)) return 1;
         return 0;
     }
 
@@ -517,7 +555,7 @@ public final class RoundDemo {
                 continue;
             }
             ServerPlayer p = world.getServer().getPlayerList().getPlayer(id);
-            if (p==null || !p.isAlive() || p.isSpectator() || (!solo && p.isCreative()) || p.serverLevel()!=world) {
+            if (p==null || !p.isAlive() || p.serverLevel()!=world) {
                 spawns.clear();
                 return "failed";
             }
@@ -564,10 +602,16 @@ public final class RoundDemo {
         }
         level = world;
         for(var id:spawns.keySet()) if(!Guards.ids.contains(id)) {
-            var p=player(id);
-            playModes.put(id,p.gameMode.getGameModeForPlayer());
-            if(!solo) RoundLoot.stash(p);
+            if(!enterMatchMode(player(id))) {
+                for(var changed:playModes.keySet()) restoreMode(player(changed));
+                playModes.clear();
+                spawns.clear();
+                afterHalf.clear();
+                level=null;
+                return "failed";
+            }
         }
+        if(!solo) for(var id:playModes.keySet()) RoundLoot.stash(player(id));
         BehaviorLog.start(world,maps.selected,solo);
         clock = new RoundClock();
         MatchArchive.begin(maps.selected);
@@ -658,10 +702,9 @@ public final class RoundDemo {
         return p!=null && p.serverLevel()==level && spawns.containsKey(p.getUUID());
     }
 
-    static boolean canTakeLoot(ServerPlayer p) {
+    static boolean canTakeLoot(ServerPlayer p,boolean equipment) {
         return participant(p) && !paused() && !out.contains(p.getUUID()) && p.isAlive()
-                && !p.isSpectator() && clock.phase!=RESULT
-                && (clock.phase==READY || clock.combat(solo));
+                && !p.isSpectator() && clock.pickupWindow(solo,equipment);
     }
 
     public static boolean halftime() { return clock.halftime(solo); }
@@ -702,7 +745,10 @@ public final class RoundDemo {
 
     private static void announce(ServerLevel world, Notice notice) {
         for (var p : world.players()) {
-            if (running() && !enrolled(p)) continue;
+            if (running() && !enrolled(p)) {
+                if(watchingArena(p)) notice.send(p);
+                continue;
+            }
             if (notice.kind()==Kind.PHASE && running() && !solo) {
                 var team=teams.get(p.getUUID()) ? Team.T : Team.CT;
                 new Notice(notice.title(),notice.detail(),notice.duration(),Kind.PHASE,team,null).send(p);
@@ -779,7 +825,7 @@ public final class RoundDemo {
             kills.merge(killer,1,Integer::sum);
             String weapon=DamageReport.last(id);
             if(weapon.isEmpty()) weapon=RoundLoot.blade(gun)?"knife":BehaviorLog.item(gun);
-            income(killer,Wallet.reward(weapon),"击败敌人");
+            income(killer,Shop.killReward(weapon),"击败敌人");
             sendFrag(killer,id,weapon);
         }
         DamageReport.death(killer,id);
@@ -794,6 +840,7 @@ public final class RoundDemo {
     private static void sendFrag(UUID killer,UUID victim,String weapon) {
         var tag=new CompoundTag();
         tag.putString("overlay","frag");
+        tag.putUUID("victimId",victim);
         tag.putString("killer",names.getOrDefault(killer,"AI"));
         tag.putString("victim",names.getOrDefault(victim,"AI"));
         tag.putBoolean("attack",Boolean.TRUE.equals(teams.get(killer)));
@@ -869,6 +916,9 @@ public final class RoundDemo {
         };
         stats.finish(icon,mvp==null ? null : mvp.id());
         if(!solo) MatchArchive.round(stats,spawns.keySet());
+        for(var p:level.players()) if(watchingArena(p))
+            new Notice(ui(t?"t_win":"ct_win"),Component.literal("CT  "+clock.ctScore+"  :  "+clock.tScore+"  T"),
+                    clock.finished()?RoundClock.END:130,Kind.WIN,t?Team.T:Team.CT,mvp,icon).send(p);
         changed=true;
         for (UUID id : spawns.keySet()) {
             var p = player(id);
@@ -899,6 +949,12 @@ public final class RoundDemo {
         if (!running()) { updateBar(0,0); return; }
         if(botPlay()) for(var id:spawns.keySet()) if(!out.contains(id))
             Director.remember(Guards.isBot(id)?Guards.body(id):player(id));
+        for(var p:level.players()) if(enrolled(p)) {
+            var food=p.getFoodData();
+            food.setFoodLevel(20);
+            food.setExhaustion(0);
+            food.setSaturation(0);
+        }
         observers();
         if(level.getGameTime()%5==0) broadcastView();
         if (paused()) { pauseTick(); return; }
@@ -916,7 +972,7 @@ public final class RoundDemo {
             var p = player(entry.getKey());
             if(watching.containsKey(entry.getKey()) && enrolled(p) && p.isAlive()) continue;
             // A mode change by another mod is not a death. Never add it to out.
-            if(enrolled(p) && p.isAlive() && p.isSpectator() && !out.contains(entry.getKey())) {
+            if(enrolled(p) && p.isAlive() && (p.isSpectator() || !solo && p.isCreative()) && !out.contains(entry.getKey())) {
                 p.setCamera(p);
                 p.setGameMode(playModes.getOrDefault(entry.getKey(),net.minecraft.world.level.GameType.SURVIVAL));
                 ArenaPackets.send(p,new ArenaPackets.Watch(-2));
@@ -964,7 +1020,7 @@ public final class RoundDemo {
         if(clock.phase==PLANTED && DemoC4.ticksLeft()==200) music(Cue.BOMB_TEN);
         if(clock.phase==RESULT) {
             int age=RoundClock.END-clock.remaining;
-            if(age==14 && anthem!=null) for(var listener:level.players()) if(enrolled(listener))
+            if(age==14 && anthem!=null) for(var listener:level.players()) if(enrolled(listener) || watchingArena(listener))
                 MusicKit.anthem(listener,anthem,anthemCounts.get(anthem)%2==0);
             if(age==30) showAce();
             if(age==124 && clock.finished()) for(var listener:level.players())
@@ -1053,8 +1109,9 @@ public final class RoundDemo {
         Guards.clear();
         playModes.clear();
         Guards.ids.clear();
-        Arrays.fill(seats,null);
+        seats=new UUID[MatchSeats.PAGE];
         teams.clear(); spawns.clear(); afterHalf.clear(); out.clear();
+        if(level!=null) for(var p:level.getServer().getPlayerList().getPlayers()) restoreMode(p);
         names.clear(); carrierKills.clear(); kills.clear(); planterId=defuserId=null;
         level=null;
         clock=new RoundClock();

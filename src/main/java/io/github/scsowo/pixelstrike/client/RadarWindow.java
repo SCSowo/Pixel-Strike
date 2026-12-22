@@ -12,6 +12,16 @@ record RadarWindow(double west,double north,int span,int pixels) {
 
     record Icon(int x,int y) {}
 
+    Icon edge(int x,int y,int selfX,int selfY,int pad) {
+        int hi=pixels-pad;
+        double sx=Math.max(pad,Math.min(hi,selfX)),sy=Math.max(pad,Math.min(hi,selfY));
+        double dx=x-sx,dy=y-sy;
+        double t=1;
+        if(dx!=0) t=Math.min(t,((dx>0?hi:pad)-sx)/dx);
+        if(dy!=0) t=Math.min(t,((dy>0?hi:pad)-sy)/dy);
+        return new Icon((int)Math.round(sx+t*dx),(int)Math.round(sy+t*dy));
+    }
+
     // Stacked floors can put two different site names at the same projected point.
     Icon label(int x,int y,java.util.List<Icon> placed) {
         x=Math.max(9,Math.min(pixels-9,x));

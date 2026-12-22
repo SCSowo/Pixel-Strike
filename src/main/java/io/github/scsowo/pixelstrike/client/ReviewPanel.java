@@ -39,6 +39,7 @@ final class ReviewPanel {
     private final Runnable close;
     private final List<Control> controls=new ArrayList<>();
     private int selected,part,round,sort=RATING;
+    private final int[] teamPages=new int[Team.values().length];
     private boolean ascending;
     private double mx,my;
     private record Control(int x,int y,int w,int h,Runnable action) {
@@ -68,10 +69,12 @@ final class ReviewPanel {
         if(index<0 || index>=games.size()) return;
         selected=index;
         round=part=0;
+        java.util.Arrays.fill(teamPages,0);
     }
 
     void move(int step) {select(selected+step);}
     int selected() {return selected;}
+    int selectedRound() {return round;}
     int round() {return round;}
 
     private static int teamColor(CompoundTag game,Team team,int period,int view) {
@@ -212,7 +215,16 @@ final class ReviewPanel {
         g.fill(MAIN,y,W,y+18,color==WHITE?0xff2b3640:color==T?0xff432936:0xff20394d);
         g.fill(MAIN,y,MAIN+3,y+18,color);
         g.label(team.label(),MAIN+10,y+5,44,color);
-        g.label(g.tr("tab.player"),MAIN+61,y+5,86,color);
+        int size=0;
+        for(var row:rows) if(ReviewStats.team(game,row)==team) size++;
+        int side=team.ordinal();
+        if(size>5) {
+            int page=teamPages[side];
+            g.label(g.tr("tab.player"),MAIN+52,y+5,34,color);
+            boolean hover=button(MAIN+88,y,56,18,()->teamPages[side]=1-page);
+            if(hover) g.fill(MAIN+88,y,MAIN+144,y+18,0x23ffffff);
+            g.center(page==0?"1 / 2  >":"<  2 / 2",MAIN+116,y+5,56,ACCENT);
+        } else g.label(g.tr("tab.player"),MAIN+61,y+5,86,color);
         for(int i=0;i<COLUMNS.length;i++) {
             int k=i,x=COLUMNS[i],w=i==3?72:i==RATING?60:40;
             boolean hover=button(x-w/2,y,w,18,()->{
@@ -226,17 +238,18 @@ final class ReviewPanel {
                 g.fill(x-2,y+15,x+2,y+16,ACCENT);
             }
         }
-        int count=0;
+        int count=0,offset=teamPages[side]*5;
         for(var row:rows) {
             if(ReviewStats.team(game,row)!=team) continue;
-            if(count==5) break;
-            int top=y+18+count++*18;
+            if(++count<=offset) continue;
+            if(count>offset+5) break;
+            int top=y+18+(count-offset-1)*18;
             boolean mine=row==self;
             boolean hover=mx>=MAIN && mx<W && my>=top && my<top+18;
             int bg=mine?SELECTED:hover?0xff35414c:count%2==1?0xff19232c:0xff141d25;
             g.fill(MAIN,top,W,top+17,bg);
             if(mine) g.fill(MAIN,top,MAIN+3,top+17,ACCENT);
-            g.center("0"+count,MAIN+13,top+5,20,mine?ACCENT:0xff81929d);
+            g.center((count<10?"0":"")+count,MAIN+13,top+5,20,mine?ACCENT:0xff81929d);
             avatar(g,row,MAIN+26,top+2,14,color);
             g.label(row.getString("name"),MAIN+47,top+5,98,mine?ACCENT:WHITE);
             for(int i=0;i<3;i++) g.center(""+ReviewStats.stat(row,period,view,i),COLUMNS[i],top+5,40,

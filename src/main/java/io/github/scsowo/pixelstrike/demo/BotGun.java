@@ -38,9 +38,9 @@ final class BotGun {
     }
     int fire(LivingEntity target,int skill) {
         if(failed || bot.getMainHandItem().isEmpty()) return 20;
-        var v=target.position().add(0,target.getBbHeight()*.65,0).subtract(bot.getEyePosition());
+        var v=(skill==3?target.getEyePosition():target.position().add(0,target.getBbHeight()*.65,0)).subtract(bot.getEyePosition());
         var rng=bot.getRandom();
-        double spread=3.2-1.2*skill;
+        double spread=skill==3?0:4.0-1.2*skill;
         float pitch=(float)(-Math.toDegrees(Math.atan2(v.y,v.horizontalDistance()))+rng.nextGaussian()*spread);
         float yaw=(float)(Math.toDegrees(Math.atan2(-v.x,v.z))+rng.nextGaussian()*spread);
         bot.setXRot(pitch);
@@ -52,7 +52,7 @@ final class BotGun {
                 PixelStrike.LOGGER.debug("AI {} gun state {}",bot.getName().getString(),result);
             last=result;
             switch(result) {
-                case "SUCCESS" -> {bot.shots++; Guards.sound(bot,bot.t,52);return (bot.shots%5==0?12:6)-skill*2;}
+                case "SUCCESS" -> {bot.shots++; Guards.sound(bot,bot.t,52);return skill==3?1:(bot.shots%5==0?12:6)-skill*2;}
                 case "NEED_BOLT" -> bolt.invoke(bot);
                 case "NOT_DRAW" -> draw();
                 case "NO_AMMO" -> {
@@ -63,7 +63,7 @@ final class BotGun {
                     }
                     return 10;
                 }
-                case "COOL_DOWN","IS_DRAWING","IS_BOLTING","IS_RELOADING" -> {return 2;}
+                case "COOL_DOWN","IS_DRAWING","IS_BOLTING","IS_RELOADING" -> {return skill==3?1:2;}
                 default -> {
                     if(++failures==1 || failures%50==0)
                         PixelStrike.LOGGER.warn("AI {} shoot result={} total={}",bot.getName().getString(),result,failures);

@@ -47,6 +47,10 @@ public class YouliqiTest {
         assert decode(0)==WINDWARD && decode(1)==NEVADA && decode(2)==YOULIQI;
         assert decode(255)==NEVADA && named("youliqi:mvp")==null;
         assert NEVADA.track("mvp").equals("mvp") && WINDWARD.track("MVP").equals("windward:MVP");
+        for(int i=0;i<3;i++) assert Soundtrack.botAnthem(i)==WINDWARD;
+        assert Soundtrack.botAnthem(3)==YOULIQI;
+        for(String cue:java.util.List.of("mvp","mvp2"))
+            assert !Soundtrack.score(Soundtrack.botAnthem(3).track(cue)).isEmpty();
         assert YOULIQI.track("mvp2").equals("youliqi:mvp2");
         for(var kit:Soundtrack.ALL) {
             tag.putString("pixelstrike:music",kit.id);

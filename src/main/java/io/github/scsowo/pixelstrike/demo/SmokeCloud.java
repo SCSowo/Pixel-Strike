@@ -10,7 +10,8 @@ import java.util.function.Predicate;
 /** One connected volume. The server supplies the reachable cells and transient
  * openings. Both visibility sampling and the client use this density function. */
 public final class SmokeCloud {
-    public static final int R=5, SIZE=2*R+1, LIFE=360;
+    public static final int R=6, SIZE=2*R+1, LIFE=360;
+    private static final double RADIUS=5.55;
     private static final int CELLS=SIZE*SIZE*SIZE;
     private final BlockPos origin;
     public final Vec3 center;
@@ -54,14 +55,14 @@ public final class SmokeCloud {
         var queue=new ArrayDeque<BlockPos>();
         queue.add(start);
         seen.set(index(0,0,0));
-        for(int depth=0;depth<=8 && !queue.isEmpty();depth++) {
+        for(int depth=0;depth<=10 && !queue.isEmpty();depth++) {
             for(int n=queue.size();n>0;n--) {
                 var p=queue.remove();
                 filled.set(index(p.getX()-start.getX(),p.getY()-start.getY(),p.getZ()-start.getZ()));
                 for(var dir:Direction.values()) {
                     var q=p.relative(dir);
                     int x=q.getX()-start.getX(),y=q.getY()-start.getY(),z=q.getZ()-start.getZ();
-                    if(x*x+z*z+1.65*(y-1)*(y-1)>29) continue;
+                    if(Math.abs(y)>R || x*x+z*z+1.65*(y-1)*(y-1)>42) continue;
                     int cell=index(x,y,z);
                     if(seen.get(cell)) continue;
                     seen.set(cell);
@@ -84,7 +85,7 @@ public final class SmokeCloud {
     }
 
     boolean extinguishes(Vec3 point) {
-        return contains(point.x,point.y,point.z) && center.distanceToSqr(point)<22;
+        return contains(point.x,point.y,point.z) && center.distanceToSqr(point)<31;
     }
 
     private record Cut(Vec3 a,Vec3 delta,double lengthSqr,int end,boolean blast) {
@@ -105,7 +106,7 @@ public final class SmokeCloud {
         var unit=delta.scale(1/length);
         var offset=center.subtract(from);
         double along=offset.dot(unit);
-        double reach=30-(offset.lengthSqr()-along*along);
+        double reach=43-(offset.lengthSqr()-along*along);
         if(reach<=0) return false;
         double half=Math.sqrt(reach),a=Math.max(0,along-half),b=Math.min(length,along+half);
         if(b<=a) return false;
@@ -133,7 +134,7 @@ public final class SmokeCloud {
         if(!contains(x,y,z)) return 0;
         double dx=x-center.x,dy=y-center.y-.7,dz=z-center.z;
         double d=dx*dx+dz*dz+1.65*dy*dy;
-        double growth=clamp(age/24.0),radius=1+3.65*growth;
+        double growth=clamp(age/24.0),radius=1+(RADIUS-1)*growth;
         // Distort the outer shell only. Keep the core opaque and let the same
         // moving boundary govern radar, guard vision and the rendered slices.
         if(d>(radius-1.6)*(radius-1.6)) {
@@ -146,7 +147,7 @@ public final class SmokeCloud {
         double value=clamp((radius*radius-d)/(radius*1.65))*clamp((LIFE-age)/48.0);
         if(value<=0) return 0;
         for(var c:cuts) {
-            double r=c.blast?4.65*clamp((c.end-age)/28.0):.55*clamp((c.end-age)/8.0);
+            double r=c.blast?RADIUS*clamp((c.end-age)/28.0):.55*clamp((c.end-age)/8.0);
             value*=clamp((c.distanceSqr(x,y,z)-r*r)/(.1+.32*r));
             if(value==0) break;
         }
@@ -160,9 +161,9 @@ public final class SmokeCloud {
         var dir=delta.scale(1/length);
         var offset=center.subtract(from);
         double along=offset.dot(dir);
-        if(offset.lengthSqr()-along*along>36) return 0;
+        if(offset.lengthSqr()-along*along>49) return 0;
         double sum=0;
-        for(double t=Math.max(0,along-6)+.125;t<Math.min(length,along+6);t+=.25) {
+        for(double t=Math.max(0,along-7)+.125;t<Math.min(length,along+7);t+=.25) {
             sum+=.25*density(from.x+dir.x*t,from.y+dir.y*t,from.z+dir.z*t);
             if(sum>=1.3) break;
         }

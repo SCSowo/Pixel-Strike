@@ -17,6 +17,12 @@ public class MatchArchiveTest {
     }
 
     public static void main(String[] args) {
+        var room=new Arena();
+        for(int i=1;i<=15;i++) MatchArchive.remember(room.completed,game("map"+i));
+        var saved=Arena.load(room.save(new CompoundTag()));
+        assert saved.completed.size()==12;
+        assert saved.completed.getCompound(0).getString("map").equals("map15");
+        assert saved.completed.getCompound(11).getString("map").equals("map4");
         var maps=new Arena();
         name(maps,2,"Warehouse");
         name(maps,8,"Plaza");

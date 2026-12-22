@@ -13,16 +13,17 @@ final class PersonalScreen extends Screen {
             TEXT=0xffe8f2ff,DIM=0xffa1b6c9;
     private final CompoundTag data;
     private final ReviewPanel review;
-    private final Screen parent;
+    final Screen parent;
     private int selected,page;
-    private String pendingRemoval,knifeTip;
+    private String pendingRemoval,itemTip;
     private double u,v;
     private Runnable click;
     private static final String[] GROUP={"pistols","smgs","rifles"};
 
     PersonalScreen(CompoundTag data) {this(data,null);}
     PersonalScreen(CompoundTag data,Screen parent) {
-        super(Component.translatable("pixelstrike.menu."+("records".equals(data.getString("msg"))?"review":"loadout")));
+        super("botPool".equals(data.getString("group"))?GunEditor.text("botPool"):
+                Component.translatable("pixelstrike.menu."+("records".equals(data.getString("msg"))?"review":"loadout")));
         this.data=data;
         this.parent=parent;
         review="records".equals(data.getString("msg"))
@@ -33,30 +34,44 @@ final class PersonalScreen extends Screen {
             for(var row:data.getList("items",Tag.TAG_COMPOUND)) {
                 var entry=(CompoundTag)row;
                 if(entry.getString("key").equals(data.getString("focus"))) {
-                    if(entry.getInt("slot")<0) page=pending/10;
+                    if(botPool()) page=pending/15;
+                    else if(entry.getInt("slot")<0) page=pending/10;
                     else selected=entry.getInt("slot");
                     break;
                 }
-                if(entry.getInt("slot")<0) pending++;
+                if(botPool() || entry.getInt("slot")<0) pending++;
             }
         }
     }
     static void load(int code,String key) {
         PixelStrikeNetwork.CHANNEL.sendToServer(new ArenaPackets.Request("loadout",code,key));
     }
+    static void botRequest(String action,int code,String key) {
+        PixelStrikeNetwork.CHANNEL.sendToServer(new ArenaPackets.Request(action,code,key));
+    }
+    private boolean botPool() {return starter() || "botPool".equals(data.getString("group"));}
+    private boolean starter() {return data.getString("group").startsWith("start");}
     @Override public boolean isPauseScreen(){return false;}
     @Override public void onClose(){
         if(parent!=null) {minecraft.setScreen(parent);return;}
         super.onClose();
         PixelStrikeNetwork.CHANNEL.sendToServer(new ArenaPackets.Request("open",0,""));
     }
-    @Override public void tick(){if(ShopScreen.enrolled()) minecraft.setScreen(null);}
+    @Override public void tick(){
+        if(ShopScreen.enrolled()) minecraft.setScreen(null);
+        else if(parent instanceof ManagementScreen manager) manager.tick();
+    }
     private float reviewScale() {
         return Math.min((width-12f)/ReviewPanel.W,(height-12f)/ReviewPanel.H);
     }
     private double localX(double x) {return (x-width*.5)/reviewScale()+ReviewPanel.W*.5;}
     private double localY(double y) {return (y-height*.5)/reviewScale()+ReviewPanel.H*.5;}
     @Override public boolean mouseScrolled(double x,double y,double amount) {
+        if(botPool() && amount!=0) {
+            int last=Math.max(0,(data.getList("items",Tag.TAG_COMPOUND).size()-1)/15);
+            page=Math.max(0,Math.min(last,page+(amount<0?1:-1)));
+            return true;
+        }
         if(review!=null && localX(x)>=0 && localX(x)<ReviewPanel.LEFT && amount!=0) {
             review.move(amount<0?1:-1);
             return true;
@@ -64,7 +79,16 @@ final class PersonalScreen extends Screen {
         return super.mouseScrolled(x,y,amount);
     }
     @Override public boolean mouseClicked(double x,double y,int button) {
-        if(review!=null) return button==0 && review.click(localX(x),localY(y));
+        if(review!=null) {
+            double rx=localX(x),ry=localY(y);
+            if(button!=0) return false;
+            if(rx<600 || rx>=628 || ry<69 || ry>=87) return review.click(rx,ry);
+            long id=data.getList("games",Tag.TAG_COMPOUND).getCompound(review.selected()).getLong("matchId");
+            int round=review.selectedRound();
+            if(!TacticalReplay.available(id,round)) return false;
+            minecraft.setScreen(new TacticalReplay(this,id,round));
+            return true;
+        }
         if(button!=0 || click==null) {pendingRemoval=null;return false;}
         var run=click;
         click=null;
@@ -94,6 +118,14 @@ final class PersonalScreen extends Screen {
             pose.translate((width-ReviewPanel.W*s)/2,(height-ReviewPanel.H*s)/2,0);
             pose.scale(s,s,1);
             review.render(new ReviewPainter(g,minecraft),localX(mx),localY(my));
+            click=null;
+            long id=data.getList("games",Tag.TAG_COMPOUND).getCompound(review.selected()).getLong("matchId");
+            int round=review.selectedRound();
+            if(TacticalReplay.available(id,round)) {
+                u=localX(mx);v=localY(my);
+                g.fill(600,69,628,87,u>=600 && u<628 && v>=69 && v<87?0xff454365:0xff312e48);
+                for(int i=0;i<8;i++) g.fill(610+i,73+i/2,611+i,82-i/2,UiStyle.ACCENT);
+            }
             pose.popPose();
             return;
         }
@@ -107,10 +139,44 @@ final class PersonalScreen extends Screen {
         g.fill(0,0,W,1,UiStyle.ACCENT);
         g.drawString(font,title,14,14,TEXT,false);
         tab(g,"ESC",483,8,44,false,DIM,this::onClose);
-        knifeTip=null;
-        loadout(g);
+        itemTip=null;
+        if(botPool()) bots(g); else loadout(g);
         pose.popPose();
-        if(knifeTip!=null) g.renderTooltip(font,Component.literal(knifeTip),mx,my);
+        if(itemTip!=null) g.renderTooltip(font,Component.literal(itemTip),mx,my);
+    }
+    private void bots(GuiGraphics g) {
+        int code=data.getInt("code"),side=code/2,group=code%2;
+        String mode=data.getString("group");
+        boolean personal=mode.equals("starter");
+        int color=side==0?PINK:BLUE;
+        tab(g,"T",102,8,40,side==0,PINK,()->botRequest(mode,group,""));
+        tab(g,"CT",145,8,40,side==1,BLUE,()->botRequest(mode,2+group,""));
+        tab(g,GunEditor.text("primary").getString(),195,8,90,group==0,UiStyle.ACCENT,()->botRequest(mode,side*2,""));
+        tab(g,GunEditor.text("secondary").getString(),289,8,90,group==1,UiStyle.ACCENT,()->botRequest(mode,side*2+1,""));
+        boolean auto=data.getBoolean("auto");
+        if(!personal) tab(g,GunEditor.text("auto").getString(),388,8,88,auto,UiStyle.ACCENT,()->botRequest(starter()?"startReset":"botAuto",code,""));
+        var items=data.getList("items",Tag.TAG_COMPOUND);
+        int selectedCount=0;
+        for(int i=0;i<items.size();i++) if(items.getCompound(i).getBoolean("allowed")) selectedCount++;
+        String count=auto?GunEditor.text("auto").getString():selectedCount+" / "+items.size();
+        label(g,(side==0?"T":"CT")+"  /  "+GunEditor.text("allow").getString()+"    "+count,14,43,360,color);
+        if(items.isEmpty()) label(g,"—",14,72,40,DIM);
+        if(items.size()>15) label(g,(page+1)+" / "+((items.size()+14)/15),412,43,49,DIM);
+        pages(g,items.size(),15,465,36);
+        for(int i=0;i<15 && page*15+i<items.size();i++) {
+            var entry=items.getCompound(page*15+i);
+            boolean on=entry.getBoolean("allowed");
+            int x=12+i%3*173,y=62+i/3*44;
+            box(g,x,y,169,40,on,color,()->botRequest(personal?"starter":starter()?(on?"startBlock":"startAllow"):(on?"botBlock":"botAllow"),code,entry.getString("key")));
+            var stack=ItemStack.of(entry.getCompound("stack"));
+            g.renderItem(stack,x+8,y+12);
+            String name=stack.getHoverName().getString();
+            if(u>=x && u<x+169 && v>=y && v<y+40) itemTip=name+"  /  "+entry.getString("key");
+            label(g,fit(name,128),x+32,y+8,128,on?color:TEXT);
+            label(g,starter()?"$0":"$"+entry.getInt("price"),x+32,y+23,65,PRICE);
+            var state=GunEditor.text(auto?"auto":on?"on":"off");
+            g.drawString(font,state,x+160-font.width(state),y+23,on?color:DIM,false);
+        }
     }
     private void loadout(GuiGraphics g) {
         int code=data.getInt("code"),side=code/30,group=code%30/10;
@@ -137,9 +203,11 @@ final class PersonalScreen extends Screen {
             int i=item.getInt("slot");
             if(i<0) pool.add(item); else if(i<5) slots[i]=item;
         }
-        label(g,"出战  /  选择槽位",14,43,160,color);
+        label(g,"出战",14,43,44,color);
+        tab(g,"$0  /  "+Component.translatable("pixelstrike.menu.loadout").getString(),59,37,125,false,color,
+                ()->botRequest(parent instanceof ManagementScreen?"startPool":"starter",side*2+1,""));
         label(g,"备选  /  点击替换",202,43,160,TEXT);
-        if(data.getBoolean("editGuns")) {
+        if(parent instanceof ManagementScreen && data.getBoolean("editGuns")) {
             if(data.contains("heldGun")) {
                 var held=data.getCompound("heldGun");
                 tab(g,"+ "+GunEditor.text("add").getString(),375,37,80,true,UiStyle.ACCENT,
@@ -179,13 +247,13 @@ final class PersonalScreen extends Screen {
     private static String knifeText(String key) {
         return Component.translatable("pixelstrike.knives."+key).getString();
     }
-    private void knife(String action,int side,String key) {
+    static void knife(String action,int side,String key) {
         PixelStrikeNetwork.CHANNEL.sendToServer(new ArenaPackets.Request(action,side,key));
     }
     private void knives(GuiGraphics g,int side,int color) {
         var items=data.getList("items",Tag.TAG_COMPOUND);
         String chosen=data.getString("chosen");
-        boolean admin=data.getBoolean("editKnives");
+        boolean admin=parent instanceof ManagementScreen && data.getBoolean("editKnives");
         label(g,(side==1?"CT":"T")+"  /  "+knifeText("slot"),14,43,170,color);
         label(g,"备选  /  点击替换",202,43,94,TEXT);
         if(admin) {
@@ -194,7 +262,7 @@ final class PersonalScreen extends Screen {
             else {
                 var preview=ItemStack.of(held.getCompound("stack"));
                 g.renderItem(preview,351,38);
-                if(u>=348 && u<372 && v>=36 && v<56) knifeTip=preview.getHoverName().getString();
+                if(u>=348 && u<372 && v>=36 && v<56) itemTip=preview.getHoverName().getString();
             }
             String add="+ "+knifeText("add");
             if(data.getBoolean("canAdd")) tab(g,add,375,37,80,true,UiStyle.ACCENT,
@@ -219,7 +287,7 @@ final class PersonalScreen extends Screen {
             String name=stack.getHoverName().getString();
             String meta=knifeVariant(stack);
             if(u>=12 && u<186 && v>=62 && v<233 && (font.width(name)>150 || font.width(meta)>150))
-                knifeTip=name+"  "+meta;
+                itemTip=name+"  "+meta;
             g.drawCenteredString(font,fit(name,150),99,meta.isEmpty()?198:191,TEXT);
             g.drawCenteredString(font,fit(meta,150),99,208,DIM);
             if(!chosen.equals("reset"))
@@ -240,7 +308,7 @@ final class PersonalScreen extends Screen {
             String meta=knifeVariant(stack);
             int nameWidth=removable && meta.isEmpty()?79:124,metaWidth=removable?79:124;
             if(u>=x && u<x+162 && v>=y && v<y+40 && (font.width(name)>nameWidth || font.width(meta)>metaWidth))
-                knifeTip=name+"  "+meta;
+                itemTip=name+"  "+meta;
             label(g,fit(name,nameWidth),x+33,y+(meta.isEmpty()?16:8),nameWidth,equipped?UiStyle.ACCENT:TEXT);
             label(g,fit(meta,metaWidth),x+33,y+23,metaWidth,DIM);
             if(removable) {
@@ -274,7 +342,7 @@ final class PersonalScreen extends Screen {
         label(g,stack.getHoverName().getString(),x+30,y+8,w-32,TEXT);
         String price="$"+entry.getInt("price");
         label(g,price,x+30,y+23,w-32,PRICE);
-        boolean edit=data.getBoolean("editGuns");
+        boolean edit=parent instanceof ManagementScreen && data.getBoolean("editGuns");
         if(entry.contains("reserve")) {
             var ammo=GunEditor.text("reserve").append(" "+entry.getInt("reserve"));
             int left=x+38+font.width(price),right=x+w-(edit?34:2);

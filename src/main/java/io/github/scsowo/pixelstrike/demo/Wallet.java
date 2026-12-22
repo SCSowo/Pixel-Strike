@@ -10,6 +10,7 @@ final class Wallet {
             return !equipment() && armor!=null && armor.points==points && armor.helmet==helmet;
         }
     }
+    boolean lostWeapons;
     final java.util.Deque<Receipt> purchases=new java.util.ArrayDeque<>();
     void purchased(String key,int price,java.util.UUID token,int before,boolean helmet,KitRules.Armor armor) {
         purchases.addFirst(new Receipt(key,price,token,before,helmet,armor.points,armor.helmet));

@@ -12,6 +12,7 @@ public final class Arena extends SavedData {
     public static final int SLOTS=8;
     public static final String[] KEYS={"t","ct","a","b","bounds"};
     public int selected;
+    final ListTag completed=new ListTag();
     public final CompoundTag slots=new CompoundTag();
 
     public static Arena get(ServerLevel w) {
@@ -20,11 +21,13 @@ public final class Arena extends SavedData {
     static Arena load(CompoundTag n) {
         Arena a=new Arena();
         a.selected=n.getInt("selected");
+        a.completed.addAll(n.getList("completed",10));
         a.slots.merge(n.getCompound("slots"));
         return a;
     }
     public CompoundTag save(CompoundTag n) {
         n.putInt("selected",selected);
+        n.put("completed",completed.copy());
         n.put("slots",slots.copy());
         return n;
     }

@@ -1,6 +1,7 @@
 package io.github.scsowo.pixelstrike.demo;
 
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import java.util.UUID;
 
@@ -53,8 +54,24 @@ public final class MatchSupply {
             n.put(SAVED,saved);
             n.putUUID(SESSION,half);
         }
-        n.putBoolean(EXTRA,true);
-        n.putInt(COUNT,info.size()-1);
+        fill(n,info,openBolt(n.getString("GunId")));
+    }
+    // TaCZ ignores the chamber for OPEN_BOLT in both its HUD and its firing logic.
+    // Inspect the installed pack only on refill, never in the tick or render path.
+    private static boolean openBolt(String id) {
+        try {
+            var index=Shop.gunIndex(ResourceLocation.tryParse(id)).orElse(null);
+            if(index==null) return false;
+            var data=index.getClass().getMethod("getGunData").invoke(index);
+            var bolt=data.getClass().getMethod("getBolt").invoke(data);
+            return bolt instanceof Enum<?> type && type.name().equals("OPEN_BOLT");
+        } catch(ReflectiveOperationException | LinkageError e) {
+            return false;
+        }
+    }
+    static void fill(CompoundTag n,KitRules.Supply info,boolean openBolt) {
+        n.putBoolean(EXTRA,!openBolt);
+        n.putInt(COUNT,openBolt?info.size():info.size()-1);
         n.putInt(POOL,info.reserve());
         n.putInt(LIMIT,info.reserve());
         n.putInt(LAST,info.reserve());

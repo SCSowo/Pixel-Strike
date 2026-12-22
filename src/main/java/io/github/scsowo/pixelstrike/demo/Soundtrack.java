@@ -14,6 +14,8 @@ public enum Soundtrack {
 
     Soundtrack(String id,int code) {this.id=id;this.code=code;}
 
+    static Soundtrack botAnthem(int skill) {return skill==3?YOULIQI:WINDWARD;}
+
     public static Soundtrack named(String id) {
         for(var kit:ALL) if(kit.id.equals(id)) return kit;
         return null;
