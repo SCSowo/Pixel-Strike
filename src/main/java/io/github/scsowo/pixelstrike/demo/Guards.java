@@ -90,7 +90,7 @@ public final class Guards {
         var otherZone=arena.getIntArray(b?"a":"b");
         if(zone.length==6) {
             g.site=zone;
-            if(t && otherZone.length==6) {
+            if(otherZone.length==6) {
                 g.alternate=Arena.spawn(w,otherZone,new HashSet<>());
                 g.alternateSite=otherZone;
             }
@@ -114,6 +114,18 @@ public final class Guards {
             g.gun=new BotGun(g);
             PixelStrike.LOGGER.info("AI spawn {} start={} goal={} skill={}",name,g.blockPosition(),g.goal,g.skill);
         } else PixelStrike.LOGGER.warn("AI spawn rejected {} {}",name,pos);
+    }
+    // Roll once per defender on the death event, never on a navigation tick.
+    static void reinforce(BlockPos casualty) {
+        for(var bot:live.values()) {
+            if(bot.t || !bot.isAlive() || bot.alternate==null || bot.goal==null || bot.supporting
+                    || (!bot.entered && bot.post==null)) continue;
+            if(BotRules.reinforce(bot.site,bot.alternateSite,bot.blockPosition(),casualty,bot.getRandom())) {
+                bot.changeSite();
+                bot.supporting=true;
+                bot.clue=null;
+            }
+        }
     }
     // Remember a sound position, never the emitting entity.
     static void sound(LivingEntity source,boolean team,double radius) {
@@ -167,7 +179,7 @@ public final class Guards {
         private Vec3 clue, patrol, guardSpot, destination;
         private String task="spawn";
         private net.minecraft.world.entity.item.ItemEntity loot;
-        private boolean entered,escort;
+        private boolean entered,escort,supporting;
         private Vec3 enemyBase,escape;
         private int nextEscape;
         private UUID focus;
@@ -179,12 +191,14 @@ public final class Guards {
         private boolean atBomb;
         private int checkPost;
 
+        private void changeSite() {
+            var old=goal;goal=alternate;alternate=old;
+            var zone=site;site=alternateSite;alternateSite=zone;
+            entered=false;
+            post=null;
+        }
         private void rotateAttack() {
-            for(var mate:live.values()) if(mate.t && mate.alternate!=null) {
-                var old=mate.goal;mate.goal=mate.alternate;mate.alternate=old;
-                var zone=mate.site;mate.site=mate.alternateSite;mate.alternateSite=zone;
-                mate.entered=false;
-            }
+            for(var mate:live.values()) if(mate.t && mate.alternate!=null) mate.changeSite();
         }
         private boolean atTargetSite() {
             return site==null || Arena.inside(site,blockPosition(),false);
@@ -445,7 +459,7 @@ public final class Guards {
                 getLookControl().setLookAt(p,skill==3?180:12+skill*3,skill==3?180:14);
                 if(recovery && range>144) travel("recover",dropped.position(),1.42);
                 else if(retake) travel("retake",DemoC4.center(),1.4);
-                else if(range>144 && !guard && !carrier && !planted && (t || !entered && runner(p.position(),false)==this))
+                else if(range>144 && !guard && !carrier && !planted && !supporting && (t || !entered && runner(p.position(),false)==this))
                     travel("contact",p.position(),1.1);
                 else hold("fight");
                 if((skill==3 || seen>=24-8*skill && BotRules.linedUp(facing(p))) && --cooldown<=0)
@@ -472,6 +486,14 @@ public final class Guards {
             }
             if(RoundDemo.resultPhase()) {
                 if(!scavenge()) hold("result");
+                return;
+            }
+            if(supporting) {
+                if(BotRules.guarding(site,alternateSite,blockPosition())) {
+                    entered=true;
+                    supporting=false;
+                }
+                watch(goal,false);
                 return;
             }
             if(clue!=null && tickCount<until && distanceToSqr(clue)>4

@@ -1,5 +1,8 @@
 package io.github.scsowo.pixelstrike.demo;
 
+import net.minecraft.core.BlockPos;
+import net.minecraft.util.RandomSource;
+
 final class BotRules {
     /** One call per round, shared by all attackers. Never commit to the same site three times. */
     static final class AttackPlan {
@@ -11,6 +14,22 @@ final class BotRules {
             streak=next==b ? streak+1 : 1;
             return b=next;
         }
+    }
+
+    // Include the ring of cover sampled by GuardPosts. Resolve stacked sites by height.
+    private static double distance(int[] site,BlockPos pos) {
+        int dx=Math.max(0,Math.max(site[0]-pos.getX(),pos.getX()-site[1]));
+        int dy=Math.max(0,Math.max(site[2]-pos.getY(),pos.getY()-site[3]));
+        int dz=Math.max(0,Math.max(site[4]-pos.getZ(),pos.getZ()-site[5]));
+        if(dy>3 || dx>8 || dz>8 || dx*dx+dz*dz>64) return Double.POSITIVE_INFINITY;
+        return dx*dx+dy*dy+dz*dz;
+    }
+
+    static boolean guarding(int[] site,int[] other,BlockPos pos) {
+        return distance(site,pos)<distance(other,pos);
+    }
+    static boolean reinforce(int[] site,int[] other,BlockPos defender,BlockPos casualty,RandomSource random) {
+        return guarding(site,other,defender) && guarding(other,site,casualty) && random.nextInt(4)<3;
     }
 
     static double postScore(boolean visible,int walls,double spacing,double range,boolean planted) {

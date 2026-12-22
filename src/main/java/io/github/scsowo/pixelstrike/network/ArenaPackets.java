@@ -81,6 +81,7 @@ public final class ArenaPackets {
             case "loadout","buy","refund","starter","startAllow","startBlock","botAllow","botBlock" -> GunCatalog.MAX_KEY;
             case "botName" -> 32+BotRoster.NAME_LIMIT;
             case "botPro" -> 32+BotRoster.TEAM_LIMIT;
+            case "aiSave","aiUse","aiDelete","aiOverwrite" -> 15+BotRoster.TEAM_LIMIT;
             default -> 32;
         };
     }
@@ -111,6 +112,9 @@ public final class ArenaPackets {
         open(p,"poll");
     }
     private static int open(ServerPlayer p,String msg,boolean showSpawns) {
+        return open(p,msg,showSpawns,false);
+    }
+    private static int open(ServerPlayer p,String msg,boolean showSpawns,boolean showProfiles) {
         Arena a=Arena.get(p.serverLevel());
         var n=a.current().copy();
         n.remove("corner");
@@ -164,6 +168,9 @@ public final class ArenaPackets {
                 teams.add(team);
             });
             n.put("lineups",teams);
+            var profiles=BotProfiles.get(p.serverLevel());
+            n.putInt("profileRevision",profiles.revision());
+            if(showProfiles) n.put("aiProfiles",profiles.save(new CompoundTag()));
         }
         var waiting=new net.minecraft.nbt.ListTag();
         var viewers=new net.minecraft.nbt.ListTag();
@@ -234,6 +241,12 @@ public final class ArenaPackets {
         var n=a.current().copy();
         n.remove("corner");
         switch(m.action) {
+            case "aiProfiles" -> {open(p,"",false,true);return;}
+            case "aiSave","aiOverwrite","aiUse","aiDelete" -> {
+                boolean done=RoundDemo.editProfile(p,m.action,m.value);
+                open(p,done?"saved":"",false,true);
+                return;
+            }
             case "editSlot" -> {
                 if(m.value.matches("[0-8]")) a.editSlot(Integer.parseInt(m.value));
                 open(p,"");return;

@@ -45,7 +45,7 @@ final class GuardPosts {
         return null;
     }
 
-    static Vec3 pick(Mob bot,Vec3 target,boolean planted,int[] bounds,List<Vec3> occupied) {
+    static Vec3 pick(Guards.Guard bot,Vec3 target,boolean planted,int[] bounds,List<Vec3> occupied) {
         var options=new ArrayList<Option>();
         var center=BlockPos.containing(target);
         int max=planted?11:8;
@@ -54,6 +54,9 @@ final class GuardPosts {
             if(r2<9 || r2>max*max || ((x+z)&1)!=0) continue;
             var feet=stand(bot,center.offset(x,0,z),bounds);
             if(feet==null) continue;
+            // A post within eight blocks of both objectives must still defend the assigned one.
+            if(!planted && !bot.t && bot.alternate!=null
+                    && !BotRules.guarding(bot.site,bot.alternateSite,BlockPos.containing(feet))) continue;
             double spacing=64;
             for(var other:occupied) spacing=Math.min(spacing,feet.distanceToSqr(other));
             if(spacing<4) continue;

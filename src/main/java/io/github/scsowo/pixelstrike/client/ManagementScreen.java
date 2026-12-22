@@ -26,6 +26,7 @@ final class ManagementScreen extends ArenaScreen {
     private EditBox name;
     private Button quick,finish;
     SpawnPanel points;
+    boolean openingProfiles;
 
     ManagementScreen(CompoundTag data) {
         super(data,Component.translatable("key.pixelstrike.manage"));
@@ -37,6 +38,7 @@ final class ManagementScreen extends ArenaScreen {
         if(screen instanceof GunEditor editor) screen=editor.parent;
         if(screen instanceof PersonalScreen personal) screen=personal.parent;
         else if(screen instanceof BotNameScreen bot) screen=bot.room;
+        else if(screen instanceof BotProfileScreen profiles) screen=profiles.parent;
         else if(screen instanceof MapScreen maps) screen=maps.parent;
         return screen instanceof ManagementScreen manager?manager:null;
     }
@@ -59,6 +61,7 @@ final class ManagementScreen extends ArenaScreen {
 
     @Override protected void init() {
         super.init();
+        openingProfiles=false;
         if(!rules || !edit()) return;
         button(458,11,80,tr("spawn_back"),this::onClose);
         if(mapSettings) {
@@ -72,8 +75,13 @@ final class ManagementScreen extends ArenaScreen {
         int side="CT".equals(n.getString("team"))?1:0;
         tool(150,map,tr("mapSettings"),()->page(true,true));
         tool(187,gun,tr("loadout"),()->PersonalScreen.load(side*30,""));
-        tool(224,bots,GunEditor.text("botPool"),()->PersonalScreen.botRequest("botPool",side*2,""))
+        boolean profiles=n.contains("profileRevision");
+        action(12,224,profiles?260:526,32,bots,GunEditor.text("botPool"),0,()->PersonalScreen.botRequest("botPool",side*2,""))
                 .active=n.getBoolean("botPools");
+        if(profiles) action(278,224,260,32,new ItemStack(Items.NAME_TAG),tr("aiProfiles"),0,()->{
+            openingProfiles=true;
+            request("aiProfiles","");
+        });
         tool(261,knife,Component.translatable("pixelstrike.knives.slot"),()->PersonalScreen.knife("knives",side,""));
     }
 

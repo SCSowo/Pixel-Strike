@@ -95,6 +95,15 @@ public final class RoundDemo {
         }
         return Guards.roster.assign(seats,key,action,lineup,players);
     }
+    public static boolean editProfile(ServerPlayer op,String action,String value) {
+        if(running() || !op.hasPermissions(2)) return false;
+        String[] parts=value.split(":",3);
+        if(parts.length!=3 || !(parts[0].equals("t") || parts[0].equals("ct"))) return false;
+        int revision;
+        try {revision=Integer.parseInt(parts[1]);}
+        catch(NumberFormatException invalid) {return false;}
+        return BotProfiles.get(op.serverLevel()).edit(action,parts[2],revision,parts[0].equals("t"),Guards.roster,seats);
+    }
     public static void swap() {
         if(!running()) switchTeams();
     }
@@ -349,6 +358,11 @@ public final class RoundDemo {
         }
     }
 
+    private static void reinforce(UUID killer,UUID victim,net.minecraft.world.entity.Entity body) {
+        if(!solo && clock.phase==LIVE && !paused() && body!=null
+                && Boolean.TRUE.equals(teams.get(killer)) && Boolean.FALSE.equals(teams.get(victim)))
+            Guards.reinforce(body.blockPosition());
+    }
     public static void elimination(net.minecraft.world.entity.Entity source,ServerPlayer victim) {
         if (!running() || !inPlay(victim)) return;
         ServerPlayer killer=source instanceof ServerPlayer p?p:null;
@@ -360,6 +374,7 @@ public final class RoundDemo {
         UUID id=enemy(killer,victim) ? killer.getUUID() : Guards.id(source);
         if (id!=null) {
             Director.cut(teams.get(victim.getUUID()),id);
+            reinforce(id,victim.getUUID(),victim);
             kills.merge(id,1,Integer::sum);
             String weapon=DamageReport.last(victim.getUUID());
             income(id,Shop.killReward(weapon),"击败敌人");
@@ -832,6 +847,7 @@ public final class RoundDemo {
         if(clock.phase==RESULT) return;
         if(killer!=null) {
             Director.cut(teams.get(id),killer);
+            reinforce(killer,id,Guards.body(id));
             kills.merge(killer,1,Integer::sum);
             String weapon=DamageReport.last(id);
             if(weapon.isEmpty()) weapon=RoundLoot.blade(gun)?"knife":BehaviorLog.item(gun);

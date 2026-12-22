@@ -1,6 +1,31 @@
 package io.github.scsowo.pixelstrike.demo;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.util.RandomSource;
+
 public class BotRulesTest {
+    private static void support() {
+        int[] a={-2,2,70,72,-2,2},b={23,27,70,72,-2,2},upper={-2,2,75,76,-2,2};
+        var post=new BlockPos(-6,70,1);
+        var enemySite=new BlockPos(24,70,7);
+        var random=RandomSource.create(7);
+        var expected=RandomSource.create(7);
+        assert !BotRules.reinforce(a,b,post,new BlockPos(1,70,1),random);
+        assert !BotRules.reinforce(a,b,post,new BlockPos(12,70,1),random);
+        assert !BotRules.reinforce(a,b,new BlockPos(12,70,1),enemySite,random);
+        assert !BotRules.reinforce(a,b,post,enemySite.above(10),random);
+        assert BotRules.guarding(upper,a,post.above(5));
+        assert !BotRules.guarding(a,upper,post.above(5));
+        boolean[] rolls=new boolean[4];
+        for(int i=0;i<64;i++) {
+            int roll=expected.nextInt(4);
+            rolls[roll]=true;
+            assert BotRules.reinforce(a,b,post,enemySite,random)==(roll<3);
+        }
+        for(boolean seen:rolls) assert seen;
+    }
     public static void main(String[] args) {
+        support();
         var plan=new BotRules.AttackPlan();
         assert !plan.choose(true,false);
         assert !plan.choose(false,false);

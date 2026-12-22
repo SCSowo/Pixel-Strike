@@ -39,7 +39,7 @@ abstract class MenuPage extends Screen {
                 int ink=!active?MUTED:accent!=0?0xff101927:over?ACCENT:WHITE;
                 int mid=y+h/2;
                 g.fill(x,y,x+w,y+h,fill);
-                if(icon.isEmpty()) g.drawCenteredString(font,caption,x+w/2,mid-4,ink);
+                if(icon.isEmpty()) g.drawCenteredString(font,getMessage(),x+w/2,mid-4,ink);
                 else if(h>60) {
                     g.renderItem(icon,x+w/2-8,mid-21);
                     g.drawCenteredString(font,caption,x+w/2,mid+8,ink);

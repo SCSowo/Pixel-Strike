@@ -50,6 +50,17 @@ public class ArenaScreen extends MenuPage {
             if(mc.screen instanceof MapScreen picker) picker.accept(n);
             return;
         }
+        if(n.contains("aiProfiles",Tag.TAG_COMPOUND)) {
+            if(manager!=null && manager.rules && !manager.mapSettings && manager.edit()
+                    && manager.slot==n.getInt("slot") && n.getBoolean("op") && !n.getBoolean("active")) {
+                if(mc.screen instanceof BotProfileScreen profiles) profiles.accept(n);
+                else if(mc.screen==manager && manager.openingProfiles) {
+                    manager.openingProfiles=false;
+                    mc.setScreen(new BotProfileScreen(manager,n));
+                }
+            }
+            return;
+        }
         if("spawnPoll".equals(n.getString("msg"))) {
             SpawnPanel.poll(n);
             return;
@@ -71,6 +82,8 @@ public class ArenaScreen extends MenuPage {
                     || (manager!=null && manager.rules && manager.slot!=n.getInt("slot"))) {
                 n.putString("msg","");
                 mc.setScreen(playing?null:next(n,null));
+            } else if(mc.screen instanceof BotProfileScreen profiles) {
+                profiles.poll(n);
             } else if(mc.screen instanceof ManagementScreen a && a.rules) {
                 a.refresh(n);
             } else if(mc.screen instanceof ArenaScreen a) {
