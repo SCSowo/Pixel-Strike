@@ -12,17 +12,23 @@ import java.util.function.Predicate;
 public final class SmokeCloud {
     public static final int R=6, SIZE=2*R+1, LIFE=360;
     private static final double RADIUS=5.55;
+    // Enclose the lower skirt as well as the original upper dome.
+    private static final double REACH=8;
     private static final int CELLS=SIZE*SIZE*SIZE;
     private final BlockPos origin;
     public final Vec3 center;
+    private final Vec3 traceCenter;
     private final BitSet filled;
+    private final byte[] detour;
     private final List<Cut> cuts=new ArrayList<>();
     private int age;
 
-    private SmokeCloud(BlockPos origin,BitSet filled) {
+    private SmokeCloud(BlockPos origin,BitSet filled,byte[] detour) {
         this.origin=origin;
         this.center=Vec3.atCenterOf(origin);
+        this.traceCenter=center.add(0,-1,0);
         this.filled=filled;
+        this.detour=detour;
     }
 
     private static int index(int x,int y,int z) {
@@ -50,27 +56,43 @@ public final class SmokeCloud {
 
     static SmokeCloud spread(BlockPos start,Predicate<BlockPos> open) {
         if(!open.test(start)) return null;
+        return flood(start,open);
+    }
+
+    // The same breadth-first walk runs on the server's collision mask and on a
+    // fresh client snapshot. Only the extra steps around a ledge delay the fall.
+    private static SmokeCloud flood(BlockPos start,Predicate<BlockPos> open) {
         var seen=new BitSet(CELLS);
         var filled=new BitSet(CELLS);
+        var detour=new byte[index(-R,0,-R)];
         var queue=new ArrayDeque<BlockPos>();
         queue.add(start);
         seen.set(index(0,0,0));
-        for(int depth=0;depth<=10 && !queue.isEmpty();depth++) {
+        var directions=Direction.values();
+        for(int depth=0;depth<=14 && !queue.isEmpty();depth++) {
             for(int n=queue.size();n>0;n--) {
                 var p=queue.remove();
                 filled.set(index(p.getX()-start.getX(),p.getY()-start.getY(),p.getZ()-start.getZ()));
-                for(var dir:Direction.values()) {
+                if(depth==14) continue;
+                for(var dir:directions) {
                     var q=p.relative(dir);
                     int x=q.getX()-start.getX(),y=q.getY()-start.getY(),z=q.getZ()-start.getZ();
-                    if(Math.abs(y)>R || x*x+z*z+1.65*(y-1)*(y-1)>42) continue;
+                    if(Math.abs(y)>R || Math.abs(x)>R || Math.abs(z)>R) continue;
+                    // Flow down and along steps, never back up through the underside of a floor.
+                    if(y<=0 && dir==Direction.UP) continue;
+                    if(y<0) {
+                        if(x*x+z*z>34) continue;
+                    } else if(depth>=10 || x*x+z*z+1.65*(y-1)*(y-1)>42) continue;
                     int cell=index(x,y,z);
                     if(seen.get(cell)) continue;
                     seen.set(cell);
-                    if(open.test(q)) queue.add(q);
+                    if(!open.test(q)) continue;
+                    if(y<0) detour[cell]=(byte)(depth+1+y-Math.abs(x)-Math.abs(z));
+                    queue.add(q);
                 }
             }
         }
-        return new SmokeCloud(start,filled);
+        return new SmokeCloud(start,filled,detour);
     }
 
     public boolean tick() {
@@ -79,13 +101,16 @@ public final class SmokeCloud {
         return age>=LIFE;
     }
 
-    private boolean contains(double x,double y,double z) {
+    private int cellAt(double x,double y,double z) {
         int i=(int)Math.floor(x)-origin.getX(),j=(int)Math.floor(y)-origin.getY(),k=(int)Math.floor(z)-origin.getZ();
-        return Math.abs(i)<=R && Math.abs(j)<=R && Math.abs(k)<=R && filled.get(index(i,j,k));
+        if(Math.abs(i)>R || Math.abs(j)>R || Math.abs(k)>R) return -1;
+        int cell=index(i,j,k);
+        return filled.get(cell)?cell:-1;
     }
 
     boolean extinguishes(Vec3 point) {
-        return contains(point.x,point.y,point.z) && center.distanceToSqr(point)<31;
+        if(point.y<origin.getY()) return density(point.x,point.y,point.z)>=.15;
+        return center.distanceToSqr(point)<31 && cellAt(point.x,point.y,point.z)>=0;
     }
 
     private record Cut(Vec3 a,Vec3 delta,double lengthSqr,int end,boolean blast) {
@@ -104,9 +129,9 @@ public final class SmokeCloud {
         double length=delta.length();
         if(length<.001) return false;
         var unit=delta.scale(1/length);
-        var offset=center.subtract(from);
+        var offset=traceCenter.subtract(from);
         double along=offset.dot(unit);
-        double reach=43-(offset.lengthSqr()-along*along);
+        double reach=REACH*REACH-(offset.lengthSqr()-along*along);
         if(reach<=0) return false;
         double half=Math.sqrt(reach),a=Math.max(0,along-half),b=Math.min(length,along+half);
         if(b<=a) return false;
@@ -115,7 +140,7 @@ public final class SmokeCloud {
     }
 
     boolean blast(Vec3 at) {
-        if(at.distanceToSqr(center)>100) return false;
+        if(at.distanceToSqr(traceCenter)>(REACH+RADIUS)*(REACH+RADIUS)) return false;
         add(at,at,age+42,true);
         return true;
     }
@@ -131,9 +156,23 @@ public final class SmokeCloud {
     }
 
     public double density(double x,double y,double z) {
-        if(!contains(x,y,z)) return 0;
+        int cell=cellAt(x,y,z);
+        if(cell<0) return 0;
         double dx=x-center.x,dy=y-center.y-.7,dz=z-center.z;
-        double d=dx*dx+dz*dz+1.65*dy*dy;
+        double horizontal=dx*dx+dz*dz;
+        double drop=origin.getY()-y;
+        double skirt=1;
+        if(drop>0) {
+            // Trail the initial bloom. The leading edge reaches an exposed lip first,
+            // then curls downwards. Keep the seam at the grenade's floor continuous.
+            double travel=age-3*detour[cell];
+            if(travel<=0) return 0;
+            double wave=Math.sin(dx*1.45+dz*.8+age*.055)*Math.cos(dz*1.7-dx*.6-age*.04);
+            double fall=Math.max(0,travel-7-2*Math.sqrt(horizontal))*.105;
+            dy+=Math.min(drop*(.68+.06*wave),fall);
+            skirt=clamp((R-drop)*(1.15+.45*wave))*clamp(travel/6);
+        }
+        double d=horizontal+1.65*dy*dy;
         double growth=clamp(age/24.0),radius=1+(RADIUS-1)*growth;
         // Distort the outer shell only. Keep the core opaque and let the same
         // moving boundary govern radar, guard vision and the rendered slices.
@@ -144,7 +183,7 @@ public final class SmokeCloud {
                     +.28*Math.sin(dx*4.5+dy*4+dz*3+t);
             radius+=.4*growth*billow;
         }
-        double value=clamp((radius*radius-d)/(radius*1.65))*clamp((LIFE-age)/48.0);
+        double value=clamp((radius*radius-d)/(radius*1.65))*clamp((LIFE-age)/48.0)*skirt;
         if(value<=0) return 0;
         for(var c:cuts) {
             double r=c.blast?RADIUS*clamp((c.end-age)/28.0):.55*clamp((c.end-age)/8.0);
@@ -159,11 +198,11 @@ public final class SmokeCloud {
         double length=delta.length();
         if(length<.001) return 0;
         var dir=delta.scale(1/length);
-        var offset=center.subtract(from);
+        var offset=traceCenter.subtract(from);
         double along=offset.dot(dir);
-        if(offset.lengthSqr()-along*along>49) return 0;
+        if(offset.lengthSqr()-along*along>REACH*REACH) return 0;
         double sum=0;
-        for(double t=Math.max(0,along-7)+.125;t<Math.min(length,along+7);t+=.25) {
+        for(double t=Math.max(0,along-REACH)+.125;t<Math.min(length,along+REACH);t+=.25) {
             sum+=.25*density(from.x+dir.x*t,from.y+dir.y*t,from.z+dir.z*t);
             if(sum>=1.3) break;
         }
@@ -189,7 +228,19 @@ public final class SmokeCloud {
     }
 
     public static SmokeCloud load(CompoundTag tag) {
-        var cloud=new SmokeCloud(BlockPos.of(tag.getLong("origin")),BitSet.valueOf(tag.getLongArray("cells")));
+        return load(tag,null);
+    }
+
+    public static SmokeCloud load(CompoundTag tag,SmokeCloud previous) {
+        var origin=BlockPos.of(tag.getLong("origin"));
+        var cells=BitSet.valueOf(tag.getLongArray("cells"));
+        // Snapshots normally change only age and cuts. Reuse immutable terrain data.
+        SmokeCloud cloud;
+        if(previous!=null && previous.origin.equals(origin) && cells.equals(previous.filled))
+            cloud=new SmokeCloud(origin,previous.filled,previous.detour);
+        else if(cells.get(index(0,0,0)))
+            cloud=flood(origin,p->cells.get(index(p.getX()-origin.getX(),p.getY()-origin.getY(),p.getZ()-origin.getZ())));
+        else cloud=new SmokeCloud(origin,new BitSet(),new byte[0]);
         cloud.age=tag.getInt("age");
         var list=tag.getList("cuts",Tag.TAG_INT_ARRAY);
         for(int i=0;i<Math.min(20,list.size());i++) {

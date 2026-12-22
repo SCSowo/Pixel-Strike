@@ -21,6 +21,8 @@ public class FogVolumeTest {
         volume.prepare();
         assert volume.color(center)==0;
         assert volume.color(center+3)>>>24>0;
+        int below=center+3-15*n;
+        assert volume.color(below)>>>24>0 : "lower layers must render below the lip";
         assert (volume.color(center+3)>>>8&15)==0 : "voxel shade must be quantized";
         assert volume.color(0)==0;
         for(int i=0;i<3;i++) volume.tick();
@@ -29,7 +31,7 @@ public class FogVolumeTest {
         data.putInt("age",SmokeCloud.LIFE);
         volume.update(SmokeCloud.load(data));
         volume.prepare();
-        assert volume.color(center)==0 && volume.color(center+3)==0;
+        assert volume.color(center)==0 && volume.color(center+3)==0 && volume.color(below)==0;
         System.out.println("Fog sampling tests passed");
     }
 }

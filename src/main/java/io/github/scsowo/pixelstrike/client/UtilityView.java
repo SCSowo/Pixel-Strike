@@ -68,7 +68,8 @@ public final class UtilityView {
         for(var n:data.getList("clouds",Tag.TAG_COMPOUND)) {
             if(count>=12) break;
             if(count==volumes.size()) volumes.add(new FogVolume());
-            volumes.get(count++).update(SmokeCloud.load((CompoundTag)n));
+            var volume=volumes.get(count++);
+            volume.update(SmokeCloud.load((CompoundTag)n,volume.cloud));
         }
         if(count!=previousCount)
             PixelStrike.LOGGER.debug("[Pixel Strike] smoke received, active={}",count);
@@ -117,8 +118,7 @@ public final class UtilityView {
     }
 
     @SubscribeEvent public static void render(RenderLevelStageEvent event) {
-        // Forge 47 passes the projection stack at AFTER_LEVEL. Draw the local guide and smoke
-        // with the same world view, even if no utility sync has arrived for this match yet.
+        // Keep the local guide independent of the first utility snapshot.
         if(event.getStage()==RenderLevelStageEvent.Stage.AFTER_PARTICLES) ThrowGuide.render(event);
         if(world==null || world!=Minecraft.getInstance().level) return;
         var camera=event.getCamera();
@@ -140,7 +140,15 @@ public final class UtilityView {
             }
             out.endBatch();
         }
-        if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_PARTICLES || volumes.isEmpty()) return;
+        if(volumes.isEmpty()) return;
+        // Fabulous composites a separate particle target. In the normal pipeline,
+        // draw after sky clouds, when LevelRenderer already applied the camera pose.
+        if(Minecraft.useShaderTransparency()) {
+            if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_PARTICLES) return;
+        } else {
+            if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_WEATHER) return;
+            pose=new PoseStack();
+        }
         volumes.sort(Comparator.comparingDouble(v->-v.cloud.center.distanceToSqr(eye)));
         var look=camera.getLookVector();
         int axis=Math.abs(look.x)>Math.abs(look.z)?0:2;

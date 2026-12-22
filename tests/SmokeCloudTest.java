@@ -9,8 +9,43 @@ public class SmokeCloudTest {
         for(int i=0;i<ticks;i++) assert !s.tick();
     }
 
+    private static void ledge(BlockPos origin) {
+        var c=Vec3.atCenterOf(origin);
+        var cloud=SmokeCloud.spread(origin,p->p.getY()>=origin.getY()
+                || p.getX()>origin.getX() && p.getY()>=origin.getY()-6);
+        var low=c.add(2,-5,0);
+        var a=low.add(0,0,-9);
+        var b=low.add(0,0,9);
+        advance(cloud,20);
+        assert cloud.density(low.x,low.y+4,low.z)>.5;
+        assert cloud.opticalDepth(a,b)==0 && !cloud.extinguishes(low);
+        var earlier=SmokeCloud.load(cloud.save());
+        advance(cloud,45);
+        assert cloud.density(low.x,low.y,low.z)>.45 && cloud.extinguishes(low);
+        assert cloud.opticalDepth(a,b)>=1.3;
+        assert cloud.density(c.x,c.y-5,c.z)==0 && cloud.density(low.x,c.y-7,c.z)==0;
+        assert cloud.density(c.x+1,c.y-6,c.z)>0;
+        var replica=SmokeCloud.load(cloud.save(),earlier);
+        for(int dy=-6;dy<=4;dy++) for(int dx=-6;dx<=6;dx++)
+            assert replica.density(c.x+dx,c.y+dy,c.z)==cloud.density(c.x+dx,c.y+dy,c.z);
+        assert cloud.pierce(a,b) && cloud.opticalDepth(a,b)==0;
+        advance(cloud,11);
+        assert cloud.opticalDepth(a,b)>=1.3 && cloud.blast(low) && cloud.opticalDepth(a,b)<.2;
+        advance(cloud,42);
+        assert cloud.opticalDepth(a,b)>=1.3;
+        var floor=SmokeCloud.spread(origin,p->p.getY()!=origin.getY()-1);
+        advance(floor,80);
+        assert SmokeCloud.load(floor.save(),replica).opticalDepth(a,b)==0;
+        var stair=SmokeCloud.spread(origin,p->p.getY()>=origin.getY()-Math.max(0,p.getX()-origin.getX()));
+        advance(stair,70);
+        assert stair.density(c.x+3,c.y-3,c.z)>0 && stair.density(c.x+3,c.y-4,c.z)==0;
+        advance(cloud,SmokeCloud.LIFE-cloud.age()-1);
+        assert cloud.tick() && cloud.opticalDepth(a,b)==0;
+    }
+
     public static void main(String[] args) {
         var origin=new BlockPos(-120,70,520);
+        ledge(origin);
         var c=Vec3.atCenterOf(origin);
         var a=c.add(-9,.75,0);
         var b=c.add(9,.75,0);

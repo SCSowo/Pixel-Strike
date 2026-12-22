@@ -277,7 +277,7 @@ public final class RoundUtility {
             else entry.setValue(shot.position());
         }
         flying.removeIf(t->t.advance(level));
-        fire.values().removeIf(f->time>=f.end);
+        if(fire.values().removeIf(f->time>=f.end || smothered(f.pos))) dirty=true;
         if(!fire.isEmpty() && time%10==0) {
             for(var target:targets(level)) {
                 for(var f:fire.values()) if(target.position().distanceToSqr(f.pos)<1.35
