@@ -14,7 +14,7 @@ import net.minecraftforge.network.simple.SimpleChannel;
  */
 public final class PixelStrikeNetwork {
 
-    private static final String VERSION = "15";
+    private static final String VERSION = "16";
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.ChannelBuilder
             .named(ResourceLocation.fromNamespaceAndPath(PixelStrike.MOD_ID, "main"))

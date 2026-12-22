@@ -1,6 +1,6 @@
 # Pixel Strike 回合 Demo
 
-管理员命令需要 2 级权限。两个端都使用协议 15。调试时请用有备份的测试世界。默认仍是自由测试，服务端启动不会自动开局。
+管理员命令需要 2 级权限。两个端都使用协议 16。调试时请用有备份的测试世界。默认仍是自由测试，服务端启动不会自动开局。
 
 ## F6 自定义房间
 
@@ -230,7 +230,7 @@ LR Tactical 的 `lrtactical:melee` 还保存刀型 `MeleeWeaponId` 和可选外�
 
 ## 第二套音乐盒《内华达》
 
-网络协议 15。未选择时默认使用 Nevada。赛外输入 /psmusic nevada 或 /psmusic windward 保存个人选择并试听，装备 Nevada 时用 /psmusic mvp2 试听第二版。/psmusic stop 停止试听。
+网络协议 16。未选择时默认使用 Nevada。赛外输入 /psmusic nevada 或 /psmusic windward 保存个人选择并试听，装备 Nevada 时用 /psmusic mvp2 试听第二版。/psmusic stop 停止试听。
 
 13 个场景均由客户端用原版竖琴和低音音符盒演奏。安放后约 4 秒收尾，最后十秒再提示。两版 MVP 按本场获奖次数交替，全体参赛者听获奖者的音乐盒。有 MVP 时 Nevada 跳过个人胜负曲。技术暂停停止当前片段，恢复后从下一个音乐事件继续。音量由“唱片机/音符盒”滑块控制。
 常规片段按 124 BPM 编排。两版 MVP 按红石音乐录音约 1:23.52 和 3:22.30 的强拍对齐，每格 116 ms，客户端按帧调度。Nevada-drop-score.csv 记录实际演奏的近似扒谱，Nevada-drop-mvp.wav 和 Nevada-drop-mvp2.wav 为原版音色离线试听，试听增益为游戏谱面值的 9 倍。
