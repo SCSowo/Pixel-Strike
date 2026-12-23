@@ -1,6 +1,7 @@
 package io.github.scsowo.pixelstrike.demo;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Mob;
@@ -33,7 +34,18 @@ final class GuardNavigation extends GroundPathNavigation {
             var here=node.asBlockPos();
             if(rung(level,here)) count=addStep(out,count,here.above());
             if(rung(level,here.below())) count=addStep(out,count,here.below());
-            return count;
+            if(!RoundUtility.hasFire()) return count;
+            var from=Vec3.atBottomCenterOf(here);
+            boolean inside=RoundUtility.burning(from);
+            int accepted=0;
+            for(int i=0;i<count;i++) {
+                var next=out[i];
+                var to=Vec3.atBottomCenterOf(next.asBlockPos());
+                if(!inside && (RoundUtility.burning(to) || RoundUtility.burning(from.lerp(to,.5)))) continue;
+                if(inside && RoundUtility.burning(to)) next.costMalus=Math.max(next.costMalus,4);
+                out[accepted++]=next;
+            }
+            return accepted;
         }
         private int addStep(Node[] out,int count,BlockPos p) {
             var type=getCachedBlockType(mob,p.getX(),p.getY(),p.getZ());
@@ -58,6 +70,15 @@ final class GuardNavigation extends GroundPathNavigation {
     }
 
     @Override public void tick() {
+        // Fire can spread after the path was created.
+        if(!isDone() && RoundUtility.hasFire() && !RoundUtility.burning(mob.position())) {
+            var next=path.getNextEntityPos(mob);
+            if(RoundUtility.burning(next) || RoundUtility.burning(mob.position().lerp(next,.5))) {
+                stop();
+                mob.getMoveControl().setWantedPosition(mob.getX(),mob.getY(),mob.getZ(),0);
+                return;
+            }
+        }
         if(!isDone() && climb()) return;
         super.tick();
     }

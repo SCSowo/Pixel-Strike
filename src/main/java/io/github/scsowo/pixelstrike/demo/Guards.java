@@ -217,7 +217,8 @@ public final class Guards {
     }
     static boolean defuse(boolean free) {
         for(var g:live.values()) if(!g.t && g.isAlive()) {
-            if(!free || g!=defuser || !g.closeToBomb()) {g.progress=0;continue;}
+            if(!free || g!=defuser || !g.closeToBomb() || RoundUtility.burning(g.position())
+                    || DemoC4.ticksLeft()<(g.loadout.kit()?HoldClock.KIT_DURATION:HoldClock.DURATION)-g.progress) {g.progress=0;continue;}
             int duration=g.loadout.kit()?HoldClock.KIT_DURATION:HoldClock.DURATION;
             C4Sound.defuse((net.minecraft.server.level.ServerLevel)g.level(),g.progress,duration);
             if(++g.progress>=duration) {RoundDemo.botDefused(g.key);return true;}
@@ -446,9 +447,49 @@ public final class Guards {
         private boolean atTargetSite() {
             return site==null || Arena.inside(site,blockPosition(),false);
         }
+        private boolean canFinish() {
+            return !RoundUtility.burning(position()) && BotTactics.canFinish(DemoC4.ticksLeft(),
+                    loadout.kit(),progress,position().distanceTo(DemoC4.center()));
+        }
+
+        private Vec3 refuge;
+        private int nextRefuge;
+        private void evacuate(boolean fire,boolean bomb) {
+            String mode=fire?"evade-fire":"escape";
+            if(!mode.equals(task) || refuge!=null && RoundUtility.burning(refuge)) {
+                refuge=null;
+                nextRefuge=tickCount;
+            }
+            if(tickCount>=nextRefuge && (refuge==null || getNavigation().isDone() || distanceToSqr(refuge)<2)) {
+                nextRefuge=tickCount+8;
+                var origin=position();
+                var away=bomb?origin.subtract(DemoC4.center()).multiply(1,0,1).normalize():Vec3.ZERO;
+                if(away.lengthSqr()<.1) away=Vec3.directionFromRotation(0,getYRot());
+                refuge=null;
+                for(int i=0;i<14 && refuge==null;i++) {
+                    int turn=i%7;
+                    double angle=(turn%2==0?1:-1)*((turn+1)/2)*(fire?1.04:.51);
+                    var dir=away.yRot((float)angle);
+                    double range=fire?(i<7?4:8):(i<7?12:4);
+                    var wanted=origin.add(dir.scale(range));
+                    if(bomb && !fire && wanted.distanceToSqr(DemoC4.center())<=distanceToSqr(DemoC4.center())) continue;
+                    refuge=GuardPosts.reachable(this,wanted,bounds);
+                }
+            }
+            if(refuge!=null) travel(mode,refuge,1.5);
+            else hold(mode);
+        }
+
         private boolean retaking() {
-            if(defuser==null || !defuser.isAlive() || defuser.tickCount<defuser.retryAfter)
-                defuser=runner(DemoC4.center(),false);
+            if(defuser==null || !defuser.isAlive() || defuser.tickCount<defuser.retryAfter || !defuser.canFinish()) {
+                defuser=null;
+                double best=Double.MAX_VALUE;
+                for(var mate:live.values()) {
+                    if(mate.t || !mate.isAlive() || mate.tickCount<mate.retryAfter || !mate.canFinish()) continue;
+                    double cost=mate.position().distanceTo(DemoC4.center())+(mate.loadout.kit()?0:12);
+                    if(cost<best) {best=cost;defuser=mate;}
+                }
+            }
             return defuser==this;
         }
         private void watch(Vec3 target,boolean planted) {
@@ -680,14 +721,15 @@ public final class Guards {
             MatchSupply.tick(getMainHandItem());
             var w=(net.minecraft.server.level.ServerLevel)level();
             if(!RoundDemo.botCombat()) {hold("paused");setDeltaMovement(Vec3.ZERO);return;}
+            boolean fire=RoundUtility.burning(position());
+            boolean bomb=DemoC4.isActive() && (!RoundDemo.resultPhase() || DemoC4.ticksLeft()<=RoundDemo.resultTicks());
+            boolean flee=bomb && (RoundDemo.resultPhase() || (t?DemoC4.ticksLeft()<=140:!canFinish()));
+            if(fire || flee) {
+                progress=0;
+                evacuate(fire,bomb);
+                return;
+            }
             if(RoundDemo.resultPhase()) {
-                if(DemoC4.isActive() && DemoC4.ticksLeft()<=RoundDemo.resultTicks()) {
-                    if(tickCount>=nextEscape && (escape==null || getNavigation().isDone())) {
-                        escape=net.minecraft.world.entity.ai.util.DefaultRandomPos.getPosAway(this,14,4,DemoC4.center());
-                        nextEscape=tickCount+20;
-                    }
-                    if(escape!=null) {travel("escape",escape,1.4);return;}
-                }
                 boolean objective=RoundDemo.afterWin() && t && !DemoC4.isActive()
                         && (RoundLoot.current(pack) || RoundLoot.onFloor()!=null);
                 if(!objective) {

@@ -55,6 +55,10 @@ public class BotTacticsTest {
         var a=shoulder(Vec3.ZERO,new Vec3(10,0,0),1);
         var b=shoulder(Vec3.ZERO,new Vec3(10,0,0),-1);
         assert a.x==b.x && a.z==-b.z && a.distanceTo(b)==4;
+        assert !canFinish(200,false,0,1) && canFinish(201,false,0,1);
+        assert !canFinish(100,true,0,1) && canFinish(101,true,0,1);
+        assert canFinish(30,true,80,1) && !canFinish(20,true,80,1);
+        assert !canFinish(130,true,0,22) && canFinish(150,true,0,22);
         assert save(180,false,6,1,1,0) && !save(180,true,6,1,1,0);
         assert save(260,false,12,1,3,3000) && !save(260,false,12,1,3,1000);
         assert !save(600,false,12,1,5,3000);

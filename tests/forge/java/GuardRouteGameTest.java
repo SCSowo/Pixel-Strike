@@ -48,6 +48,29 @@ public final class GuardRouteGameTest {
         h.succeed();
     }
 
+    @GameTest(template="rollback",timeoutTicks=60)
+    public static void avoidFire(GameTestHelper h) {
+        var w=h.getLevel();
+        var base=h.absolutePos(new BlockPos(4,2,4));
+        for(var p:BlockPos.betweenClosed(base.offset(-4,-1,-4),base.offset(4,3,4)))
+            w.setBlockAndUpdate(p,(p.getY()<base.getY()?Blocks.STONE:Blocks.AIR).defaultBlockState());
+        var bot=Guards.TYPE.get().create(w);
+        var start=Vec3.atBottomCenterOf(base.west(3));
+        bot.moveTo(start.x,start.y,start.z,0,0);
+        bot.setOnGround(true);
+        try {
+            RoundUtility.addFlame(bot,Vec3.atBottomCenterOf(base));
+            var path=bot.getNavigation().createPath(base.east(3),0);
+            h.assertTrue(path!=null && path.canReach(),"could not route around fire");
+            for(int i=0;i<path.getNodeCount();i++)
+                h.assertTrue(!RoundUtility.burning(path.getEntityPosAtNode(bot,i)),"walked into fire");
+            RoundUtility.addFlame(bot,start);
+            var escape=bot.getNavigation().createPath(base.east(3),0);
+            h.assertTrue(escape!=null && escape.canReach(),"could not leave fire");
+        } finally {RoundUtility.clear(w);}
+        h.succeed();
+    }
+
     @GameTest(template="rollback",timeoutTicks=240)
     public static void climbBothWays(GameTestHelper h) {
         var w=h.getLevel();

@@ -66,6 +66,12 @@ final class BotTactics {
         return from.add(ahead.scale(2)).add(-ahead.z*side*2,0,ahead.x*side*2);
     }
 
+    static boolean canFinish(int ticks,boolean kit,int progress,double distance) {
+        int needed=(kit?HoldClock.KIT_DURATION:HoldClock.DURATION)-progress;
+        // The C4 clock decrements before testing completion. Give a nearby CT the full window.
+        return ticks>needed+Math.max(0,distance-2.45)*2;
+    }
+
     static boolean save(int ticks,boolean kit,double distance,int allies,int enemies,int value) {
         int use=kit?HoldClock.KIT_DURATION:HoldClock.DURATION;
         return ticks<=use || (value>=2000 && enemies>=allies+2 && ticks<use+distance*3+50);

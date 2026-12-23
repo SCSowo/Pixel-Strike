@@ -97,6 +97,8 @@ public final class RoundUtility {
         for(var cloud:smoke) if(cloud.extinguishes(point)) return true;
         return false;
     }
+    static boolean hasFire() {return !fire.isEmpty();}
+
     static boolean burning(Vec3 point) {
         for(var f:fire.values()) if(f.pos.distanceToSqr(point)<1.8) return true;
         return false;
@@ -147,10 +149,12 @@ public final class RoundUtility {
     private static void ignite(ServerLevel level,LivingEntity owner,Vec3 at) {
         var points=FlameSpread.from(at,base->inArena(level,base)?surface(level,base):null,
                 (a,b)->!smothered(b) && clearStep(level,owner,a,b));
-        for(var point:points) {
-            var cell=BlockPos.containing(point);
-            if(fire.size()<1024 || fire.containsKey(cell)) fire.put(cell,new Flame(owner,point,time+140));
-        }
+        for(var point:points) addFlame(owner,point);
+    }
+
+    static void addFlame(LivingEntity owner,Vec3 point) {
+        var cell=BlockPos.containing(point);
+        if(fire.size()<1024 || fire.containsKey(cell)) fire.put(cell,new Flame(owner,point,time+140));
     }
 
     static List<LivingEntity> targets(ServerLevel level) {
