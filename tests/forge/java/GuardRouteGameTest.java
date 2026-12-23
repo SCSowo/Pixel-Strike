@@ -23,6 +23,11 @@ public final class GuardRouteGameTest {
         var bomb=Vec3.atCenterOf(base);
         bot.moveTo(bomb.x,base.getY(),bomb.z,0,0);
         bot.setOnGround(true);
+        for(int side:new int[]{-1,1}) {
+            var shoulder=BotTactics.shoulder(bot.position(),bomb.add(8,0,0),side);
+            h.assertTrue(GuardPosts.reachable(bot,shoulder,box)!=null,"missing reachable peek "+side);
+        }
+        h.assertTrue(GuardPosts.reachable(bot,bomb.add(12,0,0),box)==null,"peek outside map");
         var entry=GuardPosts.opening(bot,Vec3.atBottomCenterOf(base),bomb.add(12,0,0),box);
         h.assertTrue(entry!=null && entry.x>bomb.x,"failed to find an open approach");
         var post=GuardPosts.pick(bot,bomb,true,box,java.util.List.of(),null);

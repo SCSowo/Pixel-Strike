@@ -216,6 +216,7 @@ public final class RoundUtility {
                 sound(level,at,SoundEvents.GLASS_BREAK,.9f);
             }
             case FLASH,HE -> {
+                if(kind==Kind.FLASH && owner instanceof Guards.Guard bot) bot.flashBurst(at);
                 boolean he=kind==Kind.HE;
                 if(he) blast(at);
                 sound(level,at,he?SoundEvents.GENERIC_EXPLODE:SoundEvents.FIREWORK_ROCKET_BLAST,he?1f:1.6f);

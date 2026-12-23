@@ -740,9 +740,11 @@ public final class RoundDemo {
             p.clearFire();
         });
         if (swap || clock.tScore+clock.ctScore==0) Shop.beginHalf(level,spawns.keySet());
+        if(clock.tScore+clock.ctScore==0) Guards.map(level,arena,Arena.get(level).selected);
         Guards.plan(level,arena,swap || clock.tScore+clock.ctScore==0);
         for(var id:Guards.ids) Guards.spawn(level,id,teams.get(id),spawns.get(id),arena,names.get(id));
         RoundLoot.start(level);
+        Guards.deploy(level,clock.tScore>=RoundClock.TARGET-1 || clock.ctScore>=RoundClock.TARGET-1);
         for(var p:level.players()) if(enrolled(p)) Shop.prepare(p);
         Shop.syncAll(level);
         return true;
@@ -862,6 +864,15 @@ public final class RoundDemo {
     }
 
     static boolean afterWin() {return !paused() && clock.phase==RESULT && clock.plantWindow(solo);}
+    static boolean shouldSave(boolean kit,double distance,int value) {
+        if(clock.phase!=PLANTED || solo || clock.tScore>=RoundClock.TARGET-1
+                || clock.tScore+clock.ctScore==RoundClock.HALF-1) return false;
+        int ct=0,t=0;
+        for(var e:teams.entrySet()) if(!out.contains(e.getKey())) {
+            if(e.getValue()) t++; else ct++;
+        }
+        return ct==1 && BotTactics.save(DemoC4.ticksLeft(),kit,distance,ct,t,value);
+    }
     static int resultTicks() {return clock.phase==RESULT?clock.remaining:0;}
     static boolean resultPhase() {return clock.phase==RESULT;}
     static boolean botCombat() {return running() && !paused() && clock.combat(solo);}
@@ -889,6 +900,7 @@ public final class RoundDemo {
     }
 
     private static void sendFrag(UUID killer,UUID victim,String weapon) {
+        Guards.wonDuel(killer);
         var tag=new CompoundTag();
         tag.putString("overlay","frag");
         tag.putUUID("victimId",victim);
@@ -914,7 +926,16 @@ public final class RoundDemo {
         boolean late=clock.phase==RESULT;
         if(running()) BehaviorLog.event(player(planter),"planted","");
         clock.plant();
-        if(running() && !late) music(Cue.PLANTED);
+        if(running() && !late) {
+            music(Cue.PLANTED);
+            var at=BlockPos.containing(DemoC4.center());
+            var a=arena.getIntArray("a");
+            var b=arena.getIntArray("b");
+            if(!solo && a.length==6 && b.length==6) {
+                boolean first=Arena.inside(a,at,false),second=Arena.inside(b,at,false);
+                if(first!=second) Guards.tactics.plant(first?BotTactics.Side.A:BotTactics.Side.B);
+            }
+        }
         changed=true;
         if (running()) { cleanPlant=out.isEmpty(); planterId=planter; income(planterId,300,"安放炸弹"); RoundLoot.consume(); }
         if(late) {

@@ -65,6 +65,14 @@ final class GuardPosts {
         return null;
     }
 
+    // Bound the number of path searches per manoeuvre. Never teleport to the candidate.
+    static Vec3 reachable(Guards.Guard bot,Vec3 wanted,int[] bounds) {
+        var feet=stand(bot,BlockPos.containing(wanted),bounds);
+        if(feet==null) return null;
+        var path=bot.getNavigation().createPath(BlockPos.containing(feet),0);
+        return path!=null && path.canReach()?feet:null;
+    }
+
     static Vec3 pick(Guards.Guard bot,Vec3 target,boolean planted,int[] bounds,List<Vec3> occupied,Vec3 entry) {
         var options=new ArrayList<Option>();
         var center=BlockPos.containing(target);
@@ -94,7 +102,7 @@ final class GuardPosts {
                 boolean hidden=cover>0 && !clear(bot,feet.add(0,bot.getEyeHeight(),0),deeper);
                 score+=BotAngles.postBonus(true,hidden,cover,angle/Math.max(1,partners.size()));
             }
-            options.add(new Option(feet,score+bot.getRandom().nextDouble()*2));
+            options.add(new Option(feet,score+Guards.posts.bonus(feet)+bot.getRandom().nextDouble()*2));
         }
         options.sort(Comparator.comparingDouble(Option::score).reversed());
         // Bound path searches even when the nearest cover is on an inaccessible roof.

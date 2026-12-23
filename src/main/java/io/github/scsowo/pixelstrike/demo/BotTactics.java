@@ -1,0 +1,73 @@
+package io.github.scsowo.pixelstrike.demo;
+
+import net.minecraft.world.phys.Vec3;
+
+/** Round decisions use public outcomes and friendly equipment only. */
+final class BotTactics {
+    enum Side { NONE,A,B }
+    enum Route { DIRECT,SPLIT,FAKE,LURK,DEFAULT }
+    enum Style { FAST,CONTROL,BALANCED }
+    static int wing(Route plan,int index) {
+        int rank=plan==Route.DEFAULT?index/2:index;
+        return rank%2==0?1:-1;
+    }
+    static Route select(Style style,int count,boolean both,int roll) {
+        if(!both || count<3) return Route.DIRECT;
+        if(style==Style.FAST && roll<30) return Route.DIRECT;
+        if(style==Style.CONTROL && roll>=80) return Route.DEFAULT;
+        return attack(count,both,roll);
+    }
+    private Side last=Side.NONE,prior=Side.NONE;
+    private boolean stacked;
+
+    void reset() {last=prior=Side.NONE;stacked=false;}
+
+    Side defend(int count,int light,boolean both,boolean matchPoint,int roll,boolean coinB) {
+        boolean repeated=last!=Side.NONE && last==prior;
+        boolean eco=light*2>count;
+        int chance=eco?(repeated?70:40):(repeated?25:0);
+        boolean bet=both && !stacked && !matchPoint && count>=4 && roll<chance;
+        stacked=bet;
+        Side chosen=repeated?last:(coinB?Side.B:Side.A);
+        prior=last;
+        last=Side.NONE;
+        return bet?chosen:Side.NONE;
+    }
+
+    void plant(Side site) {last=site;}
+
+    static int anchors(int count) {return Math.max(1,count/4);}
+
+    static Route attack(int count,boolean both,int roll) {
+        if(count<3 || !both) return Route.DIRECT;
+        if(roll<25) return Route.SPLIT;
+        if(roll<45 && count>=4) return Route.FAKE;
+        if(roll<60 && count>=4) return Route.LURK;
+        if(roll<80) return Route.DEFAULT;
+        return Route.DIRECT;
+    }
+
+    static int deadline(Route route) {
+        return switch(route) {
+            case DIRECT -> 0;
+            case DEFAULT -> 240;
+            case FAKE -> 340;
+            case SPLIT -> 400;
+            case LURK -> 520;
+        };
+    }
+
+    static boolean canAssist(double distance,int progress,boolean busy,boolean carrier,boolean support) {
+        return distance<=12*12 && progress==0 && !busy && !carrier && !support;
+    }
+
+    static Vec3 shoulder(Vec3 from,Vec3 target,int side) {
+        var ahead=target.subtract(from).multiply(1,0,1).normalize();
+        return from.add(ahead.scale(2)).add(-ahead.z*side*2,0,ahead.x*side*2);
+    }
+
+    static boolean save(int ticks,boolean kit,double distance,int allies,int enemies,int value) {
+        int use=kit?HoldClock.KIT_DURATION:HoldClock.DURATION;
+        return ticks<=use || (value>=2000 && enemies>=allies+2 && ticks<use+distance*3+50);
+    }
+}

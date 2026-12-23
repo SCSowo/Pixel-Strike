@@ -88,7 +88,19 @@ final class BotUtility {
                 target=kind==FLASH?enemy.getEyePosition():enemy.position();
             }
         }
-        retryAt=now+15+number%5;
+        return throwAt(bot,kind,target);
+    }
+
+    boolean setup(Guards.Guard bot,Kind kind,Vec3 target) {
+        int now=RoundUtility.now();
+        if(now<readyAt || now<retryAt || !bot.loadout.utilities().contains(kind)
+                || !RoundUtility.canThrow(bot)) return false;
+        return throwAt(bot,kind,target);
+    }
+
+    private boolean throwAt(Guards.Guard bot,Kind kind,Vec3 target) {
+        int now=RoundUtility.now();
+        retryAt=now+15+Guards.number(bot.key)%5;
         var level=(ServerLevel)bot.level();
         var allies=RoundUtility.targets(level).stream().filter(e->!bot.canHit(e)).toList();
         var delta=target.subtract(bot.position());
@@ -105,6 +117,7 @@ final class BotUtility {
                 Vec3 end=flight.predictedEnd();
                 if(end==null || end.distanceToSqr(target)>tolerance*tolerance || !safe(kind,end,allies)) continue;
                 if(!RoundUtility.launch(bot,flight)) return false;
+                if(kind==FLASH) bot.callFlash(end,now+kind.fuse);
                 bot.setYHeadRot((float)Math.toDegrees(Math.atan2(-aim.x,aim.z)));
                 bot.setXRot(-elevation);
                 readyAt=now+10;
