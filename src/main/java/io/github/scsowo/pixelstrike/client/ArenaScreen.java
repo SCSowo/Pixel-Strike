@@ -21,6 +21,7 @@ public class ArenaScreen extends MenuPage {
         super(title);
         n=tag;
         slot=n.getInt("slot");
+        watching=n.getBoolean("active");
         teamPage=tag.getInt("seat")/MatchSeats.PAGE;
     }
     public static void open(CompoundTag n) {
@@ -125,6 +126,8 @@ public class ArenaScreen extends MenuPage {
     private record Hit(int x,int y,int w,int h,Runnable action) {}
     private final java.util.List<Hit> hits=new java.util.ArrayList<>();
     private int viewerPage;
+    private boolean watching;
+    private final RoomMaps roomMaps=new RoomMaps();
     int teamPage;
     boolean casual() {return n.getInt("teamSize")==MatchSeats.CASUAL;}
     private double mouseX,mouseY;
@@ -159,21 +162,21 @@ public class ArenaScreen extends MenuPage {
         hits.add(new Hit(x,y,w,h,action));
     }
     void chip(GuiGraphics g,int x,int y,int w,String key,int color,Runnable fn) {
-        boolean over=hover(x,y,w,19);
         boolean primary=key.equals("start") || key.equals("practice") || key.equals("stop");
-        g.fill(x,y,x+w,y+19,primary?(over?0xffffffff:color):(over?0xff443d60:0xff242e40));
-        var label=key.equals("maps") && n.contains("voteNeed")?
-                tr("maps").copy().append(" / ").append(Component.translatableWithFallback("pixelstrike.vote.title","投票开赛"))
-                        .append(n.contains("voteTime")?" "+n.getInt("voteTime")+"s":""):
-                key.equals("edit")?GunEditor.text(key):key.equals("roomRecords")?
-                tr("room").copy().append(" / ").append(tr("review")):tr(key);
+        var label=key.equals("edit")?GunEditor.text(key):key.equals("roomRecords")?
+                Component.translatableWithFallback("pixelstrike.room.history","房间战绩"):tr(key);
+        buttonLabel(g,x,y,w,label,color,primary,fn);
+    }
+    void buttonLabel(GuiGraphics g,int x,int y,int w,Component label,int color,boolean primary,Runnable fn) {
+        boolean over=fn!=null && hover(x,y,w,20);
+        g.fill(x,y,x+w,y+20,primary?(over?WHITE:color):(over?0xff443d60:0xff242e40));
         float size=Math.min(1,(w-4f)/Math.max(1,font.width(label)));
         g.pose().pushPose();
         g.pose().translate(x+w/2.0,y+10,0);
         g.pose().scale(size,size,1);
         g.drawCenteredString(font,label,0,-4,primary?0x101b28:color);
         g.pose().popPose();
-        hits.add(new Hit(x,y,w,19,fn));
+        if(fn!=null) hit(x,y,w,20,fn);
     }
     private void row(GuiGraphics g,int x,int y,int number,UUID id,String name,boolean over) {
         boolean self=minecraft.player.getUUID().equals(id);
@@ -182,8 +185,8 @@ public class ArenaScreen extends MenuPage {
         g.drawString(font,(number<10?"0":"")+number,x+6,y+11,0x8292a8,false);
         if(id==null) return;
         MatchView.face(g,minecraft,id,x+24,y+6,17);
-        g.drawString(font,font.plainSubstrByWidth(name,self?95:118),x+47,y+11,WHITE,false);
-        if(self) g.drawString(font,tr("me"),x+147,y+11,ACCENT,false);
+        g.drawString(font,MapScreen.shorten(font,name,self?111-font.width(tr("me")):117),x+47,y+11,WHITE,false);
+        if(self) g.drawString(font,tr("me"),x+164-font.width(tr("me")),y+11,ACCENT,false);
     }
 
     private void seat(GuiGraphics g,int i,int x,int y) {
@@ -202,22 +205,23 @@ public class ArenaScreen extends MenuPage {
                 if(naming()) chip(g,x+110,y+5,33,"edit",ACCENT,()->minecraft.setScreen(new BotNameScreen(this,n,i,false)));
                 chip(g,x+146,y+5,20,"minus",T,()->request("bot","-"+i));
             }
-            int limit=edit()?60:118;
+            int limit=edit()?60:117;
+            if(!edit()) g.drawString(font,"AI",x+150,y+17,MUTED,false);
             g.drawString(font,font.plainSubstrByWidth(label,limit),x+47,y+5,WHITE,false);
             g.drawString(font,tr("skill"+level).getString()+(edit()?" >":""),x+47,y+17,edit()?ACCENT:MUTED,false);
             if(!musicOpen && font.width(label)>limit && hover(x+44,y,limit+4,25))
                 g.renderTooltip(font,Component.literal(label),(int)mouseX,(int)mouseY);
         } else if(free) {
             if(edit()) chip(g,x+113,y+5,53,"add",ACCENT,()->request("bot","+"+i));
-            g.drawCenteredString(font,over?tr("take"):Component.literal("+"),x+seatWidth/2,y+11,over?ACCENT:0x647c97);
+            g.drawCenteredString(font,Component.literal("+  ").append(tr("take")),x+seatWidth/2+6,y+11,over?ACCENT:MUTED);
             hit(x,y,seatWidth,30,()->PixelStrikeNetwork.CHANNEL.sendToServer(new ArenaPackets.Request("seat",i,"")));
         }
     }
 
     void header(GuiGraphics g,int x,String label,int color) {
-        g.fill(x,49,x+170,70,(color&0xffffff)|0x23000000);
-        g.fill(x,49,x+2,70,color);
-        g.drawString(font,label,x+8,55,color,false);
+        g.fill(x,48,x+170,68,(color&0xffffff)|0x23000000);
+        g.fill(x,48,x+2,68,color);
+        g.drawString(font,label,x+8,54,color,false);
     }
 
     private void spectators(GuiGraphics g,int x) {
@@ -225,31 +229,33 @@ public class ArenaScreen extends MenuPage {
         var ids=n.getList("benchIds",Tag.TAG_INT_ARRAY);
         int last=Math.max(0,(names.size()-1)/5);
         viewerPage=Math.min(viewerPage,last);
-        header(g,x,tr("bench",names.size()).getString(),MUTED);
-        if(viewerPage>0) chip(g,x+126,49,20,"prev",ACCENT,()->viewerPage--);
-        if(viewerPage<last) chip(g,x+149,49,20,"next",ACCENT,()->viewerPage++);
-        for(int i=0;i<5;i++) {
+        if(last>0) {
+            if(viewerPage>0) chip(g,x,FOOTER,32,"prev",ACCENT,()->viewerPage--);
+            g.drawCenteredString(font,(viewerPage+1)+" / "+(last+1),x+85,FOOTER+6,MUTED);
+            if(viewerPage<last) chip(g,x+138,FOOTER,32,"next",ACCENT,()->viewerPage++);
+        }
+        for(int i=0;i<5 && viewerPage*5+i<names.size();i++) {
             int j=viewerPage*5+i;
             UUID id=null;
-            String name=j<names.size()?names.getString(j):"";
+            String name=names.getString(j);
             if(j<ids.size() && ids.getIntArray(j).length==4) id=NbtUtils.loadUUID(ids.get(j));
             else if(!name.isEmpty()) {
                 var info=minecraft.getConnection().getPlayerInfo(name);
                 id=info==null?net.minecraft.core.UUIDUtil.createOfflinePlayerUUID(name):info.getProfile().getId();
             }
-            row(g,x,76+35*i,j+1,id,name,false);
+            row(g,x,76+36*i,j+1,id,name,false);
         }
     }
 
     private void musicPicker(GuiGraphics g,int x,int w) {
-        int y=footerY();
+        int y=FOOTER;
         var current=Soundtrack.read(n);
-        g.fill(x,y,x+w,y+19,musicOpen?SELECTED:hover(x,y,w,19)?0xff443d60:0xff242e40);
+        g.fill(x,y,x+w,y+20,musicOpen?SELECTED:hover(x,y,w,20)?0xff443d60:0xff242e40);
         if(w>=91) disc(g,current,x+5,y+1);
         g.drawCenteredString(font,tr("musicKit"),x+w/2+(w>=91?3:-4),y+6,ACCENT);
         g.drawString(font,musicOpen?"−":"+",x+w-14,y+6,ACCENT,false);
         if(!musicOpen) {
-            hit(x,y,w,19,()->musicOpen=true);
+            hit(x,y,w,20,()->musicOpen=true);
             return;
         }
 
@@ -289,6 +295,7 @@ public class ArenaScreen extends MenuPage {
         UiStyle.logo(g,12,7,28);
         g.drawString(font,"PIXEL STRIKE",46,10,WHITE,false);
         g.drawString(font,this instanceof ManagementScreen?title:tr(active?"live":"room"),46,23,ACCENT,false);
+        g.fill(12,40,538,41,0xff36485f);
         g.fill(140,10,141,33,0xff36485f);
         g.drawString(font,tr("slot",slot),153,10,MUTED,false);
         if(n.contains("teamSize"))
@@ -308,15 +315,15 @@ public class ArenaScreen extends MenuPage {
             header(g,x,(k==0?ReviewStats.Team.A:ReviewStats.Team.B).label(),color);
             if(naming()) for(int i=first;i<first+MatchSeats.COMPETITIVE;i++) if(n.getBoolean("bot"+i)) {
                 int anchor=i;
-                chip(g,x+54,49,64,"botPool",ACCENT,
+                chip(g,x+54,48,64,"botPool",ACCENT,
                         ()->minecraft.setScreen(new BotNameScreen(this,n,anchor,true)));
                 break;
             }
             String total=n.getInt(side==0?"nt":"nc")+" / "+limit(side);
-            g.drawString(font,total,x+164-font.width(total),55,color,false);
-            for(int i=0;i<MatchSeats.COMPETITIVE && MatchSeats.number(first+i)<=limit(side);i++) seat(g,first+i,x,76+35*i);
+            g.drawString(font,total,x+164-font.width(total),54,color,false);
+            for(int i=0;i<MatchSeats.COMPETITIVE && MatchSeats.number(first+i)<=limit(side);i++) seat(g,first+i,x,76+36*i);
         }
-        g.fill(12,254,W-12,255,0xff30394b);
+        g.fill(12,256,W-12,257,0xff30394b);
         controls(g,active);
         if(!msg.isEmpty()) g.drawCenteredString(font,tr(msg),W/2,291,0xffd895);
         if(mismatch) {
@@ -326,16 +333,38 @@ public class ArenaScreen extends MenuPage {
         }
     }
 
-    private int footerY() {
-        String remote=n.getString("serverBuild");
-        return !n.getString("msg").isEmpty() || !remote.isBlank() && !remote.equals(io.github.scsowo.pixelstrike.PixelStrike.BUILD)?264:271;
+    static final int FOOTER=264;
+
+    private void tab(GuiGraphics g,int x,Component label,boolean bench) {
+        boolean selected=watching==bench;
+        boolean over=hover(x,48,83,20);
+        g.fill(x,48,x+83,68,selected?SELECTED:over?0xff304059:0xff1e293a);
+        if(selected) g.fill(x,66,x+83,68,ACCENT);
+        g.drawCenteredString(font,MapScreen.shorten(font,label.getString(),79),x+41,54,selected?WHITE:MUTED);
+        hit(x,48,83,20,()->watching=bench);
     }
+
     private record Control(String key,int color,Runnable click) {}
     private void controls(GuiGraphics g,boolean active) {
-        if(n.contains("maps",Tag.TAG_LIST))
-            chip(g,368,12,edit()?81:170,"maps",ACCENT,()->minecraft.setScreen(new MapScreen(n,this)));
-        if(edit()) chip(g,457,12,81,"rules",ACCENT,()->page(true,false));
-        spectators(g,368);
+        if(active && this instanceof ManagementScreen) chip(g,368,12,170,"stop",WARNING,()->request("stop",""));
+        else if(edit()) chip(g,368,12,170,"rules",ACCENT,()->page(true,false));
+        else if(n.contains("voteNeed")) {
+            int time=n.getInt("voteTime");
+            var goal=RoomMaps.goal(n);
+            g.drawString(font,MapScreen.shorten(font,goal.getString(),124),368,18,ACCENT,false);
+            if(n.contains("voteTime")) {
+                String clock="00:"+(time<10?"0":"")+time;
+                g.drawString(font,clock,538-font.width(clock),18,time<=5?WARNING:WHITE,false);
+            }
+        } else if(!active) {
+            var state="-".equals(n.getString("team"))?tr("title"):n.getInt("nt")==0 || n.getInt("nc")==0?tr("need"):
+                    Component.translatableWithFallback("pixelstrike.room.wait","等待开赛");
+            g.drawCenteredString(font,MapScreen.shorten(font,state.getString(),170),453,18,MUTED);
+        }
+        tab(g,368,tr("maps"),false);
+        tab(g,455,tr("bench",n.getList("bench",Tag.TAG_STRING).size()),true);
+        if(watching) spectators(g,368);
+        else roomMaps.render(g,this,font);
         var actions=new java.util.ArrayList<Control>();
         if(!active) {
             if(!"-".equals(n.getString("team"))) actions.add(new Control("leave",T,()->request("leave","")));
@@ -345,17 +374,17 @@ public class ArenaScreen extends MenuPage {
             if(n.getBoolean("roomRecords")) actions.add(new Control("roomRecords",ACCENT,()->request("roomRecords","")));
         } else if(ShopScreen.enrolled()) actions.add(new Control("shop",ACCENT,()->request("shop","")));
         if(n.contains("nevada")) actions.add(new Control("musicKit",ACCENT,null));
-        if(this instanceof ManagementScreen) {
-            String action=active?"stop":n.getInt("nt")+n.getInt("nc")==0?"practice":"start";
-            actions.add(new Control(action,active?T:ACCENT,()->request(action,"")));
+        if(edit() && !watching) {
+            String action=n.getInt("nt")+n.getInt("nc")==0?"practice":"start";
+            chip(g,368,FOOTER,170,action,ACCENT,()->request(action,""));
         }
         // Pack only actions available to this viewer. Render the open popup last.
         int musicX=0,musicWidth=0;
         for(int i=0;i<actions.size();i++) {
             var action=actions.get(i);
-            int x=12+i*532/actions.size(),w=12+(i+1)*532/actions.size()-6-x;
+            int x=12+i*352/actions.size(),w=12+(i+1)*352/actions.size()-4-x;
             if(action.key.equals("musicKit")) {musicX=x;musicWidth=w;}
-            else chip(g,x,footerY(),w,action.key,action.color,action.click);
+            else chip(g,x,FOOTER,w,action.key,action.color,action.click);
         }
         if(musicWidth>0) musicPicker(g,musicX,musicWidth);
     }

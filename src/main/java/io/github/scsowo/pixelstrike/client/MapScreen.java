@@ -43,6 +43,14 @@ final class MapScreen extends MenuPage {
         return true;
     }
 
+    void focusSlot(int slot) {
+        for(int i=0;i<maps.size();i++) if(maps.getCompound(i).getInt("slot")==slot) {
+            focus=i;
+            keyboard=true;
+            return;
+        }
+    }
+
     private boolean editable() {
         return parent instanceof ManagementScreen && menu.getBoolean("op") && !menu.getBoolean("active");
     }
@@ -114,7 +122,7 @@ final class MapScreen extends MenuPage {
 
         int need=menu.getInt("voteNeed");
         if(need>0) {
-            var info=Component.translatableWithFallback("pixelstrike.vote.goal","同图 %s 票开赛 · 可改票",need)
+            var info=RoomMaps.goal(menu)
                     .append("  "+(menu.contains("voteTime")?menu.getInt("voteTime"):45)+"s");
             g.drawCenteredString(font,shorten(font,info.getString(),165),367,17,ACCENT);
         }

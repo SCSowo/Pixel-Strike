@@ -92,7 +92,7 @@ public final class StartVote {
         if(active.world!=world || !active.room.equals(room)) return "poll";
         if(!active.vote(player.getUUID(),slot)) {
             if(first) active.announce(Component.translatableWithFallback("pixelstrike.vote.begin",
-                    "%s 发起开赛投票（#%s %s）。45 秒内打开 F6 → 地图选择投票，同图达到 %s 票即开赛。",
+                    "%s 发起投票  #%s %s  F6 投票  %s 票开赛",
                     player.getDisplayName(),target,maps.slots.getCompound(target).getString("name"),room.required()));
             return "poll";
         }
