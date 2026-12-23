@@ -28,6 +28,10 @@ public final class GuardRouteGameTest {
             h.assertTrue(GuardPosts.reachable(bot,shoulder,box)!=null,"missing reachable peek "+side);
         }
         h.assertTrue(GuardPosts.reachable(bot,bomb.add(12,0,0),box)==null,"peek outside map");
+        h.assertTrue(GuardPosts.closeEnough(bot.position(),bot.position().add(1,1,0)),"nearby raised post");
+        h.assertTrue(!GuardPosts.closeEnough(bot.position(),bot.position().add(0,3,0)),"wrong floor");
+        var detour=GuardPosts.detour(bot,bomb.add(10,0,0),box,1);
+        h.assertTrue(detour!=null && Math.abs(detour.z-bomb.z)>=2,"no reachable side route");
         var entry=GuardPosts.opening(bot,Vec3.atBottomCenterOf(base),bomb.add(12,0,0),box);
         h.assertTrue(entry!=null && entry.x>bomb.x,"failed to find an open approach");
         var post=GuardPosts.pick(bot,bomb,true,box,java.util.List.of(),null);

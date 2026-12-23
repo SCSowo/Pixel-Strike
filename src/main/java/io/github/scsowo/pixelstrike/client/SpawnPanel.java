@@ -95,6 +95,11 @@ final class SpawnPanel {
         parent.pointsChanged("spawnPoll".equals(n.getString("msg"))?"":n.getString("msg"));
     }
 
+    void addWithWand(Minecraft mc) {
+        if(data!=null && !pending && points.size()<SpawnPoints.LIMIT && resume(mc))
+            send("wandSpawn",points.size());
+    }
+
     private void send(String action,int index) {
         if(pending || data==null) return;
         pending=true;
@@ -130,7 +135,7 @@ final class SpawnPanel {
             parent.action(129,row,49,19,ItemStack.EMPTY,tr("spawn_update"),0,()->send("spawnUpdate",index));
             parent.action(181,row,52,19,ItemStack.EMPTY,tr("spawn_remove"),0,()->send("spawnRemove",index));
         }
-        parent.action(444,267,94,27,new ItemStack(Items.SPYGLASS),ArenaKeys.MENU.getTranslatedKeyMessage(),
+        parent.action(444,267,94,27,new ItemStack(Items.STICK),ArenaKeys.MENU.getTranslatedKeyMessage(),
                 0,this::walk).active=data!=null;
     }
 

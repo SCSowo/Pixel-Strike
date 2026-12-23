@@ -103,21 +103,23 @@ final class BroadcastHud {
         g.fill(edge,y,edge+2,y+34,alive?ink:0xff526072);
         MatchView.face(g,mc,row.id(),face,y+5,20);
         var font=mc.font;
-        String name=font.plainSubstrByWidth(row.name(),carrier?98:114);
+        var ui=new ReviewPainter(g,mc);
+        String stats=row.kills()+"/"+row.deaths()+"/"+row.assists();
+        float size=Math.min(.9f,49f/font.width(stats));
+        int span=(int)Math.ceil(font.width(stats)*size);
+        int end=carrier?128:149;
+        String name=font.plainSubstrByWidth(row.name(),end-34-span);
+        int statsCenter=end-(span+1)/2;
+        ui.text(stats,left?x+statsCenter:x+WIDTH-statsCenter,y+5,50,size,true,alive?0xffc4d2df:MUTED);
         int text=left?x+30:x+WIDTH-30;
         g.drawString(font,name,left?text:text-font.width(name),y+4,alive?WHITE:MUTED,false);
         if(!alive) {
             g.fill(face,y+5,face+20,y+25,0xb0121c2c);
             g.drawCenteredString(font,"×",health,y+12,MUTED);
-            String stats=row.kills()+" / "+row.deaths()+" / "+row.assists();
-            g.drawString(font,stats,left?text:text-font.width(stats),y+18,MUTED,false);
             return;
         }
 
-        var ui=new ReviewPainter(g,mc);
         ui.text(Integer.toString(hp),health,y+2,30,1.35f,true,hpInk);
-        g.fill(face,y+19,face+20,y+29,0xf008101a);
-        ui.text(Integer.toString(row.kills()),face+10,y+20,20,.9f,true,MUTED);
         if(carrier) RoundBanner.icon(g,left?x+138:x+WIDTH-138,y+8,false,.8f);
         ui.text("$"+n.getInt("cash"),left?x+51:x+WIDTH-51,y+18,43,.9f,true,0xffa1cebb);
         int armor=n.getInt("armor");

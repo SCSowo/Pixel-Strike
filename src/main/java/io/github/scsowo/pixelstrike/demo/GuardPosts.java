@@ -73,6 +73,24 @@ final class GuardPosts {
         return path!=null && path.canReach()?feet:null;
     }
 
+    static boolean closeEnough(Vec3 feet,Vec3 post) {
+        return Math.abs(feet.y-post.y)<=1.25 && feet.subtract(post).horizontalDistanceSqr()<=2.25;
+    }
+
+    static Vec3 detour(Guards.Guard bot,Vec3 goal,int[] bounds,int attempt) {
+        var origin=bot.position();
+        var forward=goal.subtract(origin).multiply(1,0,1).normalize();
+        if(forward.lengthSqr()<.1) forward=new Vec3(1,0,0);
+        int sign=(attempt+bot.getId())%2==0?1:-1;
+        for(int i=0;i<4;i++) {
+            double side=(i%2==0?sign:-sign)*(i<2?3:2);
+            var wanted=origin.add(forward.scale(i<2?1:-2)).add(-forward.z*side,0,forward.x*side);
+            var feet=reachable(bot,wanted,bounds);
+            if(feet!=null) return feet;
+        }
+        return null;
+    }
+
     static Vec3 pick(Guards.Guard bot,Vec3 target,boolean planted,int[] bounds,List<Vec3> occupied,Vec3 entry) {
         var options=new ArrayList<Option>();
         var center=BlockPos.containing(target);

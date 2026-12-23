@@ -17,7 +17,18 @@ public final class Arena extends SavedData {
     private final Map<net.minecraft.server.level.ServerPlayer,Corner> corners=new WeakHashMap<>();
     public Corner corner(net.minecraft.server.level.ServerPlayer p) {return corners.get(p);}
     public void startCorner(net.minecraft.server.level.ServerPlayer p,String zone) {
-        corners.put(p,new Corner(zone,p.blockPosition()));
+        startCorner(p,zone,p.blockPosition());
+    }
+    public void startCorner(net.minecraft.server.level.ServerPlayer p,String zone,BlockPos pos) {
+        corners.put(p,new Corner(zone,pos.immutable()));
+    }
+    public static BlockPos wandPoint(net.minecraft.world.entity.player.Player p) {
+        if(!p.getMainHandItem().is(net.minecraft.world.item.Items.STICK)) return null;
+        var hit=p.pick(64,1,false);
+        if(hit.getType()!=net.minecraft.world.phys.HitResult.Type.BLOCK) return null;
+        var pos=((net.minecraft.world.phys.BlockHitResult)hit).getBlockPos().above();
+        return p.level().hasChunkAt(pos) && !p.level().isOutsideBuildHeight(pos)
+                && p.level().getWorldBorder().isWithinBounds(pos)?pos:null;
     }
     public void cancelCorner(net.minecraft.server.level.ServerPlayer p) {corners.remove(p);}
     public void clearCorners() {corners.clear();}

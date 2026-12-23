@@ -68,9 +68,32 @@ public final class ZonePreview {
         return true;
     }
 
+    @SubscribeEvent(priority=net.minecraftforge.eventbus.api.EventPriority.HIGHEST)
+    public static void wand(net.minecraftforge.client.event.InputEvent.InteractionKeyMappingTriggered e) {
+        var mc=Minecraft.getInstance();
+        if(mc.screen!=null || mc.player==null || !mc.player.hasPermissions(2) || ShopScreen.enrolled()
+                || !mc.player.getMainHandItem().is(net.minecraft.world.item.Items.STICK)
+                || !(e.isAttack() || e.isUseItem())) return;
+        var points=SpawnPanel.preview(mc);
+        if(points==null && (editor==null || world!=mc.level)) return;
+        e.setCanceled(true);
+        e.setSwingHand(false);
+        if(e.isAttack()) mc.options.keyAttack.setDown(false);
+        if(e.getHand()!=net.minecraft.world.InteractionHand.MAIN_HAND || Arena.wandPoint(mc.player)==null) return;
+        if(points!=null) {
+            if(e.isUseItem()) points.addWithWand(mc);
+            return;
+        }
+        var menu=editor;
+        String key=Arena.KEYS[menu.selectedZone()];
+        if(e.isAttack()) menu.request("wandFirst",key);
+        else if(resume(mc)) menu.request("wandFinish",key);
+    }
+
     private static int[] box(Minecraft mc) {
         if(editor==null || world!=mc.level || mc.player==null || mc.options.hideGui || mc.screen!=null) return null;
-        return Arena.zone(BlockPos.of(editor.n.getLong("corner")),mc.player.blockPosition());
+        var pointed=Arena.wandPoint(mc.player);
+        return Arena.zone(BlockPos.of(editor.n.getLong("corner")),pointed==null?mc.player.blockPosition():pointed);
     }
 
     private static int color(int[] q) {

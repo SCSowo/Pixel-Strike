@@ -473,7 +473,10 @@ public final class Guards {
                 if(entry!=null && !GuardPosts.visible(this,post,entry.add(0,1.48,0))) entry=null;
                 checkPost=tickCount+65+random.nextInt(24);
             }
-            if(distanceToSqr(post)>=.45) {travel(mode,post,1.28);return;}
+            if(distanceToSqr(post)>=.45 && !(GuardPosts.closeEnough(position(),post)
+                    && !RoundUtility.burning(position()) && GuardPosts.visible(this,position(),target))) {
+                travel(mode,post,1.28);return;
+            }
             hold(mode);
             var look=planted || enemyBase==null?target:enemyBase;
             if(clue!=null && tickCount<until && (!planted || clue.distanceToSqr(target)<36)) look=clue;
@@ -561,6 +564,8 @@ public final class Guards {
         private void travel(String mode,Vec3 dest,double speed) {
             if(dest==null || distanceToSqr(dest)<.45) {hold(mode);return;}
             var nav=getNavigation();
+            // A moving escort target must not cancel the escape path on the next tick.
+            if(mode.equals(task) && tickCount<detourUntil && !nav.isDone()) return;
             boolean changed=!mode.equals(task) || destination==null || destination.distanceToSqr(dest)>9;
             if(changed) {
                 if(mode.equals("search") && !task.equals(mode)) searches++;
@@ -588,12 +593,22 @@ public final class Guards {
                     }
                     if(mode.equals("sweep") || mode.equals("guard") || mode.equals("cover")) patrol=null;
                     if(mode.equals("upgrade")) {loot=null;skipLoot=tickCount+100;}
-                    var detour=net.minecraft.world.entity.ai.util.DefaultRandomPos.getPos(this,8,4);
-                    if(stalls<=4) PixelStrike.LOGGER.info("AI reroute {} task={} at={} goal={} detour={}",key,mode,blockPosition(),BlockPos.containing(dest),detour);
                     nav.stop();
-                    if(detour!=null && nav.moveTo(detour.x,detour.y,detour.z,speed)) detourUntil=tickCount+25;
+                    if(mode.equals("search")) {clue=null;until=0;}
+                    var detour=GuardPosts.detour(this,dest,bounds,stalls);
+                    if(detour==null) {
+                        var randomStep=net.minecraft.world.entity.ai.util.DefaultRandomPos.getPos(this,8,4);
+                        if(randomStep!=null) detour=GuardPosts.reachable(this,randomStep,bounds);
+                    }
+                    if(stalls<=4) PixelStrike.LOGGER.info("AI reroute {} task={} at={} goal={} detour={}",key,mode,blockPosition(),BlockPos.containing(dest),detour);
+                    if(onGround() && horizontalCollision) getJumpControl().jump();
+                    if(detour!=null && nav.moveTo(detour.x,detour.y,detour.z,speed)) {
+                        detourUntil=tickCount+25;
+                        return;
+                    }
                 }
             }
+            if(detourUntil>0 && nav.isDone()) detourUntil=0;
             if(focus==null) clearCorner();
             if(tickCount<detourUntil || tickCount<nextPath) return;
             if(detourUntil>0) {nav.stop();detourUntil=0;}
@@ -601,7 +616,8 @@ public final class Guards {
             nextPath=tickCount+12;
             nav.setMaxVisitedNodesMultiplier(stalls>0?4f:1.75f);
             var path=nav.createPath(BlockPos.containing(dest),0);
-            if(path!=null) nav.moveTo(path,speed);
+            if(path!=null && (path.canReach() || path.getNodeCount()>1)) nav.moveTo(path,speed);
+            else if(mode.equals("search")) {clue=null;until=0;}
         }
         private void patrol(Vec3 anchor,int radius,String mode) {
             if(anchor==null) {hold(mode);return;}

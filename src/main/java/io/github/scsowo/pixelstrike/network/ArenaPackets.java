@@ -289,9 +289,22 @@ public final class ArenaPackets {
         if (a.selected==0) return;
         switch(m.action) {
             case "spawnList" -> { open(p,"",true); return; }
-            case "spawnAdd","spawnUpdate","spawnRemove" -> {
+            case "wandFirst" -> {
+                var point=Arena.wandPoint(p);
+                var corner=a.corner(p);
+                if(point!=null && corner!=null && corner.zone().equals(m.value))
+                    a.startCorner(p,m.value,point);
+                open(p,"poll");return;
+            }
+            case "spawnAdd","spawnUpdate","spawnRemove","wandSpawn" -> {
                 var here=new SpawnPoints.Spawn(p.position(),p.getYRot(),p.getXRot());
-                String result=SpawnPoints.edit(world,n,m.action,m.value,here);
+                boolean wand=m.action.equals("wandSpawn");
+                if(wand) {
+                    var point=Arena.wandPoint(p);
+                    if(point==null) {open(p,"spawn_invalid",true);return;}
+                    here=new SpawnPoints.Spawn(net.minecraft.world.phys.Vec3.atBottomCenterOf(point),p.getYRot(),0);
+                }
+                String result=SpawnPoints.edit(world,n,wand?"spawnAdd":m.action,m.value,here);
                 if(result.equals("saved")) a.store(n);
                 open(p,result,true);
                 return;
@@ -315,12 +328,16 @@ public final class ArenaPackets {
             }
             case "cancelCorner" -> {a.cancelCorner(p);open(p,"");return;}
             case "unbound" -> n.remove("bounds");
-            case "set","finish" -> {
+            case "set","finish","wandFinish" -> {
                 if (!Arrays.asList(Arena.KEYS).contains(m.value)) return;
                 var here=p.blockPosition();
                 boolean bounds=m.value.equals("bounds");
                 int[] q;
-                if(m.action.equals("finish")) {
+                if(!m.action.equals("set")) {
+                    if(m.action.equals("wandFinish")) {
+                        here=Arena.wandPoint(p);
+                        if(here==null) {open(p,"first");return;}
+                    }
                     var corner=a.corner(p);
                     if(corner==null || !corner.zone().isEmpty() && !m.value.equals(corner.zone())) {
                         open(p,"first");return;

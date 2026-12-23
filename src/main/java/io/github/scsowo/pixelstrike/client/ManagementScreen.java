@@ -192,7 +192,7 @@ final class ManagementScreen extends ArenaScreen {
         else if(border) button(12,231,221,tr("unbound"),()->request("unbound",""));
         String key=Arena.KEYS[zone];
         int ink=ZoneMap.color(zone);
-        action(12,267,163,27,ItemStack.EMPTY,Component.literal("1   ").append(tr("corner")),pending?0:ink,
+        action(12,267,163,27,new ItemStack(Items.STICK),Component.literal("1   ").append(tr("corner")),pending?0:ink,
                 ()->request("corner",key)).active=!pending;
         finish=action(206,267,zone==4 && !pending?332:151,27,ItemStack.EMPTY,Component.literal("2   ").append(tr("finish")),pending?ink:0,
                 ()->request("finish",key));
