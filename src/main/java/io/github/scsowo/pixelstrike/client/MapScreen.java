@@ -78,6 +78,10 @@ final class MapScreen extends MenuPage {
         if(back(localX(mx),localY(my))) { onClose(); return true; }
         int index=row(localX(mx),localY(my));
         if(index<0 || !drawn) return false;
+        if(menu.contains("voteNeed") && localX(mx)>=197) {
+            request("voteStart",Integer.toString(maps.getCompound(index).getInt("slot")));
+            return true;
+        }
         choose(index);
         return true;
     }
@@ -108,6 +112,12 @@ final class MapScreen extends MenuPage {
         g.fill(458,11,538,31,back(mx,my)?0xff443d60:0xff242e40);
         g.drawCenteredString(font,tr("spawn_back"),498,17,WHITE);
 
+        int need=menu.getInt("voteNeed");
+        if(need>0) {
+            var info=Component.translatableWithFallback("pixelstrike.vote.goal","同图 %s 票开赛 · 可改票",need)
+                    .append("  "+(menu.contains("voteTime")?menu.getInt("voteTime"):45)+"s");
+            g.drawCenteredString(font,shorten(font,info.getString(),165),367,17,ACCENT);
+        }
         int hover=row(mx,my);
         if(!keyboard && hover>=0) focus=hover;
         String tooltip=null;
@@ -121,7 +131,15 @@ final class MapScreen extends MenuPage {
                 if(current) g.fill(12,top,14,top+STEP-2,ACCENT);
                 g.drawString(font,tr("slot",slot),21,top+10,current?ACCENT:MUTED,false);
                 String label=current?tr("currentMap").getString():editable() && over?">":"";
-                int right=269-font.width(label);
+                if(need>0) {
+                    boolean mine=slot==menu.getInt("voteMine");
+                    g.fill(197,top,278,top+STEP-2,mine?ACCENT:i==hover && mx>=197?0xff534972:0xff313d56);
+                    var vote=mine?Component.translatableWithFallback("pixelstrike.vote.mine","已投"):
+                            Component.translatableWithFallback("pixelstrike.vote.cast","投票");
+                    vote.append("  "+menu.getInt("votes"+slot)+"/"+need);
+                    g.drawCenteredString(font,shorten(font,vote.getString(),77),237,top+10,mine?0xff101b28:WHITE);
+                }
+                int right=(need>0?191:269)-font.width(label);
                 g.drawString(font,label,right,top+10,ACCENT,false);
                 String name=name(entry);
                 String visible=shorten(font,name,right-78);

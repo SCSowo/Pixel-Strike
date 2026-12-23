@@ -162,7 +162,10 @@ public class ArenaScreen extends MenuPage {
         boolean over=hover(x,y,w,19);
         boolean primary=key.equals("start") || key.equals("practice") || key.equals("stop");
         g.fill(x,y,x+w,y+19,primary?(over?0xffffffff:color):(over?0xff443d60:0xff242e40));
-        var label=key.equals("edit")?GunEditor.text(key):key.equals("roomRecords")?
+        var label=key.equals("maps") && n.contains("voteNeed")?
+                tr("maps").copy().append(" / ").append(Component.translatableWithFallback("pixelstrike.vote.title","投票开赛"))
+                        .append(n.contains("voteTime")?" "+n.getInt("voteTime")+"s":""):
+                key.equals("edit")?GunEditor.text(key):key.equals("roomRecords")?
                 tr("room").copy().append(" / ").append(tr("review")):tr(key);
         float size=Math.min(1,(w-4f)/Math.max(1,font.width(label)));
         g.pose().pushPose();

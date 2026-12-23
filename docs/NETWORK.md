@@ -12,7 +12,7 @@ PixelStrikeNetwork 的 main 通道当前要求两端协议 16。ObjectivePackets
 
 玩家商店同步和场内转播附带各自的 `board.cash`，用 UUID 对应当前资金。参赛者只收本队键值，死亡镜头沿用参赛身份。只有符合场内观众条件的非参赛者才收双方资金。公用 `MatchBoard` 消息及历史战绩不携带资金。
 
-F6 和 `/psmenu` 共用房间，客户端根据 `Menu.op` 和 `active` 显示管理入口。保留旧的 `manage` 请求，操作均由服务端检查权限、对局状态和地图槽位。权限撤销、开赛或地图切换时，客户端通过 `poll` 退出失效的编辑页。
+F6 和 `/psmenu` 共用房间，客户端根据 `Menu.op` 和 `active` 显示管理入口。`voteStart` 复用 Request，slot 为当前地图，value 为候选地图编号。Menu 通过 voteNeed、voteTime、voteMine 和 votes1 至 votes8 同步门槛、剩余秒数、个人选择和票数。StartVote 校验 OP、座位、维度、存活状态和地图可用性，阵容变化、OP 上线或超时取消投票。过半后调用原有开赛流程，失败还原原槽位。投票只保存在内存。保留旧的 `manage` 请求，操作均由服务端检查权限、对局状态和地图槽位。权限撤销、开赛或地图切换时，客户端通过 `poll` 退出失效的编辑页。
 
 地图设置用 `editSlot` 选择 0–8 号槽位。带区域名的 `corner` 请求记录发送者的脚下位置，`zoneWalk` 回包切到走动预览。每位管理员的 `corner` 和 `cornerKey` 仅在自己的维度内临时保存，轮询只发给本人。服务端收到 `finish` 时校验区域和尺寸，按发送者当前位置落定对角。`cancelCorner` 放弃本人的草稿，换槽和开赛清除该地图的所有草稿。
 

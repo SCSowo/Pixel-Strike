@@ -183,6 +183,7 @@ public final class PixelStrike {
 
     @SubscribeEvent
     public void onStopped(net.minecraftforge.event.server.ServerStoppedEvent event) {
+        io.github.scsowo.pixelstrike.demo.StartVote.clear();
         io.github.scsowo.pixelstrike.demo.BehaviorLog.shutdown();
         io.github.scsowo.pixelstrike.demo.MusicKit.clear();
         RadarPreviews.clear();
@@ -196,6 +197,7 @@ public final class PixelStrike {
             DemoC4.tick(ServerLifecycleHooks.getCurrentServer());
             io.github.scsowo.pixelstrike.demo.BehaviorLog.check();
             RoundDemo.tick();
+            io.github.scsowo.pixelstrike.demo.StartVote.tick(event.getServer());
             io.github.scsowo.pixelstrike.demo.MusicKit.tick();
             RoundLoot.tick();
             RadarPreviews.tick();

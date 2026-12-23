@@ -132,7 +132,10 @@ public final class ArenaPackets {
         n.putInt("slot",a.selected);
         n.putBoolean("op",p.hasPermissions(2));
         n.putBoolean("active",RoundDemo.running());
-        if(!showSpawns) n.put("maps",a.playable());
+        if(!showSpawns) {
+            n.put("maps",a.playable());
+            StartVote.describe(p,n);
+        }
         if(!RoundDemo.participant(p)) MusicKit.selected(p).write(n);
         n.putString("msg",msg);
         n.putString("team",RoundDemo.team(p));
@@ -226,6 +229,10 @@ public final class ArenaPackets {
                 tag.putString("msg","records");
                 tag.put("games",m.action.equals("roomRecords")?MatchArchive.room(p):MatchArchive.review(p));
                 send(p,new Menu(tag)); return;
+            }
+            case "voteStart" -> {
+                open(p,StartVote.cast(p,m.slot,m.value));
+                return;
             }
             case "seat" -> {
                 if(!RoundDemo.move(p,m.slot)) {open(p,"refresh");return;}
