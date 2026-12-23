@@ -1158,6 +1158,7 @@ public final class RoundDemo {
         events=new RoundFacts();
         aceEgg=new AceEasterEgg();
         Guards.clear();
+        Guards.forgetAngles();
         playModes.clear();
         Guards.ids.clear();
         seats=new UUID[MatchSeats.PAGE];

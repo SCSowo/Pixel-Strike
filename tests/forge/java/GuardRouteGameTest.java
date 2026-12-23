@@ -23,11 +23,16 @@ public final class GuardRouteGameTest {
         var bomb=Vec3.atCenterOf(base);
         bot.moveTo(bomb.x,base.getY(),bomb.z,0,0);
         bot.setOnGround(true);
-        var post=GuardPosts.pick(bot,bomb,true,box,java.util.List.of());
+        var entry=GuardPosts.opening(bot,Vec3.atBottomCenterOf(base),bomb.add(12,0,0),box);
+        h.assertTrue(entry!=null && entry.x>bomb.x,"failed to find an open approach");
+        var post=GuardPosts.pick(bot,bomb,true,box,java.util.List.of(),null);
         h.assertTrue(BlockPos.containing(post).equals(base.offset(3,0,3)),"missed covered corner "+post);
-        var next=GuardPosts.pick(bot,bomb,true,box,java.util.List.of(post));
+        var next=GuardPosts.pick(bot,bomb,true,box,java.util.List.of(post),null);
         h.assertTrue(next.distanceToSqr(post)>=16 && next.distanceToSqr(bomb)>=9,"crowded posts "+next);
         h.assertTrue(GuardPosts.visible(bot,next,bomb),"blocked line to bomb");
+        var flank=GuardPosts.pick(bot,bomb,true,box,java.util.List.of(post),entry);
+        h.assertTrue(GuardPosts.visible(bot,flank,bomb) && flank.distanceToSqr(post)>=4,
+                "entry bonus displaced bomb coverage or stacked guards");
         w.setBlockAndUpdate(base.offset(2,1,2),Blocks.STONE.defaultBlockState());
         w.setBlockAndUpdate(base.offset(2,0,2),Blocks.STONE.defaultBlockState());
         h.assertTrue(!GuardPosts.visible(bot,post,bomb),"saw through wall");

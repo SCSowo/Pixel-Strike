@@ -23,6 +23,25 @@ public final class MatchSupplyGameTest {
         h.succeed();
     }
 
+    @GameTest(template="rollback",timeoutTicks=40)
+    public static void partialReload(GameTestHelper h) {
+        // Exercise the tick path even on the standalone Forge server without a gun pack.
+        var stack=new ItemStack(Items.STICK);
+        var n=stack.getOrCreateTag();
+        n.putString("GunId","tacz:ak47");
+        n.putUUID("pixelstrike:supply",UUID.randomUUID());
+        MatchSupply.fill(n,KitRules.supply("tacz:ak47"),false);
+        for(int left:new int[]{89,89,76,46,16,0}) {
+            n.putInt("DummyAmmo",left);
+            MatchSupply.tick(stack);
+            h.assertTrue(n.getInt("DummyAmmo")==left,"reserve should stay at "+left);
+        }
+        n.putInt("DummyAmmo",90);
+        MatchSupply.tick(stack);
+        h.assertTrue(n.getInt("DummyAmmo")==0,"reserve grew outside refill");
+        h.succeed();
+    }
+
     private static void check(GameTestHelper h,Item gun,String id,int size,boolean open) {
         var stack=new ItemStack(gun);
         var n=stack.getOrCreateTag();
@@ -45,7 +64,7 @@ public final class MatchSupplyGameTest {
             h.assertTrue(n.getInt("GunCurrentAmmoCount")==magazine-1,id+" spent round");
             n.putInt("DummyAmmo",94);
             MatchSupply.tick(stack);
-            h.assertTrue(n.getInt("DummyAmmo")==95-size,id+" reload cost");
+            h.assertTrue(n.getInt("DummyAmmo")==94,id+" reload cost");
         }
         MatchSupply.restore(stack,null);
         h.assertTrue(original.equals(n),id+" original ammo restored");

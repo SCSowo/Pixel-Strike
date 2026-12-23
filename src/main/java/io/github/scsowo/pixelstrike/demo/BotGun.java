@@ -43,6 +43,8 @@ final class BotGun {
         double spread=skill==3?0:4.0-1.2*skill;
         float pitch=(float)(-Math.toDegrees(Math.atan2(v.y,v.horizontalDistance()))+rng.nextGaussian()*spread);
         float yaw=(float)(Math.toDegrees(Math.atan2(-v.x,v.z))+rng.nextGaussian()*spread);
+        // Wait for LookControl to finish acquiring the target, including vertical aim.
+        if(skill!=3 && !BotAngles.aligned(bot.getYHeadRot(),bot.getXRot(),yaw,pitch)) return 1;
         bot.setXRot(pitch);
         bot.setYRot(yaw);
         bot.setYHeadRot(yaw);

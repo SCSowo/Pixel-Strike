@@ -34,9 +34,16 @@ public final class Guards {
     private static final Map<UUID,Guard> live=new LinkedHashMap<>();
     private static final BotRules.AttackPlan attackPlan=new BotRules.AttackPlan();
     private static boolean attackB,firstDefendsB;
+    private static final BotAngles attackAngles=new BotAngles(),defenseAngles=new BotAngles();
+    static void forgetAngles() {
+        attackAngles.round(true);
+        defenseAngles.round(true);
+    }
     private static int[] bounds;
     private static Guard defuser;
     static void plan(net.minecraft.server.level.ServerLevel world,CompoundTag arena,boolean newHalf) {
+        attackAngles.round(newHalf);
+        defenseAngles.round(newHalf);
         attackB=attackPlan.choose(newHalf,world.random.nextBoolean());
         firstDefendsB=world.random.nextBoolean();
         bounds=arena.getIntArray("bounds");
@@ -190,6 +197,36 @@ public final class Guards {
         private Vec3 post;
         private boolean atBomb;
         private int checkPost;
+        private int nextAngle,nextContact;
+        private Vec3 preaim,entry;
+        private BotAngles angles() {return t?attackAngles:defenseAngles;}
+
+        private void lookAtLane(Vec3 feet) {
+            getLookControl().setLookAt(feet.x,feet.y+1.48,feet.z,10+skill*2,10);
+        }
+
+        // Read a few nodes ahead before clearing a turn. Never override combat or a throw.
+        private void clearCorner() {
+            if(skill==3 || progress>0) return;
+            if(clue!=null && tickCount<until) {lookAtLane(clue);return;}
+            var path=getNavigation().getPath();
+            if(path==null || path.isDone()) return;
+            if(tickCount>=nextAngle || preaim==null) {
+                nextAngle=tickCount+6;
+                int i=Math.min(path.getNextNodeIndex()+4,path.getNodeCount()-1);
+                var ahead=path.getEntityPosAtNode(this,i);
+                var known=angles().approach(position(),ahead);
+                preaim=known!=null && GuardPosts.visible(this,position(),known.add(0,1.48,0))?known:ahead;
+            }
+            if(preaim!=null && distanceToSqr(preaim)>2) lookAtLane(preaim);
+        }
+
+        private Vec3 entryFor(Vec3 target) {
+            if(enemyBase==null) return null;
+            var known=angles().approach(target,enemyBase);
+            if(known!=null) return known;
+            return GuardPosts.opening(this,target,enemyBase,bounds);
+        }
 
         private void changeSite() {
             var old=goal;goal=alternate;alternate=old;
@@ -215,19 +252,29 @@ public final class Guards {
             if(post!=null && tickCount>=checkPost) {
                 checkPost=tickCount+30+random.nextInt(16);
                 if(RoundUtility.burning(post) || !GuardPosts.visible(this,post,target)) post=null;
+                else if(enemyBase!=null) {
+                    var learned=angles().approach(target,enemyBase);
+                    if(learned!=null && GuardPosts.visible(this,post,learned.add(0,1.48,0))) entry=learned;
+                }
             }
             if(post==null) {
                 var taken=new ArrayList<Vec3>();
                 for(var mate:live.values()) if(mate!=this && mate.t==t && mate.isAlive()
                         && mate.post!=null && mate.atBomb==planted) taken.add(mate.post);
                 getNavigation().stop();
-                post=GuardPosts.pick(this,target,planted,bounds,taken);
+                entry=entryFor(target);
+                post=GuardPosts.pick(this,target,planted,bounds,taken,entry);
+                if(entry!=null && !GuardPosts.visible(this,post,entry.add(0,1.48,0))) entry=null;
                 checkPost=tickCount+65+random.nextInt(24);
             }
             if(distanceToSqr(post)>=.45) {travel(mode,post,1.28);return;}
             hold(mode);
             var look=planted || enemyBase==null?target:enemyBase;
             if(clue!=null && tickCount<until && (!planted || clue.distanceToSqr(target)<36)) look=clue;
+            else if(entry!=null && (!planted || (tickCount+getId()*7)%80<54)) {
+                lookAtLane(entry);
+                return;
+            }
             getLookControl().setLookAt(look.x,planted?look.y:getEyeY(),look.z,18,15);
         }
         boolean closeToBomb() {
@@ -308,6 +355,7 @@ public final class Guards {
                 if(mode.equals("search") && !task.equals(mode)) searches++;
                 task=mode;
                 destination=dest;
+                nextAngle=tickCount;preaim=null;
                 nextPath=tickCount;
                 detourUntil=0;
                 nav.stop();
@@ -331,6 +379,7 @@ public final class Guards {
                     if(detour!=null && nav.moveTo(detour.x,detour.y,detour.z,speed)) detourUntil=tickCount+25;
                 }
             }
+            if(focus==null) clearCorner();
             if(tickCount<detourUntil || tickCount<nextPath) return;
             if(detourUntil>0) {nav.stop();detourUntil=0;}
             if(!nav.isDone()) return;
@@ -446,7 +495,11 @@ public final class Guards {
             }
             if(p!=null) {
                 if(t) progress=0;
-                if(!p.getUUID().equals(focus)) {seen=0;focus=p.getUUID();}
+                if(!p.getUUID().equals(focus)) {seen=0;focus=p.getUUID();nextContact=tickCount;}
+                if(tickCount>=nextContact && RoundDemo.botPlay()) {
+                    angles().seen(p.position(),w.getGameTime());
+                    nextContact=tickCount+60;
+                }
                 seen++;
                 clue=p.position();until=tickCount+120;
             } else {seen=0;focus=null;}
@@ -456,7 +509,8 @@ public final class Guards {
                 return;
             }
             if(p!=null) {
-                getLookControl().setLookAt(p,skill==3?180:12+skill*3,skill==3?180:14);
+                if(skill==3) getLookControl().setLookAt(p,180,180);
+                else getLookControl().setLookAt(p.getX(),p.getY()+p.getBbHeight()*.65,p.getZ(),7+skill*3,9+skill*2);
                 if(recovery && range>144) travel("recover",dropped.position(),1.42);
                 else if(retake) travel("retake",DemoC4.center(),1.4);
                 else if(range>144 && !guard && !carrier && !planted && !supporting && (t || !entered && runner(p.position(),false)==this))
@@ -498,7 +552,9 @@ public final class Guards {
             }
             if(clue!=null && tickCount<until && distanceToSqr(clue)>4
                     && (t || !entered || goal==null || clue.distanceToSqr(goal)<144)
-                    && (t || runner(clue,false)==this)) {
+                    && (t || runner(clue,false)==this)
+                    && (t || post==null || distanceToSqr(post)>2 || countAlive(false)<=1
+                        || !GuardPosts.visible(this,post,clue.add(0,1.48,0)))) {
                 travel("search",clue,1.35);return;
             }
             if(clue!=null && tickCount<until)

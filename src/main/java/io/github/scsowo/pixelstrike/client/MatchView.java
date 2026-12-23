@@ -157,10 +157,20 @@ public final class MatchView {
         g.pose().popPose();
     }
 
+    private static final int FEED_MS=5200;
+
+    public static boolean showingFrags() {
+        var mc=Minecraft.getInstance();
+        if(board==null || board.solo() || mc.level!=world || mc.player==null || mc.screen!=null
+                || mc.options.hideGui || feed.isEmpty() || held(mc) || forced()) return false;
+        long now=net.minecraft.Util.getMillis();
+        return now-feed.getFirst().time<=FEED_MS && (ShopScreen.enrolled() || broadcasting(now));
+    }
+
     private static void live(GuiGraphics g,Minecraft mc) {
         if(board==null || mc.screen!=null || mc.options.hideGui || world!=mc.level) return;
         long now=net.minecraft.Util.getMillis();
-        feed.removeIf(f->now-f.time>5200);
+        feed.removeIf(f->now-f.time>FEED_MS);
         var layout=broadcastLayout(g);
         boolean broadcast=layout!=null;
         var font=mc.font;

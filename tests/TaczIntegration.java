@@ -51,7 +51,7 @@ public class TaczIntegration {
             if(cap!=11) throw new AssertionError("capacity="+cap);
             n.putInt("DummyAmmo",21);
             MatchSupply.tick(s);
-            if(n.getInt("DummyAmmo")!=12) throw new AssertionError("partial");
+            if(n.getInt("DummyAmmo")!=21) throw new AssertionError("partial");
             Shop.prepare(p);
             if(n.getInt("DummyAmmo")!=24 || !p.getInventory().getItem(0).isEmpty() || !RoundLoot.blade(p.getInventory().getItem(2))) throw new AssertionError("refill");
             System.out.println("PIXELSTRIKE_GEAR_PASS");

@@ -18,6 +18,26 @@ final class GuardPosts {
         return !RoundUtility.obscured(eye,target) && clear(bot,eye,target);
     }
 
+    // First round: probe the approach fan for an open lane, preferring a doorway
+    // with a wall to one side over an arbitrary point inside the enemy spawn.
+    static Vec3 opening(Mob bot,Vec3 site,Vec3 toward,int[] bounds) {
+        var axis=toward.subtract(site).multiply(1,0,1).normalize();
+        if(axis.lengthSqr()<.1) return null;
+        Vec3 best=null;
+        double highest=-100;
+        for(int i=-4;i<=4;i++) {
+            var dir=axis.yRot(i*.39f);
+            for(int range=10;range>=4;range-=3) {
+                var feet=stand(bot,BlockPos.containing(site.add(dir.scale(range))),bounds);
+                if(feet==null || !visible(bot,site,feet.add(0,1.48,0))) continue;
+                double score=range+walls(bot,feet)*3-Math.abs(i)*1.5;
+                if(score>highest) {highest=score;best=feet;}
+                break;
+            }
+        }
+        return best;
+    }
+
     private static boolean clear(Mob bot,Vec3 a,Vec3 b) {
         return bot.level().clip(new ClipContext(a,b,ClipContext.Block.COLLIDER,
                 ClipContext.Fluid.NONE,bot)).getType()==HitResult.Type.MISS;
@@ -45,10 +65,15 @@ final class GuardPosts {
         return null;
     }
 
-    static Vec3 pick(Guards.Guard bot,Vec3 target,boolean planted,int[] bounds,List<Vec3> occupied) {
+    static Vec3 pick(Guards.Guard bot,Vec3 target,boolean planted,int[] bounds,List<Vec3> occupied,Vec3 entry) {
         var options=new ArrayList<Option>();
         var center=BlockPos.containing(target);
         int max=planted?11:8;
+        var opening=entry==null?null:entry.add(0,1.48,0);
+        var deeper=opening==null?null:opening.add(entry.subtract(target).multiply(1,0,1).normalize().scale(4));
+        var partners=new ArrayList<Vec3>();
+        if(opening!=null) for(var mate:occupied)
+            if(mate.distanceToSqr(target)<16*16 && visible(bot,mate,opening)) partners.add(mate);
         for(int x=-max;x<=max;x++) for(int z=-max;z<=max;z++) {
             int r2=x*x+z*z;
             if(r2<9 || r2>max*max || ((x+z)&1)!=0) continue;
@@ -60,7 +85,15 @@ final class GuardPosts {
             double spacing=64;
             for(var other:occupied) spacing=Math.min(spacing,feet.distanceToSqr(other));
             if(spacing<4) continue;
-            double score=BotRules.postScore(visible(bot,feet,target),walls(bot,feet),Math.sqrt(spacing),Math.sqrt(r2),planted);
+            int cover=walls(bot,feet);
+            boolean seesSite=visible(bot,feet,target);
+            double score=BotRules.postScore(seesSite,cover,Math.sqrt(spacing),Math.sqrt(r2),planted);
+            if(seesSite && opening!=null && visible(bot,feet,opening)) {
+                double angle=0;
+                for(var mate:partners) angle+=BotAngles.crossfire(feet,mate,entry);
+                boolean hidden=cover>0 && !clear(bot,feet.add(0,bot.getEyeHeight(),0),deeper);
+                score+=BotAngles.postBonus(true,hidden,cover,angle/Math.max(1,partners.size()));
+            }
             options.add(new Option(feet,score+bot.getRandom().nextDouble()*2));
         }
         options.sort(Comparator.comparingDouble(Option::score).reversed());

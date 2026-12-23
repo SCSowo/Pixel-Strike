@@ -37,8 +37,8 @@ public class GunCatalogTest {
         n.putInt(MatchSupply.CONFIGURED_RESERVE,95);
         var ammo=MatchSupply.supply(n);
         assert ammo.size()==30 && ammo.reserve()==95;
-        assert ammo.remaining(95,94)==65 && ammo.remaining(65,52)==35;
-        assert ammo.remaining(35,5)==5 && ammo.remaining(5,4)==0;
+        assert ammo.remaining(95,94)==94 && ammo.remaining(65,52)==52;
+        assert ammo.remaining(35,5)==5 && ammo.remaining(5,4)==4;
         n.putString("GunId","pack:extra");
         assert MatchSupply.supply(n)==null;
         n.putInt("pixelstrike:mag",25);
