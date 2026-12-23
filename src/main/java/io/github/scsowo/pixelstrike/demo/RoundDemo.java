@@ -413,6 +413,7 @@ public final class RoundDemo {
         data.putString("map",arena.getString("name"));
         data.putBoolean("swapped",clock.switched());
         data.putBoolean("paused",paused());
+        if(clock.phase==PLANTED) data.putInt("fuseSeconds",ObjectiveTime.seconds(DemoC4.totalTicks()));
         var dots=new net.minecraft.nbt.ListTag();
         // Keep lobby order even when TAB re-sorts by damage or a player is eliminated.
         int tPosition=0,ctPosition=0;

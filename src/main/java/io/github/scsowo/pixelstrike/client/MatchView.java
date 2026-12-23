@@ -135,7 +135,9 @@ public final class MatchView {
         }
         int width=(int)(g.guiWidth()/scale);
         int right=width-6,limit=Math.min(105,(width/2-48)/2);
-        int y=broadcast && width<800?55:width<600?36:6;
+        int y=broadcast?6:width<600?36:6;
+        // Reserve the right wing for eliminations even with ten cards below it.
+        if(broadcast) limit=layout.feedNameWidth(width);
         for(var f:feed) {
             if(broadcast && y+18>layout.top()-3) break;
             String from=font.plainSubstrByWidth(f.from,limit),to=font.plainSubstrByWidth(f.to,limit);

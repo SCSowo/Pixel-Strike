@@ -4,14 +4,19 @@ import java.util.HashSet;
 
 public class DisplayTest {
     public static void main(String[] args) {
-        for(int[] size:new int[][]{{1280,720},{1920,1080},{2560,1361},{3440,1440},{3840,2160}}) {
+        for(int[] size:new int[][]{{320,240},{640,480},{1280,720},{1920,1080},{2560,1361},{3440,1440},{3840,2160}}) {
             for(int factor=1;factor<=9;factor++) {
                 int width=(size[0]+factor-1)/factor,height=(size[1]+factor-1)/factor;
                 if(width<320 || height<240) continue;
-                for(int slots=6;slots<=10;slots++) {
+                for(int slots=1;slots<=10;slots++) {
                     var tv=BoardLayout.broadcast(width,height,slots);
                     assert tv.scale()>0 && tv.top()*tv.scale()>tv.radarY()+tv.radarSize()+2;
-                    assert (tv.top()+slots*BoardLayout.CARD_STEP)*tv.scale()<=height-32;
+                    assert (tv.top()+slots*BoardLayout.CARD_STEP)*tv.scale()<=height-(slots>5?32:14);
+                    assert tv.radarSize()>0 && tv.radarSize()+10+BoardLayout.HEADER_HALF*tv.scale()<=width/2;
+                    int scaled=(int)(width/tv.scale());
+                    int name=tv.feedNameWidth(scaled);
+                    assert name>=32 && 2*name+54+BoardLayout.HEADER_HALF<=scaled/2;
+                    assert tv.top()>=47;
                 }
                 for(int h:new int[]{123,133,290,300,360,415}) {
                     var layout=BoardLayout.fit(width,height,h,false,true);
