@@ -121,6 +121,42 @@ public final class MatchView {
         for(var row:board.rows()) if(row.attacker()) t++;
         return BoardLayout.broadcast(g.guiWidth(),g.guiHeight(),Math.max(t,board.rows().size()-t));
     }
+    private static boolean playerHeader() {
+        return board!=null && !board.solo() && ShopScreen.enrolled() && !ShopScreen.paused()
+                && ShopScreen.boardInfo().hasUUID("matchBar");
+    }
+
+    @SubscribeEvent public static void scoreStrip(net.minecraftforge.client.event.CustomizeGuiOverlayEvent.BossEventProgress e) {
+        var mc=Minecraft.getInstance();
+        if(world!=mc.level || !playerHeader()) return;
+        var info=ShopScreen.boardInfo();
+        var bar=e.getBossEvent();
+        if(!bar.getId().equals(info.getUUID("matchBar")) ||
+                bar.getColor()==net.minecraft.world.BossEvent.BossBarColor.YELLOW) return;
+        e.setCanceled(true);
+        if(mc.screen!=null || mc.options.hideGui || held(mc) || forced()) {
+            e.setIncrement(0);
+            return;
+        }
+        var g=e.getGuiGraphics();
+        float scale=BoardLayout.playerScale(g.guiWidth(),g.guiHeight());
+        e.setIncrement((int)Math.ceil(46*scale)+3);
+        g.pose().pushPose();
+        g.pose().translate(g.guiWidth()/2,e.getY()-12,0);
+        g.pose().scale(scale,scale,1);
+        MatchHeader.draw(new ReviewPainter(g,mc),board,0,!info.getBoolean("swapped"),false,bar.getProgress());
+        if(!board.planted()) {
+            int half=BoardLayout.HEADER_HALF;
+            g.fill(-half,43,half,45,0xff343e50);
+            g.fill(-half,43,-half+Math.round(2*half*bar.getProgress()),45,switch(bar.getColor()) {
+                case BLUE -> CT;
+                case GREEN -> 0xff8bd5a5;
+                default -> MUTED;
+            });
+        }
+        g.pose().popPose();
+    }
+
     private static void live(GuiGraphics g,Minecraft mc) {
         if(board==null || mc.screen!=null || mc.options.hideGui || world!=mc.level) return;
         long now=net.minecraft.Util.getMillis();
@@ -136,6 +172,11 @@ public final class MatchView {
         int width=(int)(g.guiWidth()/scale);
         int right=width-6,limit=Math.min(105,(width/2-48)/2);
         int y=broadcast?6:width<600?36:6;
+        if(!broadcast && playerHeader()) {
+            float scaleHud=BoardLayout.playerScale(width,g.guiHeight());
+            if(width/2-BoardLayout.HEADER_HALF*scaleHud<2*limit+56)
+                y=(int)Math.ceil(46*scaleHud)+5;
+        }
         // Reserve the right wing for eliminations even with ten cards below it.
         if(broadcast) limit=layout.feedNameWidth(width);
         for(var f:feed) {
@@ -150,7 +191,7 @@ public final class MatchView {
             y+=20;
         }
         if(broadcast) {
-            tv.draw(g,mc,board,width,layout.top());
+            tv.draw(g,mc,board,width,(int)(g.guiHeight()/scale),layout.top());
             g.pose().popPose();
         }
     }
@@ -219,7 +260,10 @@ public final class MatchView {
         var mc=Minecraft.getInstance();
         if(world!=null && world==mc.level && mc.screen==null && !mc.options.hideGui && !visible(mc)) {
             var layout=broadcastLayout(event.getGuiGraphics());
-            TeamLabels.draw(event.getGuiGraphics(),mc.font,layout==null?0:Math.round(54*layout.scale()));
+            var g=event.getGuiGraphics();
+            int top=layout!=null?Math.round(60*layout.scale()):playerHeader()?
+                    (int)Math.ceil(46*BoardLayout.playerScale(g.guiWidth(),g.guiHeight()))+3:0;
+            TeamLabels.draw(g,mc.font,top);
         }
     }
 
@@ -275,7 +319,7 @@ public final class MatchView {
         var mc=Minecraft.getInstance();
         if(mc.screen!=null || visible(mc)) return;
         var layout=broadcastLayout(e.getGuiGraphics());
-        if(layout!=null) e.setPosX(Math.max(e.getPosX(),Math.round(154*layout.scale())));
+        if(layout!=null) e.setPosX(Math.max(e.getPosX(),Math.round((BroadcastHud.WIDTH+10)*layout.scale())));
     }
 
     @SubscribeEvent

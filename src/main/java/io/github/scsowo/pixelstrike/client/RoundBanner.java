@@ -58,9 +58,13 @@ final class RoundBanner {
                 mc.font.width(n.detail())+68));
         int awardWidth=n.mvp()==null ? w : Math.max(370,w+108);
         float scale=Math.min(1f,(g.guiWidth()-16f)/awardWidth);
-        if (result) scale=Math.min(scale,(g.guiHeight()/2f-Math.max(29,g.guiHeight()/7)-8)/(h+64));
+        int headerBottom=Math.max(29,g.guiHeight()/7);
+        if(ShopScreen.enrolled()) headerBottom=Math.max(headerBottom,(int)Math.ceil(46*BoardLayout.playerScale(g.guiWidth(),g.guiHeight()))+4);
+        var tv=MatchView.broadcastLayout(g);
+        if(tv!=null) headerBottom=Math.max(headerBottom,(int)Math.ceil(60*tv.scale())+4);
+        if (result) scale=Math.min(scale,(g.guiHeight()/2f-headerBottom-8)/(h+64));
         int top=objective ? Math.min(g.guiHeight()-h-58,g.guiHeight()/2+30)
-                : Math.max(29,g.guiHeight()/7);
+                : headerBottom;
         float open=ease(age/6)*ease((n.duration()-age)/7);
         int left=(int)((g.guiWidth()-w*scale)/2);
         int y=top+Math.round((objective ? 10 : -8)*(1-open));

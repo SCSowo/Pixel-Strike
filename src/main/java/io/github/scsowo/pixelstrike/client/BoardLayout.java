@@ -7,7 +7,14 @@ record BoardLayout(int left,int top,float scale,int sidebar,int reportY) {
             return Math.min(105,(scaledWidth/2-HEADER_HALF-60)/2);
         }
     }
-    static final int CARD_STEP=36, HEADER_HALF=134;
+    static final int CARD_STEP=36, CARD_WIDTH=186, TARGET_HALF=86, HEADER_HALF=134;
+    static float playerScale(int width,int height) {
+        return Math.min(.85f,Math.min(width/560f,height/360f));
+    }
+    static int playerRadarY(int width,int height,int size) {
+        float scale=playerScale(width,height);
+        return size+13+HEADER_HALF*scale>width/2 ? (int)Math.ceil(46*scale)+6 : 23;
+    }
     static Broadcast broadcast(int width,int height,int slots) {
         int radar=Math.min(130,Math.min(height/3,width/4));
         float scale=Math.min(1f,Math.min(width/560f,height/360f));

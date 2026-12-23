@@ -336,6 +336,10 @@ public final class RoundDemo {
     static CompoundTag boardInfo(ServerPlayer viewer) {
         var info=new CompoundTag();
         MatchArchive.putMap(info,arena);
+        if(bar!=null && enrolled(viewer)) {
+            info.putUUID("matchBar",bar.getId());
+            info.putBoolean("swapped",clock.switched());
+        }
         MusicKit.selected(viewer).write(info);
         if(!solo) {
             Shop.lossLevels(info,teams);
@@ -433,6 +437,7 @@ public final class RoundDemo {
             Shop.putIcon(row,"",gun,KnifeLoadout.icon(hand));
             row.putBoolean("carrier",e instanceof Guards.Guard g?RoundLoot.current(g.pack):RoundLoot.carries((ServerPlayer)e));
             Shop.balance(id,row);
+            broadcastGear(row,e);
         }
         TeamRadar.broadcast(arena,audience,dots,clock.tScore+clock.ctScore);
         for(var p:audience) {
@@ -441,6 +446,25 @@ public final class RoundDemo {
             ArenaPackets.send(p,new ArenaPackets.Radar(packet));
         }
     }
+    // This inventory is private to the arena broadcast. Never attach it to MatchBoard.
+    private static void broadcastGear(CompoundTag row,net.minecraft.world.entity.LivingEntity entity) {
+        if(entity instanceof Guards.Guard bot) {
+            for(var kind:bot.loadout.utilities()) row.putBoolean(kind.key,true);
+        } else if(entity instanceof ServerPlayer player) {
+            var inventory=player.getInventory();
+            for(int i=0;i<inventory.getContainerSize();i++) {
+                var stack=inventory.getItem(i);
+                if(!stack.isEmpty() && stack.getItem() instanceof UtilityItem item)
+                    row.putBoolean(item.kind.key,true);
+            }
+        }
+        var tag=entity.getMainHandItem().getTag();
+        if(tag!=null && tag.contains("GunCurrentAmmoCount")) {
+            row.putInt("magazine",tag.getInt("GunCurrentAmmoCount")+(tag.getBoolean("HasBulletInBarrel")?1:0));
+            if(tag.contains("DummyAmmo")) row.putInt("reserve",tag.getInt("DummyAmmo"));
+        }
+    }
+
     private static void income(UUID id,int value,String reason) {
         int paid=Shop.credit(id,value);
         var p=player(id);

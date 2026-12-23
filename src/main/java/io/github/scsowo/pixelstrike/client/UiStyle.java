@@ -8,6 +8,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
 final class UiStyle {
+    static final int WARNING=0xffff8279;
     static final int ACCENT=0xffb8a5ff, SELECTED=0xff39324f, WHITE=0xfff3f5f7,
             MUTED=0xffa6b4c0, CT=0xff9cddff, T=0xffff9bbf;
     private static final ResourceLocation LOGO=ResourceLocation.fromNamespaceAndPath("pixelstrike","textures/gui/pixelstrike.png");
@@ -25,7 +26,7 @@ final class UiStyle {
     }
 
     static int healthColor(int percent) {
-        return percent<=25?0xffff8279:0xffe8f2ff;
+        return percent<=25?WARNING:0xffe8f2ff;
     }
 
     static Component music(Soundtrack kit) {

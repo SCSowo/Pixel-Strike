@@ -8,6 +8,8 @@ PixelStrikeNetwork 的 main 通道当前要求两端协议 16。ObjectivePackets
 
 `Menu.teamSize` 继续表示席位页容量（5 或 10），`tLimit`、`ctLimit` 表示当前两侧实际人数上限，缺省沿用页容量。赛前 OP 发送 `Request("teamLimit", 地图槽位, "t:7")` 或 `ct:4` 等单侧请求。服务端校验 1–10、已有成员和座位编号，按同侧空位补齐被折叠的席位。换边时连同人数上限交换两侧，保留旧的 `teamSize` 请求。
 
+参赛者的商店快照在比赛 Boss 条创建后传递 `board.matchBar`（UUID）和 `board.swapped`，供顶部计分栏识别与换边。场内转播 `overlay=tv` 的存活选手条目可按 `UtilityItem.Kind.key` 标记所持投掷物，可选整数 `magazine`（含膛内弹）与 `reserve` 只表示当前手持武器。缺少字段时隐藏对应信息。公用计分板不含这些库存字段。
+
 玩家商店同步和场内转播附带各自的 `board.cash`，用 UUID 对应当前资金。参赛者只收本队键值，死亡镜头沿用参赛身份。只有符合场内观众条件的非参赛者才收双方资金。公用 `MatchBoard` 消息及历史战绩不携带资金。
 
 F6 和 `/psmenu` 共用房间，客户端根据 `Menu.op` 和 `active` 显示管理入口。保留旧的 `manage` 请求，操作均由服务端检查权限、对局状态和地图槽位。权限撤销、开赛或地图切换时，客户端通过 `poll` 退出失效的编辑页。

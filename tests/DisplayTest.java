@@ -8,12 +8,18 @@ public class DisplayTest {
             for(int factor=1;factor<=9;factor++) {
                 int width=(size[0]+factor-1)/factor,height=(size[1]+factor-1)/factor;
                 if(width<320 || height<240) continue;
+                float scale=BoardLayout.playerScale(width,height);
+                int sizeRadar=Math.min(130,Math.min(height/3,width/4));
+                int radarY=BoardLayout.playerRadarY(width,height,sizeRadar);
+                assert radarY>46*scale+2 || sizeRadar+10+BoardLayout.HEADER_HALF*scale<=width/2;
+                assert radarY+sizeRadar<height-60;
                 for(int slots=1;slots<=10;slots++) {
                     var tv=BoardLayout.broadcast(width,height,slots);
                     assert tv.scale()>0 && tv.top()*tv.scale()>tv.radarY()+tv.radarSize()+2;
                     assert (tv.top()+slots*BoardLayout.CARD_STEP)*tv.scale()<=height-(slots>5?32:14);
                     assert tv.radarSize()>0 && tv.radarSize()+10+BoardLayout.HEADER_HALF*tv.scale()<=width/2;
                     int scaled=(int)(width/tv.scale());
+                    assert scaled/2-BoardLayout.TARGET_HALF>=BoardLayout.CARD_WIDTH+8;
                     int name=tv.feedNameWidth(scaled);
                     assert name>=32 && 2*name+54+BoardLayout.HEADER_HALF<=scaled/2;
                     assert tv.top()>=47;
