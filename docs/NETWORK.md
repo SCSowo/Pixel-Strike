@@ -14,7 +14,7 @@ PixelStrikeNetwork 的 main 通道当前要求两端协议 16。ObjectivePackets
 
 F6 和 `/psmenu` 共用房间，客户端根据 `Menu.op` 和 `active` 显示管理入口。`voteStart` 复用 Request，slot 为当前地图，value 为候选地图编号。Menu 通过 voteNeed、voteTime、voteMine 和 votes1 至 votes8 同步门槛、剩余秒数、个人选择和票数。StartVote 校验 OP、座位、维度、存活状态和地图可用性，阵容变化、OP 上线或超时取消投票。过半后调用原有开赛流程，失败还原原槽位。投票只保存在内存。保留旧的 `manage` 请求，操作均由服务端检查权限、对局状态和地图槽位。权限撤销、开赛或地图切换时，客户端通过 `poll` 退出失效的编辑页。
 
-地图设置用 `editSlot` 选择 0–8 号槽位。带区域名的 `corner` 请求记录发送者的脚下位置，`zoneWalk` 回包切到走动预览。每位管理员的 `corner` 和 `cornerKey` 仅在自己的维度内临时保存，轮询只发给本人。服务端收到 `finish` 时校验区域和尺寸，按发送者当前位置落定对角。`cancelCorner` 放弃本人的草稿，换槽和开赛清除该地图的所有草稿。
+地图设置用 `editSlot` 选择 0–8 号槽位。服务端以木棍命中点处理 `wandFirst`、`wandFinish` 和 `wandQuick`。每位管理员的 `corner` 和 `cornerKey` 仅在自己的维度临时保存。换槽和开赛清除草稿，旧的脚下定位请求保留兼容。
 
 火区坐标仍在 `fire`，可选的 `fireY` 按相同顺序存储格内高度（0–255）。缺少时使用原来的 0.08 格偏移。
 
@@ -30,7 +30,7 @@ F6 和 `/psmenu` 共用房间，客户端根据 `Menu.op` 和 `active` 显示管
 
 沿用协议 16。仅赛前、有 2 级权限且处于地图槽位 1 到 8 的操作者收到 `Menu.editSpawns`。旧服务器缺少此字段时不可编辑。房间轮询与雷达不传点位。展开 T 家或 CT 家时才发出 `spawnList`，收到当前地图的 `spawnPoints`，其中 `t`、`ct` 两个列表各存最多 16 个位置及视角，缺失视为空列表。收起后忽略迟到的点位数据。
 
-`spawnAdd`、`spawnUpdate`、`spawnRemove` 沿用 `Request`。值按冒号分隔阵营、从零开始的行号、列表修订号。新增时行号等于当前长度。服务端复查权限、赛前状态、当前地图槽位和修订号，坐标与朝向取自发送者。过期编辑返回最新列表，避免两名管理员同时操作时改错行。
+`wandSpawn` 和 `wandUpdate` 按木棍命中点新增或更新，沿用 `spawnAdd`、`spawnUpdate`、`spawnRemove` 的修订号校验。值按冒号分隔阵营、从零开始的行号、列表修订号。新增时行号等于当前长度。服务端复查权限、赛前状态、当前地图槽位和修订号，坐标与朝向取自发送者。过期编辑返回最新列表，避免两名管理员同时操作时改错行。
 
 展开列表和走动预览期间每秒使用一次现有的 `poll`，值为 `spawn:<修订号>`。服务端核对 OP 权限、当前槽位和比赛状态，单独回复 `msg=spawnPoll`，仅在修订号不一致时附上点位。权限、槽位或比赛状态变化时返回常规房间轮询，客户端撤销预览。旧服务器忽略该值，继续返回房间状态。
 
@@ -48,7 +48,7 @@ F6 和 `/psmenu` 共用房间，客户端根据 `Menu.op` 和 `active` 显示管
 
 协议仍为 15。商品模板带 `reward` 时，编辑器在 `GunEdit` 末尾追加一个 0–16000 的整数。收到旧格式时保留该枪当前的奖励。原 `Request` 的编码顺序不变，`loadout`、`buy`、`refund`、`botAllow` 和 `botBlock` 的商品键上限为 128 字符。
 
-赛前管理菜单带 `botPools` 时开放 AI 配枪。`botPool` 查看，`botAllow` 和 `botBlock` 分别勾选或取消一个商品，`botAuto` 清空当前池。槽位 0–3 依次对应 T 主、T 副、CT 主、CT 副。服务端校验权限、赛前状态、枪械分类和阵营，返回 `group=botPool` 的配枪页。AI 投掷复用玩家投掷物的同步流程。
+赛前管理菜单带 `botPools` 时开放 AI 配枪。`botPool` 查看，`botAllow` 和 `botBlock` 分别勾选或取消一个商品，`botAuto`、`botManual` 在自动和手动之间切换。手动清单独立保存，`autoBots` 和 `autoStarters` 按阵营与主副武器记录暂停状态。槽位 0–3 依次对应 T 主、T 副、CT 主、CT 副。服务端校验权限、赛前状态、枪械分类和阵营，返回 `group=botPool` 的配枪页。AI 投掷复用玩家投掷物的同步流程。
 
 ## 匕首
 
@@ -96,4 +96,4 @@ F6 菜单仅向可切换的玩家发送 `musicKit`、支持的曲目数量 `musi
 
 ## 赛前配枪与回顾
 
-沿用 Request。starter 查看或选择个人初始枪，startPool、startAllow、startBlock、startReset 只在非比赛期且有 2 级权限时生效。栏号依次为 T 主、T 副、CT 主、CT 副。roomRecords 根据每个请求者的权限和观赛记录过滤。雷达新增 matchId、replayRound 和点位的第五项高度，回放不额外请求敌人位置。烟雾网格边长改为 13 格，客户端与服务端应同时更新。
+沿用 Request。starter 查看或选择个人初始枪，startPool、startAllow、startBlock、startReset、startManual 只在非比赛期且有 2 级权限时生效。栏号依次为 T 主、T 副、CT 主、CT 副。records 和兼容的 roomRecords 获取全服首屏，historyPage 用 slot 请求指定页。ServerMatches 首次汇总各维度已有的完赛记录，按 60 场分段存入主世界存档，每次下发 6 场，仅在副本上按请求者 UUID 标记 self。雷达新增 matchId、replayRound 和点位的第五项高度，回放不额外请求敌人位置。烟雾网格边长改为 13 格，客户端与服务端应同时更新。

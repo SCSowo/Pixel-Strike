@@ -507,10 +507,14 @@ public final class Shop {
         var allowed=catalogData.starters(pool);
         String pref="pixelstrike:start_"+pool.name();
         if(action.equals("startReset")) catalogData.resetStarter(pool);
+        else if(action.equals("startManual")) catalogData.mode(pool,true,false);
         else if(!key.isEmpty()) {
             var gun=findGun(key);
             if(gun==null || !pool.accepts(gun.team,gun.group)) return;
-            if(admin) catalogData.starter(pool,key,action.equals("startAllow"));
+            if(admin) {
+                catalogData.mode(pool,true,false);
+                catalogData.starter(pool,key,action.equals("startAllow"));
+            }
             else if(allowed.contains(key)) MatchArchive.profile(p).putString(pref,key);
         }
         var selected=startingGun(p,pool);
@@ -520,9 +524,11 @@ public final class Shop {
         tag.putInt("code",code);
         tag.putString("focus",key);
         tag.putBoolean("auto",catalogData.starters(pool).isEmpty());
+        tag.putBoolean("manual",admin && !catalogData.choices(pool,true).isEmpty());
+        tag.putBoolean("knifeTab",true);
         var items=new ListTag();
         for(var v:products) if(pool.accepts(v.team,v.group)) {
-            boolean enabled=catalogData.starters(pool).contains(v.key);
+            boolean enabled=(admin?catalogData.choices(pool,true):allowed).contains(v.key);
             if(!admin && !enabled && v!=selected) continue;
             var entry=details(v);
             entry.putBoolean("allowed",admin?enabled:v==selected);
@@ -537,9 +543,11 @@ public final class Shop {
         ensureCatalog(p.serverLevel());
         var pool=Pool.values()[code];
         if(action.equals("botAuto")) catalogData.automatic(pool);
+        else if(action.equals("botManual")) catalogData.mode(pool,false,false);
         else if(action.equals("botAllow") || action.equals("botBlock")) {
             var gun=findGun(key);
             if(gun==null || !pool.accepts(gun.team,gun.group)) return;
+            catalogData.mode(pool,false,false);
             catalogData.select(pool,key,action.equals("botAllow"));
         } else if(!action.equals("botPool")) return;
         var tag=new CompoundTag();
@@ -547,8 +555,9 @@ public final class Shop {
         tag.putString("group","botPool");
         tag.putInt("code",code);
         tag.putString("focus",key);
-        var selection=catalogData.pool(pool);
-        tag.putBoolean("auto",selection.isEmpty());
+        var selection=catalogData.choices(pool,false);
+        tag.putBoolean("auto",catalogData.pool(pool).isEmpty());
+        tag.putBoolean("manual",!selection.isEmpty());
         var items=new ListTag();
         for(var v:products) if(pool.accepts(v.team,v.group)) {
             var entry=details(v);

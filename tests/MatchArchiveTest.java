@@ -17,6 +17,37 @@ public class MatchArchiveTest {
     }
 
     public static void main(String[] args) {
+        var chunks=new java.util.HashMap<Integer,ServerMatches.Segment>();
+        var archive=new ServerMatches(i->chunks.computeIfAbsent(i,j->new ServerMatches.Segment(new CompoundTag())),0);
+        var player=java.util.UUID.randomUUID();
+        var other=java.util.UUID.randomUUID();
+        var menu=new CompoundTag();
+        archive.page(menu,0,player);
+        assert menu.getInt("pages")==0;
+        for(int i=0;i<65;i++) {
+            var game=game("arena"+i);
+            var rows=new ListTag();
+            var member=new CompoundTag();
+            member.putUUID("id",player);
+            rows.add(member);
+            game.put("rows",rows);
+            archive.append(game);
+        }
+        chunks.replaceAll((i,s)->new ServerMatches.Segment(s.save(new CompoundTag())));
+        archive=new ServerMatches(chunks::get,archive.save(new CompoundTag()).getInt("count"));
+        archive.page(menu,-1,player);
+        var page=menu.getList("games",10);
+        assert menu.getInt("pages")==11 && page.size()==6;
+        assert page.getCompound(0).getString("map").equals("arena64");
+        assert page.getCompound(5).getString("map").equals("arena59");
+        assert page.getCompound(0).getInt("self")==0;
+        archive.page(menu,0,other);
+        assert menu.getList("games",10).getCompound(0).getInt("self")==-1;
+        assert page.getCompound(0).getInt("self")==0;
+        archive.page(menu,Integer.MAX_VALUE,player);
+        assert menu.getList("games",10).size()==5;
+        assert menu.getList("games",10).getCompound(4).getString("map").equals("arena0");
+
         var room=new Arena();
         for(int i=1;i<=15;i++) MatchArchive.remember(room.completed,game("map"+i));
         var saved=Arena.load(room.save(new CompoundTag()));

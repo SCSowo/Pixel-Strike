@@ -132,6 +132,11 @@ public class ReviewPanelTest {
         var games=new ListTag();
         for(int i=0;i<12;i++) games.add(game());
         var closed=new boolean[1];
+        var target=new int[]{-1};
+        var remote=new ReviewPanel(games,()->{},1,3,page->target[0]=page);
+        draw(remote,-1,-1);
+        assert remote.click(165,14) && target[0]==2;
+        assert remote.click(110,14) && target[0]==0;
         var panel=new ReviewPanel(games,()->closed[0]=true);
         var first=draw(panel,-1,-1);
         assert first.firstSlot.equals("An unusually long arena name") && first.heading.equals(first.firstSlot);

@@ -32,7 +32,7 @@ public class ArenaScreen extends MenuPage {
             return;
         }
         var manager=ManagementScreen.owner(mc.screen);
-        if(ZonePreview.accept(mc,n)) return;
+        if(ZonePreview.accept(mc,n) || SpawnPanel.accept(mc,n)) return;
         if("manage".equals(n.getString("msg"))) {
             if(mc.level!=null && mc.player!=null && n.getBoolean("op")
                     && (mc.screen==null || mc.screen instanceof ArenaScreen)) {
@@ -163,8 +163,7 @@ public class ArenaScreen extends MenuPage {
     }
     void chip(GuiGraphics g,int x,int y,int w,String key,int color,Runnable fn) {
         boolean primary=key.equals("start") || key.equals("practice") || key.equals("stop");
-        var label=key.equals("edit")?GunEditor.text(key):key.equals("roomRecords")?
-                Component.translatableWithFallback("pixelstrike.room.history","房间战绩"):tr(key);
+        var label=key.equals("edit")?GunEditor.text(key):tr(key);
         buttonLabel(g,x,y,w,label,color,primary,fn);
     }
     void buttonLabel(GuiGraphics g,int x,int y,int w,Component label,int color,boolean primary,Runnable fn) {
@@ -371,7 +370,6 @@ public class ArenaScreen extends MenuPage {
             actions.add(new Control("loadout",ACCENT,()->PersonalScreen.load("CT".equals(n.getString("team"))?30:0,"")));
             if(n.getBoolean("records")) actions.add(new Control("review",ACCENT,()->request("records","")));
             else if(MatchView.reviewable()) actions.add(new Control("review",ACCENT,()->MatchView.review(this)));
-            if(n.getBoolean("roomRecords")) actions.add(new Control("roomRecords",ACCENT,()->request("roomRecords","")));
         } else if(ShopScreen.enrolled()) actions.add(new Control("shop",ACCENT,()->request("shop","")));
         if(n.contains("nevada")) actions.add(new Control("musicKit",ACCENT,null));
         if(edit() && !watching) {

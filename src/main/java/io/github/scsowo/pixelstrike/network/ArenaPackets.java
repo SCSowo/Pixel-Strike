@@ -126,8 +126,7 @@ public final class ArenaPackets {
         if(editSpawns(p,a)) n.putBoolean("editSpawns",true);
         if(showSpawns && n.getBoolean("editSpawns")) n.put(SpawnPoints.KEY,n.getCompound(SpawnPoints.KEY));
         else n.remove(SpawnPoints.KEY);
-        n.putBoolean("records",!MatchArchive.results(p).isEmpty());
-        if(!RoundDemo.running()) n.putBoolean("roomRecords",MatchArchive.hasRoom(p));
+        n.putBoolean("records",!RoundDemo.running());
         n.putString("serverBuild",io.github.scsowo.pixelstrike.PixelStrike.BUILD);
         n.putInt("slot",a.selected);
         n.putBoolean("op",p.hasPermissions(2));
@@ -220,14 +219,16 @@ public final class ArenaPackets {
             open(p,""); return;
         }
         switch(m.action) {
-            case "starter","startPool","startAllow","startBlock","startReset" -> { Shop.starter(p,m.action,m.slot,m.value); return; }
-            case "botPool","botAllow","botBlock","botAuto" -> { Shop.botPool(p,m.action,m.slot,m.value); return; }
+            case "starter","startPool","startAllow","startBlock","startReset","startManual" -> { Shop.starter(p,m.action,m.slot,m.value); return; }
+            case "botPool","botAllow","botBlock","botAuto","botManual" -> { Shop.botPool(p,m.action,m.slot,m.value); return; }
             case "loadout" -> { Shop.loadout(p,m.slot,m.value); return; }
             case "knives","knifeAdd","knifeRemove" -> { KnifeLoadout.request(p,m.action,m.slot,m.value); return; }
-            case "records","roomRecords" -> {
+            case "records","roomRecords","historyPage" -> {
                 var tag=new CompoundTag();
                 tag.putString("msg","records");
-                tag.put("games",m.action.equals("roomRecords")?MatchArchive.room(p):MatchArchive.review(p));
+                var archive=ServerMatches.get(p.serverLevel().getServer());
+                archive.page(tag,m.action.equals("historyPage")?m.slot:0,p.getUUID());
+                tag.putBoolean("last",m.value.equals("last"));
                 send(p,new Menu(tag)); return;
             }
             case "voteStart" -> {
@@ -299,19 +300,21 @@ public final class ArenaPackets {
             case "wandFirst" -> {
                 var point=Arena.wandPoint(p);
                 var corner=a.corner(p);
-                if(point!=null && corner!=null && corner.zone().equals(m.value))
+                if(point!=null && Arrays.asList(Arena.KEYS).contains(m.value)
+                        && (corner==null || corner.zone().equals(m.value)))
                     a.startCorner(p,m.value,point);
                 open(p,"poll");return;
             }
-            case "spawnAdd","spawnUpdate","spawnRemove","wandSpawn" -> {
+            case "spawnAdd","spawnUpdate","spawnRemove","wandSpawn","wandUpdate" -> {
                 var here=new SpawnPoints.Spawn(p.position(),p.getYRot(),p.getXRot());
-                boolean wand=m.action.equals("wandSpawn");
+                boolean wand=m.action.equals("wandSpawn") || m.action.equals("wandUpdate");
                 if(wand) {
                     var point=Arena.wandPoint(p);
                     if(point==null) {open(p,"spawn_invalid",true);return;}
                     here=new SpawnPoints.Spawn(net.minecraft.world.phys.Vec3.atBottomCenterOf(point),p.getYRot(),0);
                 }
-                String result=SpawnPoints.edit(world,n,wand?"spawnAdd":m.action,m.value,here);
+                String operation=wand?(m.action.equals("wandUpdate")?"spawnUpdate":"spawnAdd"):m.action;
+                String result=SpawnPoints.edit(world,n,operation,m.value,here);
                 if(result.equals("saved")) a.store(n);
                 open(p,result,true);
                 return;
@@ -335,12 +338,12 @@ public final class ArenaPackets {
             }
             case "cancelCorner" -> {a.cancelCorner(p);open(p,"");return;}
             case "unbound" -> n.remove("bounds");
-            case "set","finish","wandFinish" -> {
+            case "set","finish","wandFinish","wandQuick" -> {
                 if (!Arrays.asList(Arena.KEYS).contains(m.value)) return;
                 var here=p.blockPosition();
                 boolean bounds=m.value.equals("bounds");
                 int[] q;
-                if(!m.action.equals("set")) {
+                if(!m.action.equals("set") && !m.action.equals("wandQuick")) {
                     if(m.action.equals("wandFinish")) {
                         here=Arena.wandPoint(p);
                         if(here==null) {open(p,"first");return;}
@@ -352,6 +355,10 @@ public final class ArenaPackets {
                     q=Arena.zone(corner.first(),here);
                 } else {
                     if(bounds) return;
+                    if(m.action.equals("wandQuick")) {
+                        here=Arena.wandPoint(p);
+                        if(here==null || a.corner(p)!=null) {open(p,"refresh");return;}
+                    }
                     q=Arena.zone(here.offset(-3,-1,-3),here.offset(3,3,3));
                 }
                 if(!Arena.valid(q,bounds)) { open(p,"large"); return; }

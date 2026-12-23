@@ -9,12 +9,13 @@ import net.minecraft.world.item.ItemStack;
 import java.util.*;
 
 final class PersonalScreen extends Screen {
-    private static final int W=540,H=296,BLUE=0xff97d9ff,PINK=0xffff9abb,PRICE=0xff72ead1,
-            TEXT=0xffe8f2ff,DIM=0xffa1b6c9;
+    private static final int W=540,H=296,BLUE=UiStyle.CT,PINK=UiStyle.T,PRICE=0xff72ead1,
+            TEXT=UiStyle.WHITE,DIM=UiStyle.MUTED;
     private final CompoundTag data;
     private final ReviewPanel review;
     final Screen parent;
     private int selected,page;
+    private boolean editingEmptyPool;
     private String pendingRemoval,itemTip;
     private double u,v;
     private Runnable click;
@@ -27,8 +28,10 @@ final class PersonalScreen extends Screen {
         this.data=data;
         this.parent=parent;
         review="records".equals(data.getString("msg"))
-                ?new ReviewPanel(data.getList("games",Tag.TAG_COMPOUND),this::onClose):null;
+                ?new ReviewPanel(data.getList("games",Tag.TAG_COMPOUND),this::onClose,
+                        data.getInt("page"),data.getInt("pages"),i->request("historyPage",i,"")):null;
         selected=data.getInt("code")%10;
+        if(review!=null && data.getBoolean("last")) review.select(data.getList("games",Tag.TAG_COMPOUND).size()-1);
         if(!data.getString("focus").isEmpty()) {
             int pending=0;
             for(var row:data.getList("items",Tag.TAG_COMPOUND)) {
@@ -46,7 +49,7 @@ final class PersonalScreen extends Screen {
     static void load(int code,String key) {
         PixelStrikeNetwork.CHANNEL.sendToServer(new ArenaPackets.Request("loadout",code,key));
     }
-    static void botRequest(String action,int code,String key) {
+    static void request(String action,int code,String key) {
         PixelStrikeNetwork.CHANNEL.sendToServer(new ArenaPackets.Request(action,code,key));
     }
     private boolean botPool() {return starter() || "botPool".equals(data.getString("group"));}
@@ -74,7 +77,9 @@ final class PersonalScreen extends Screen {
             return true;
         }
         if(review!=null && localX(x)>=0 && localX(x)<ReviewPanel.LEFT && amount!=0) {
-            review.move(amount<0?1:-1);
+            if(amount>0 && review.selected()==0 && data.getInt("page")>0)
+                request("historyPage",data.getInt("page")-1,"last");
+            else review.move(amount<0?1:-1);
             return true;
         }
         return super.mouseScrolled(x,y,amount);
@@ -102,13 +107,16 @@ final class PersonalScreen extends Screen {
     }
     private void box(GuiGraphics g,int x,int y,int w,int h,boolean active,int color,Runnable run) {
         boolean hover=u>=x && u<x+w && v>=y && v<y+h;
-        g.fill(x,y,x+w,y+h,hover?0xff30465a:active?UiStyle.SELECTED:0xff142537);
+        g.fill(x,y,x+w,y+h,hover?0xff304059:active?UiStyle.SELECTED:0xff1e293a);
         if(active) g.fill(x,y,x+2,y+h,color);
         if(hover) click=run;
     }
     private void tab(GuiGraphics g,String name,int x,int y,int width,boolean active,int color,Runnable run) {
-        box(g,x,y,width,18,active,color,run);
-        g.drawCenteredString(font,name,x+width/2,y+5,active?color:DIM);
+        boolean hover=u>=x && u<x+width && v>=y && v<y+18;
+        if(hover) click=run;
+        g.fill(x,y,x+width,y+18,active?UiStyle.SELECTED:hover?0xff304059:0xff1e293a);
+        if(active) g.fill(x,y+16,x+width,y+18,color);
+        g.drawCenteredString(font,fit(name,width-4),x+width/2,y+5,active?TEXT:hover?UiStyle.ACCENT:DIM);
     }
     @Override public void render(GuiGraphics g,int mx,int my,float partial) {
         renderBackground(g);
@@ -154,17 +162,36 @@ final class PersonalScreen extends Screen {
         String mode=data.getString("group");
         boolean personal=mode.equals("starter");
         int color=side==0?PINK:BLUE;
-        tab(g,"T",102,8,40,side==0,PINK,()->botRequest(mode,group,""));
-        tab(g,"CT",145,8,40,side==1,BLUE,()->botRequest(mode,2+group,""));
-        tab(g,GunEditor.text("primary").getString(),195,8,90,group==0,UiStyle.ACCENT,()->botRequest(mode,side*2,""));
-        tab(g,GunEditor.text("secondary").getString(),289,8,90,group==1,UiStyle.ACCENT,()->botRequest(mode,side*2+1,""));
-        boolean auto=data.getBoolean("auto");
-        if(!personal) tab(g,GunEditor.text("auto").getString(),388,8,88,auto,UiStyle.ACCENT,()->botRequest(starter()?"startReset":"botAuto",code,""));
+        if(starter()) inventoryTabs(g,side,-1,false);
+        else {
+            tab(g,"T",102,8,40,side==0,PINK,()->request(mode,group,""));
+            tab(g,"CT",146,8,40,side==1,BLUE,()->request(mode,2+group,""));
+        }
+        int x0=starter()?12:196,y0=starter()?38:8;
+        tab(g,GunEditor.text("primary").getString(),x0,y0,74,group==0,UiStyle.ACCENT,()->request(mode,side*2,""));
+        tab(g,GunEditor.text("secondary").getString(),x0+78,y0,74,group==1,UiStyle.ACCENT,()->request(mode,side*2+1,""));
+        boolean auto=!personal && !editingEmptyPool && data.getBoolean("auto");
+        if(!personal) {
+            int x=starter()?176:356;
+            tab(g,GunEditor.text("auto").getString(),x,y0,58,auto,UiStyle.ACCENT,()->{
+                if(editingEmptyPool) editingEmptyPool=false;
+                else if(!auto) request(starter()?"startReset":"botAuto",code,"");
+            });
+            String manual=Component.translatableWithFallback("pixelstrike.pool.manual","手动").getString();
+            tab(g,manual,x+62,y0,58,!auto,UiStyle.ACCENT,()->{
+                if(auto && data.getBoolean("manual")) request(starter()?"startManual":"botManual",code,"");
+                else if(auto) editingEmptyPool=true;
+            });
+        }
         var items=data.getList("items",Tag.TAG_COMPOUND);
         int selectedCount=0;
         for(int i=0;i<items.size();i++) if(items.getCompound(i).getBoolean("allowed")) selectedCount++;
-        String count=auto?GunEditor.text("auto").getString():selectedCount+" / "+items.size();
-        label(g,(side==0?"T":"CT")+"  /  "+GunEditor.text("allow").getString()+"    "+count,14,43,360,color);
+        String count=selectedCount+" / "+items.size();
+        if(!starter()) {
+            String heading=auto?GunEditor.text("auto").getString():GunEditor.text("allow").getString()+"   "+count;
+            label(g,heading,12,43,300,color);
+        }
+        else if(!personal && !auto) label(g,count,308,43,92,DIM);
         if(items.isEmpty()) label(g,"—",14,72,40,DIM);
         if(items.size()>15) label(g,(page+1)+" / "+((items.size()+14)/15),412,43,49,DIM);
         pages(g,items.size(),15,465,36);
@@ -172,31 +199,43 @@ final class PersonalScreen extends Screen {
             var entry=items.getCompound(page*15+i);
             boolean on=entry.getBoolean("allowed");
             int x=12+i%3*173,y=62+i/3*44;
-            box(g,x,y,169,40,on,color,()->botRequest(personal?"starter":starter()?(on?"startBlock":"startAllow"):(on?"botBlock":"botAllow"),code,entry.getString("key")));
+            box(g,x,y,169,40,on && !auto,color,()->{
+                if(auto && on) request(starter()?"startManual":"botManual",code,entry.getString("key"));
+                else request(personal?"starter":starter()?(on?"startBlock":"startAllow"):(on?"botBlock":"botAllow"),code,entry.getString("key"));
+            });
             var stack=ItemStack.of(entry.getCompound("stack"));
             g.renderItem(stack,x+8,y+12);
             String name=stack.getHoverName().getString();
             if(u>=x && u<x+169 && v>=y && v<y+40) itemTip=name+"  /  "+entry.getString("key");
-            label(g,fit(name,128),x+32,y+8,128,on?color:TEXT);
+            label(g,fit(name,128),x+32,y+8,128,on && !auto?color:TEXT);
             label(g,starter()?"$0":"$"+entry.getInt("price"),x+32,y+23,65,PRICE);
-            var state=GunEditor.text(auto?"auto":on?"on":"off");
-            g.drawString(font,state,x+160-font.width(state),y+23,on?color:DIM,false);
+            var state=auto?(on?Component.translatableWithFallback("pixelstrike.pool.saved","已保留"):Component.empty()):
+                    GunEditor.text(on?"on":"off");
+            g.drawString(font,state,x+160-font.width(state),y+23,on && !auto?color:DIM,false);
         }
     }
+    private void inventoryTabs(GuiGraphics g,int side,int group,boolean knives) {
+        boolean initial=group<0;
+        tab(g,"T",102,8,40,side==0,PINK,()->switchSide(knives,0,group));
+        tab(g,"CT",146,8,40,side==1,BLUE,()->switchSide(knives,1,group));
+        int step=data.getBoolean("knifeTab")?57:71;
+        for(int i=0;i<3;i++) {
+            int k=i;
+            tab(g,Component.translatable("pixelstrike.shop."+GROUP[i]).getString(),195+i*step,8,step-4,
+                    !knives && group==i,UiStyle.ACCENT,()->load(side*30+k*10,""));
+        }
+        if(data.getBoolean("knifeTab"))
+            tab(g,knifeText("slot"),366,8,53,knives,UiStyle.ACCENT,()->knife("knives",side,""));
+        tab(g,Component.translatableWithFallback("pixelstrike.inventory.initial","初始装备").getString(),
+                195+(data.getBoolean("knifeTab")?4:3)*step,8,step-4,initial,UiStyle.ACCENT,
+                ()->request(managing()?"startPool":"starter",side*2+1,""));
+    }
+
     private void loadout(GuiGraphics g) {
         int code=data.getInt("code"),side=code/30,group=code%30/10;
         int color=side==0?PINK:BLUE;
         boolean knives="knives".equals(data.getString("group"));
-        tab(g,"T",102,8,40,side==0,PINK,()->switchSide(knives,0,group));
-        tab(g,"CT",145,8,40,side==1,BLUE,()->switchSide(knives,1,group));
-        int step=data.getBoolean("knifeTab")?71:88;
-        for(int i=0;i<3;i++) {
-            int k=i;
-            tab(g,Component.translatable("pixelstrike.shop."+GROUP[i]).getString(),195+i*step,8,step-3,
-                    !knives && group==i,UiStyle.ACCENT,()->load(side*30+k*10,""));
-        }
-        if(data.getBoolean("knifeTab"))
-            tab(g,knifeText("slot"),408,8,68,knives,UiStyle.ACCENT,()->knife("knives",side,""));
+        inventoryTabs(g,side,group,knives);
         if(knives) {
             knives(g,side,color);
             return;
@@ -209,9 +248,7 @@ final class PersonalScreen extends Screen {
             if(i<0) pool.add(item); else if(i<5) slots[i]=item;
         }
         label(g,"出战",14,43,44,color);
-        tab(g,"$0  /  "+Component.translatable("pixelstrike.menu.loadout").getString(),59,37,125,false,color,
-                ()->botRequest(managing()?"startPool":"starter",side*2+1,""));
-        label(g,"备选  /  点击替换",202,43,160,TEXT);
+        label(g,"备选",202,43,94,TEXT);
         if(managing() && data.getBoolean("editGuns")) {
             if(data.contains("heldGun")) {
                 var held=data.getCompound("heldGun");
@@ -246,7 +283,8 @@ final class PersonalScreen extends Screen {
         pages(g,pool.size(),10,465,36);
     }
     private void switchSide(boolean knives,int side,int group) {
-        if(knives) knife("knives",side,"");
+        if(group<0) request(data.getString("group"),side*2+data.getInt("code")%2,"");
+        else if(knives) knife("knives",side,"");
         else load(side*30+group*10,"");
     }
     private static String knifeText(String key) {
@@ -259,8 +297,8 @@ final class PersonalScreen extends Screen {
         var items=data.getList("items",Tag.TAG_COMPOUND);
         String chosen=data.getString("chosen");
         boolean admin=managing() && data.getBoolean("editKnives");
-        label(g,(side==1?"CT":"T")+"  /  "+knifeText("slot"),14,43,170,color);
-        label(g,"备选  /  点击替换",202,43,94,TEXT);
+        label(g,"出战",14,43,170,color);
+        label(g,"备选",202,43,94,TEXT);
         if(admin) {
             var held=data.getCompound("heldKnife");
             if(held.isEmpty()) label(g,knifeText("hold"),299,43,74,DIM);

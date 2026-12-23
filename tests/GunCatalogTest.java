@@ -97,6 +97,17 @@ public class GunCatalogTest {
         assert loaded.pool(T_PRIMARY).equals(java.util.Set.of("ak47"));
         assert loaded.pool(CT_PRIMARY).contains("ump45");
         loaded.automatic(CT_PRIMARY);
+        var paused=GunCatalog.load(loaded.save(new CompoundTag()));
+        assert paused.pool(CT_PRIMARY).isEmpty();
+        assert paused.choices(CT_PRIMARY,false).contains("ump45");
+        paused.mode(CT_PRIMARY,false,false);
+        assert paused.pool(CT_PRIMARY).equals(java.util.Set.of("ump45"));
+        paused.resetStarter(T_PISTOL);
+        paused=GunCatalog.load(paused.save(new CompoundTag()));
+        assert paused.starters(T_PISTOL).isEmpty();
+        paused.mode(T_PISTOL,true,false);
+        assert paused.starters(T_PISTOL).equals(loaded.starters(T_PISTOL));
+        assert !paused.starters(T_PISTOL).isEmpty();
         assert loaded.pool(CT_PRIMARY).isEmpty() && loaded.pool(CT_PISTOL).contains("cz75");
         loaded.select(T_PRIMARY,"ak47",false);
         assert loaded.pool(T_PRIMARY).isEmpty();

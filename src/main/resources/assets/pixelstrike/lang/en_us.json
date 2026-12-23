@@ -1,5 +1,5 @@
 {
-  "pixelstrike.menu.loadout": "Loadout",
+  "pixelstrike.menu.loadout": "Inventory",
   "pixelstrike.knives.slot": "Knife",
   "pixelstrike.knives.add": "Add knife",
   "pixelstrike.knives.hold": "Hold a knife",
@@ -21,7 +21,7 @@
   "pixelstrike.guns.save": "Save",
   "pixelstrike.guns.hold": "Hold a gun",
   "pixelstrike.menu.musicKit": "Music Kit",
-  "pixelstrike.menu.review": "Last match",
+  "pixelstrike.menu.review": "Match history",
   "pixelstrike.menu.back": "Back",
   "pixelstrike.menu.done": "Done",
   "pixelstrike.menu.rules": "Rules",

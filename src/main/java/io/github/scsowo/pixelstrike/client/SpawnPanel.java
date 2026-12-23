@@ -5,6 +5,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -28,6 +29,8 @@ final class SpawnPanel {
     private List<SpawnPoints.Spawn> points=List.of();
     private CompoundTag data;
     private int page,age,top;
+    private int target=-1;
+    private String selection;
     private boolean pending;
 
     SpawnPanel(ManagementScreen parent,int index) {
@@ -42,9 +45,13 @@ final class SpawnPanel {
                 && n.getInt("slot")==parent.slot && world==Minecraft.getInstance().level;
     }
 
-    void walk() {
+    void walk() { walk(-1); }
+
+    private void walk(int index) {
         var mc=Minecraft.getInstance();
         if(pending || data==null || preview(mc)!=this) return;
+        target=index;
+        selection=index<0?null:SpawnPoints.selection(data,side,index);
         walking=this;
         mc.setScreen(null);
     }
@@ -57,6 +64,8 @@ final class SpawnPanel {
 
     static void tickPreview(Minecraft mc) {
         if(walking==null) return;
+        if(mc.screen instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?>
+                && walking.world==mc.level && mc.player!=null && mc.player.hasPermissions(2) && !ShopScreen.enrolled()) return;
         if(preview(mc)!=walking) walking=null;
         else walking.tick();
     }
@@ -95,9 +104,30 @@ final class SpawnPanel {
         parent.pointsChanged("spawnPoll".equals(n.getString("msg"))?"":n.getString("msg"));
     }
 
+    static boolean accept(Minecraft mc,CompoundTag n) {
+        if(walking==null || !walking.pending || "spawnPoll".equals(n.getString("msg"))
+                || !n.contains(SpawnPoints.KEY,Tag.TAG_COMPOUND)) return false;
+        if(!walking.valid(n)) {walking=null;return false;}
+        var panel=walking;
+        panel.refresh(n);
+        if(mc.player!=null) mc.player.displayClientMessage(tr(n.getString("msg")),true);
+        if(panel.target>=0 && n.getString("msg").equals("saved"))
+            panel.selection=SpawnPoints.selection(panel.data,panel.side,panel.target);
+        return true;
+    }
+
+    Component hint(Minecraft mc) {
+        var item=mc.player.getMainHandItem().is(Items.STICK)?mc.options.keyUse.getTranslatedKeyMessage():
+                Items.STICK.getDescription();
+        return tr(side).copy().append("  ").append(item).append(target<0?"  +":"  #"+(target+1));
+    }
+
     void addWithWand(Minecraft mc) {
-        if(data!=null && !pending && points.size()<SpawnPoints.LIMIT && resume(mc))
-            send("wandSpawn",points.size());
+        if(data==null || pending) return;
+        if(target<0) {
+            if(points.size()<SpawnPoints.LIMIT) send("wandSpawn",points.size());
+        } else if(selection.equals(SpawnPoints.selection(data,side,target))) send("wandUpdate",target);
+        else if(resume(mc)) parent.pointsChanged("refresh");
     }
 
     private void send(String action,int index) {
@@ -122,8 +152,8 @@ final class SpawnPanel {
     void controls(int y) {
         top=y;
         boolean paged=points.size()>ROWS;
-        parent.action(19,y,paged?119:214,points.isEmpty()?height()-4:19,new ItemStack(Items.COMPASS),
-                tr("spawn_add"),0,()->send("spawnAdd",points.size())).active=data!=null && points.size()<SpawnPoints.LIMIT;
+        parent.action(19,y,paged?119:214,points.isEmpty()?height()-4:19,new ItemStack(Items.STICK),
+                Component.translatableWithFallback("pixelstrike.spawn.walk","添加点位"),0,this::walk).active=data!=null && points.size()<SpawnPoints.LIMIT;
         if(paged) {
             parent.button(142,y,23,tr("prev"),()->select(page-1)).active=page>0;
             parent.button(210,y,23,tr("next"),()->select(page+1)).active=points.size()>(page+1)*ROWS;
@@ -132,7 +162,7 @@ final class SpawnPanel {
             int index=page*ROWS+i;
             if(index>=points.size()) break;
             int row=y+21+i*21;
-            parent.action(129,row,49,19,ItemStack.EMPTY,tr("spawn_update"),0,()->send("spawnUpdate",index));
+            parent.action(129,row,49,19,ItemStack.EMPTY,tr("spawn_update"),0,()->walk(index));
             parent.action(181,row,52,19,ItemStack.EMPTY,tr("spawn_remove"),0,()->send("spawnRemove",index));
         }
         parent.action(444,267,94,27,new ItemStack(Items.STICK),ArenaKeys.MENU.getTranslatedKeyMessage(),

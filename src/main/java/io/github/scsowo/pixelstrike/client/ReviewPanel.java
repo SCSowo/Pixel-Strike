@@ -37,6 +37,8 @@ final class ReviewPanel {
 
     private final ListTag games;
     private final Runnable close;
+    private final int serverPage,serverPages;
+    private final java.util.function.IntConsumer fetch;
     private final List<Control> controls=new ArrayList<>();
     private int selected,part,round,sort=RATING;
     private final int[] teamPages=new int[Team.values().length];
@@ -47,6 +49,13 @@ final class ReviewPanel {
     }
 
     ReviewPanel(ListTag games,Runnable close) {
+        this(games,close,0,0,null);
+    }
+
+    ReviewPanel(ListTag games,Runnable close,int page,int pages,java.util.function.IntConsumer fetch) {
+        this.serverPage=page;
+        this.serverPages=pages;
+        this.fetch=fetch;
         this.games=games;
         this.close=close;
     }
@@ -72,7 +81,11 @@ final class ReviewPanel {
         java.util.Arrays.fill(teamPages,0);
     }
 
-    void move(int step) {select(selected+step);}
+    void move(int step) {
+        int to=selected+step;
+        if(serverPages>1 && to>=games.size() && serverPage+1<serverPages) fetch.accept(serverPage+1);
+        else select(to);
+    }
     int selected() {return selected;}
     int selectedRound() {return round;}
     int round() {return round;}
@@ -108,7 +121,8 @@ final class ReviewPanel {
     }
 
     private void library(Surface g) {
-        int page=selected/PER_PAGE,pages=(games.size()+PER_PAGE-1)/PER_PAGE;
+        int page=serverPages>0?serverPage:selected/PER_PAGE;
+        int pages=serverPages>0?serverPages:(games.size()+PER_PAGE-1)/PER_PAGE;
         g.logo(6,4,22);
         g.text(g.tr("menu.review"),35,10,69,1.25f,false,WHITE);
         if(pages>1) {
@@ -116,14 +130,18 @@ final class ReviewPanel {
                 int x=dir<0?104:154;
                 int to=page+dir;
                 boolean enabled=to>=0 && to<pages;
-                boolean hover=enabled && button(x,4,20,23,()->select(to*PER_PAGE));
+                boolean hover=enabled && button(x,4,20,23,()->{
+                    if(serverPages>0) fetch.accept(to);
+                    else select(to*PER_PAGE);
+                });
                 if(hover) g.fill(x,4,x+20,27,0x22ffffff);
                 g.center(dir<0?"<":">",x+10,11,16,!enabled?0xff47505a:hover?ACCENT:WHITE);
             }
             g.center((page+1)+"/"+pages,139,11,30,MUTED);
         }
-        for(int i=0;i<PER_PAGE && i+page*PER_PAGE<games.size();i++) {
-            int index=page*PER_PAGE+i,y=32+47*i;
+        int offset=serverPages>0?0:page*PER_PAGE;
+        for(int i=0;i<PER_PAGE && i+offset<games.size();i++) {
+            int index=offset+i,y=32+47*i;
             var game=games.getCompound(index);
             var rows=game.getList("rows",Tag.TAG_COMPOUND);
             int self=game.getInt("self");
@@ -284,7 +302,10 @@ final class ReviewPanel {
         g.fill(0,30,W,31,0xff394047);
         g.fill(177,3,178,H,0xff343a40);
         if(games.isEmpty()) {
-            g.center(g.tr("menu.review"),W/2,H/2,200,WHITE);
+            library(g);
+            g.center("暂无战绩",(MAIN+W)/2,H/2,200,MUTED);
+            button(595,4,40,22,close);
+            g.center("ESC",615,11,35,ACCENT);
             return;
         }
         library(g);

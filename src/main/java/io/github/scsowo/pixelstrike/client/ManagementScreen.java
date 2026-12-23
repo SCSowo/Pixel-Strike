@@ -20,11 +20,11 @@ import static io.github.scsowo.pixelstrike.client.UiStyle.*;
 /** The same room as every player, with server-authorized configuration pages. */
 final class ManagementScreen extends ArenaScreen {
     private final ItemStack map=new ItemStack(Items.MAP),gun=new ItemStack(Items.CROSSBOW),
-            knife=new ItemStack(Items.IRON_SWORD),bots=new ItemStack(Items.TARGET);
+            bots=new ItemStack(Items.TARGET);
     private final ZoneMap preview=new ZoneMap();
     private int zone;
     private EditBox name;
-    private Button quick,finish;
+    private Button quick;
     SpawnPanel points;
     boolean openingProfiles;
 
@@ -73,16 +73,15 @@ final class ManagementScreen extends ArenaScreen {
             addRenderableWidget(new Capacity(1,111));
         }
         int side="CT".equals(n.getString("team"))?1:0;
-        tool(150,map,tr("mapSettings"),()->page(true,true));
-        tool(187,gun,tr("loadout"),()->PersonalScreen.load(side*30,""));
+        tool(152,map,tr("mapSettings"),()->page(true,true));
+        tool(200,gun,tr("loadout"),()->PersonalScreen.load(side*30,""));
         boolean profiles=n.contains("profileRevision");
-        action(12,224,profiles?260:526,32,bots,GunEditor.text("botPool"),0,()->PersonalScreen.botRequest("botPool",side*2,""))
+        action(12,248,profiles?260:526,40,bots,GunEditor.text("botPool"),0,()->PersonalScreen.request("botPool",side*2,""))
                 .active=n.getBoolean("botPools");
-        if(profiles) action(278,224,260,32,new ItemStack(Items.NAME_TAG),tr("aiProfiles"),0,()->{
+        if(profiles) action(278,248,260,40,new ItemStack(Items.NAME_TAG),tr("aiProfiles"),0,()->{
             openingProfiles=true;
             request("aiProfiles","");
         });
-        tool(261,knife,Component.translatable("pixelstrike.knives.slot"),()->PersonalScreen.knife("knives",side,""));
     }
 
     private final class Capacity extends AbstractSliderButton {
@@ -140,7 +139,7 @@ final class ManagementScreen extends ArenaScreen {
     }
 
     private Button tool(int row,ItemStack icon,Component caption,Runnable click) {
-        return action(12,row,526,32,icon,caption,0,click);
+        return action(12,row,526,40,icon,caption,0,click);
     }
 
     private void mapControls() {
@@ -185,24 +184,18 @@ final class ManagementScreen extends ArenaScreen {
             }
         }
         if(points!=null) return;
-        if(pending) {
-            action(12,226,221,31,new ItemStack(Items.SPYGLASS),ArenaKeys.MENU.getTranslatedKeyMessage(),0,
-                    ()->ZonePreview.walk(this));
-        } else if(empty) button(12,231,221,tr("import"),()->request("import",""));
-        else if(border) button(12,231,221,tr("unbound"),()->request("unbound",""));
-        String key=Arena.KEYS[zone];
+        if(!pending && empty) button(12,231,221,tr("import"),()->request("import",""));
+        else if(!pending && border) button(12,231,221,tr("unbound"),()->request("unbound",""));
         int ink=ZoneMap.color(zone);
-        action(12,267,163,27,new ItemStack(Items.STICK),Component.literal("1   ").append(tr("corner")),pending?0:ink,
-                ()->request("corner",key)).active=!pending;
-        finish=action(206,267,zone==4 && !pending?332:151,27,ItemStack.EMPTY,Component.literal("2   ").append(tr("finish")),pending?ink:0,
-                ()->request("finish",key));
-        finish.active=pending;
+        action(12,267,zone==4 && !pending?526:348,27,new ItemStack(Items.STICK),
+                Component.translatableWithFallback("pixelstrike.zone.walk","实地圈选").append("  ").append(tr(Arena.KEYS[zone])),
+                ink,()->ZonePreview.walk(this));
         quick=null;
-        if(pending) action(366,267,172,27,new ItemStack(Items.BARRIER),tr("botReset"),0,
+        if(pending) action(368,267,170,27,new ItemStack(Items.BARRIER),tr("botReset"),0,
                 ()->request("cancelCorner",""));
-        else if(zone!=4) quick=action(366,267,172,27,new ItemStack(Items.RECOVERY_COMPASS),tr("set"),0,
-                ()->request("set",key));
-
+        else if(zone!=4) quick=action(368,267,170,27,new ItemStack(Items.RECOVERY_COMPASS),
+                Component.translatableWithFallback("pixelstrike.zone.quick","快速选点  7 × 7"),0,
+                ()->ZonePreview.quick(this));
     }
 
     private void zoneRow(int index,int y,int height,boolean pending) {
@@ -272,8 +265,7 @@ final class ManagementScreen extends ArenaScreen {
     @Override public boolean keyPressed(int key,int scan,int mods) {
         if(mapSettings && slot!=0 && !name.isFocused() && ArenaKeys.MENU.matches(key,scan)) {
             if(points!=null) points.walk();
-            else if(n.contains("corner")) ZonePreview.walk(this);
-            else return super.keyPressed(key,scan,mods);
+            else ZonePreview.walk(this);
             return true;
         }
         return super.keyPressed(key,scan,mods);
@@ -304,9 +296,6 @@ final class ManagementScreen extends ArenaScreen {
             g.drawString(font,tr("test"),154,16,ACCENT,false);
             return;
         }
-        if(n.contains("corner") && minecraft.player!=null)
-            finish.active=Arena.valid(Arena.zone(net.minecraft.core.BlockPos.of(n.getLong("corner")),
-                    minecraft.player.blockPosition()),zone==4);
         g.fill(12,50,168,72,0xff0b1321);
         g.fill(12,71,168,72,name.isFocused()?ACCENT:MUTED);
         if(points!=null) {
@@ -314,9 +303,6 @@ final class ManagementScreen extends ArenaScreen {
             points.draw(g,preview,mx,my);
         } else {
             preview.draw(g,n,zone,quick!=null && quick.isHoveredOrFocused(),java.util.List.of());
-            int ink=ZoneMap.color(zone);
-            g.fill(175,279,206,281,ink);
-            for(int i=0;i<5;i++) g.fill(193+i,275+i,194+i,285-i,ink);
         }
         String msg=n.getString("msg");
         if(!msg.isEmpty()) {

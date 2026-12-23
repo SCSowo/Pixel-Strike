@@ -188,7 +188,7 @@ public final class SpawnMarkers {
         if(mc.screen!=null || mc.options.hideGui || SpawnPanel.preview(mc)==null) return;
         var g=event.getGuiGraphics();
         var key=ArenaKeys.MENU.getTranslatedKeyMessage();
-        var title=ArenaScreen.tr("spawns");
+        var title=SpawnPanel.preview(mc).hint(mc);
         int w=mc.font.width(key)+mc.font.width(title)+24;
         int x=(g.guiWidth()-w)/2;
         g.fill(x,8,x+w,25,0xe0101624);
