@@ -863,28 +863,10 @@ public final class Guards {
             return (skill==3 || tickCount<alertUntil || BotRules.inView(facing(target),target.getUUID().equals(focus)))
                     && hasLineOfSight(target);
         }
-        /** Open-space travel only; never during site fights, peeks or blind fire. */
-        private static final Set<String> RUN_TASKS=Set.of("advance","scout","retake","recover","search","upgrade",
-                "escape","evade-fire","save","plant-route","default","split","fake","lurk");
-
-        private void locomotion() {
-            boolean moving=destination!=null && !getNavigation().isDone() && distanceToSqr(destination)>1;
-            boolean allowed=moving && RUN_TASKS.contains(task) && focus==null;
-            if(!allowed || !onGround() || isInWater() || onClimbable()) return;
-            if(horizontalCollision) {
-                if(tickCount%4==0) getJumpControl().jump();
-                return;
-            }
-            float a=aggression();
-            int interval=Math.max(8,Math.min(18,Math.round(14-3*a)));
-            var above=blockPosition().above(2);
-            if(tickCount%interval==getId()%interval
-                    && level().getBlockState(above).getCollisionShape(level(),above).isEmpty())
-                getJumpControl().jump();
-        }
 
         private void travel(String mode,Vec3 dest,double speed) {
-            if(dest==null || distanceToSqr(dest)<.45) {hold(mode);return;}            var nav=getNavigation();
+            if(dest==null || distanceToSqr(dest)<.45) {hold(mode);return;}
+            var nav=getNavigation();
             // A moving escort target must not cancel the escape path on the next tick.
             if(mode.equals(task) && tickCount<detourUntil && !nav.isDone()) return;
             boolean changed=!mode.equals(task) || destination==null || destination.distanceToSqr(dest)>9;
@@ -1001,7 +983,6 @@ public final class Guards {
             MatchSupply.tick(getMainHandItem());
             var w=(net.minecraft.server.level.ServerLevel)level();
             if(!RoundDemo.botCombat()) {hold("paused");setDeltaMovement(Vec3.ZERO);return;}
-            locomotion();
             boolean fire=RoundUtility.burning(position());
             boolean bomb=DemoC4.isActive() && (!RoundDemo.resultPhase() || DemoC4.ticksLeft()<=RoundDemo.resultTicks());
             boolean flee=bomb && (RoundDemo.resultPhase() || (t?DemoC4.ticksLeft()<=BotTactics.escapeLead(persona):giveUpDefuse()));
