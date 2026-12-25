@@ -534,7 +534,7 @@ public final class Guards {
         }
 
         boolean seesEnemy(net.minecraft.server.level.ServerLevel w) {
-            for(var e:w.players()) if(e!=null && e.isAlive() && hasLineOfSight(e)) return true;
+            for(var e:w.players()) if(e!=null && canHit(e) && e.isAlive() && !e.isSpectator() && hasLineOfSight(e)) return true;
             for(var g:live.values()) if(g!=this && g.t!=t && g.isAlive() && hasLineOfSight(g)) return true;
             return false;
         }

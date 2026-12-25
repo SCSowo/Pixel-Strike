@@ -100,9 +100,9 @@ final class BotTactics {
         };
     }
 
-    /** A visible enemy blocks defusing unless the bomb is already past the point of no return. */
+    /** A visible live enemy always blocks defusing; bots never wait for a last-second attempt. */
     static boolean defuseSafe(boolean visible,int remaining,int need) {
-        return !visible || remaining<=need;
+        return !visible;
     }
 
     /** Rotating defenders bend toward aggression instead of a flat 75% dice roll. */

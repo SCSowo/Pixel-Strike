@@ -26,8 +26,8 @@ public class BotTacticsStyleTest {
         assert BotTactics.defuseSafe(false, 800, 200);
         assert BotTactics.defuseSafe(false, 100, 200);
         assert !BotTactics.defuseSafe(true, 400, 200);
-        assert BotTactics.defuseSafe(true, 200, 200);
-        assert BotTactics.defuseSafe(true, 150, 200);
+        assert !BotTactics.defuseSafe(true, 200, 200);
+        assert !BotTactics.defuseSafe(true, 150, 200);
 
         // deterministic across calls
         int hash = "AI test".hashCode();
