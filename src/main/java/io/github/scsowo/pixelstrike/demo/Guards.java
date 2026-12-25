@@ -228,10 +228,29 @@ public final class Guards {
         }
     }
 
+    private static BotTactics.GunKind gunKind(ItemStack stack) {
+        if(stack==null || stack.isEmpty()) return BotTactics.GunKind.OTHER;
+        String key=stack.hasTag()?stack.getTag().getString("GunId"):"";
+        if(key.isEmpty()) key=String.valueOf(net.minecraftforge.registries.ForgeRegistries.ITEMS.getKey(stack.getItem()));
+        String s=key.toLowerCase(java.util.Locale.ROOT);
+        if(s.contains("awp")||s.contains("m700")||s.contains("kar98")||s.contains("scout")||s.contains("ssg")||s.contains("svd")||s.contains("sniper"))
+            return BotTactics.GunKind.SNIPER;
+        if(s.contains("m870")||s.contains("m1014")||s.contains("saiga")||s.contains("spas")||s.contains("ksg")||s.contains("shotgun")||s.contains("nova"))
+            return BotTactics.GunKind.SHOTGUN;
+        if(s.contains("ump45")||s.contains("mp5")||s.contains("p90")||s.contains("uzi")||s.contains("vector")||s.contains("mp7")||s.contains("mp9")||s.contains("mac10")||s.contains("smg"))
+            return BotTactics.GunKind.SMG;
+        if(s.contains("glock")||s.contains("m1911")||s.contains("cz75")||s.contains("deagle")||s.contains("p320")||s.contains("m9a4")||s.contains("mk23")||s.contains("b93r")||s.contains("pistol"))
+            return BotTactics.GunKind.PISTOL;
+        if(s.contains("ak47")||s.contains("m4a1")||s.contains("aug")||s.contains("scar")||s.contains("g36")||s.contains("hk416")||s.contains("fn_fal")||s.contains("qbz")||s.contains("rifle")||s.contains("m249"))
+            return BotTactics.GunKind.RIFLE;
+        return BotTactics.GunKind.OTHER;
+    }
+
     // Remember a sound position, never the emitting entity.
     static void sound(LivingEntity source,boolean team,double radius) {
         var pos=source.blockPosition();
         boolean call=false;
+        var kind=radius>=40?gunKind(source.getMainHandItem()):null;
         for(var g:live.values()) if(g.t!=team && g.isAlive() && g.level()==source.level()
                 && g.distanceToSqr(source)<=radius*radius) {
             int expires=BotRules.memory(g.tickCount,radius,g.loudUntil);
@@ -240,6 +259,7 @@ public final class Guards {
             g.clue=Vec3.atBottomCenterOf(pos);
             g.until=expires;
             g.heard++;
+            if(kind!=null) {g.heardGun=kind;g.heardGunUntil=g.tickCount+120;}
             if(team && radius>=40 && g.alternateSite!=null && Arena.inside(g.alternateSite,pos,false)) call=true;
         }
         if(call && source.level() instanceof net.minecraft.server.level.ServerLevel w && w.getGameTime()>=lastHelp+100) {
@@ -291,6 +311,11 @@ public final class Guards {
         private int skipLoot,nextPath, nextPatrol, guardUntil, lastCheck, detourUntil;
         private Vec3 clue, patrol, guardSpot, destination, alertAt, sprayAt;
         private int alertUntil, nextSpray, sprayLeft;
+        private BotTactics.GunKind heardGun=BotTactics.GunKind.OTHER;
+        private int heardGunUntil;
+        private BotTactics.Maneuver maneuver=BotTactics.Maneuver.NONE;
+        private int maneuverUntil, nextManeuver, maneuverSide;
+        private Vec3 maneuverAt;
         private UUID lastEnemy;
         private Vec3 lastEnemyPos, prefireAt;
         private int lastEnemyHidden, repeekCount, fastUntil, nextRepick, prefireLeft, prefireNext;
@@ -535,6 +560,55 @@ public final class Guards {
             return tickCount<alertUntil?Math.max(normal,35):normal;
         }
 
+        /** Pick a shoulder peek, jump swing or wide swing based on the last heard gun kind. */
+        private boolean combatManeuver() {
+            if(maneuver!=BotTactics.Maneuver.NONE) {
+                if(tickCount>=maneuverUntil || maneuverAt==null || distanceToSqr(maneuverAt)<1) {
+                    maneuver=BotTactics.Maneuver.NONE;
+                } else {
+                    double speed=maneuver==BotTactics.Maneuver.WIDE?1.45:maneuver==BotTactics.Maneuver.JUMP?1.4:1.3;
+                    travel(maneuver==BotTactics.Maneuver.WIDE?"wide":maneuver==BotTactics.Maneuver.JUMP?"jump-peek":"peek",maneuverAt,speed);
+                    if(maneuver==BotTactics.Maneuver.JUMP && onGround() && tickCount%6==0) getJumpControl().jump();
+                    return true;
+                }
+            }
+            if(tickCount<nextManeuver || clue==null || tickCount>=until) return false;
+            double d=distanceToSqr(clue);
+            if(d<25 || d>900) return false;
+            if(RoundUtility.obscured(getEyePosition(),clue.add(0,1.1,0))) return false;
+            var kind=tickCount<heardGunUntil?heardGun:BotTactics.GunKind.OTHER;
+            var choice=BotTactics.maneuver(kind,aggression(),getRandom().nextInt(100));
+            if(choice==BotTactics.Maneuver.NONE) return false;
+            var forward=clue.subtract(position()).multiply(1,0,1);
+            if(forward.lengthSqr()<.1) forward=Vec3.directionFromRotation(0,getYRot());
+            forward=forward.normalize();
+            int side=maneuverSide==0?(getRandom().nextBoolean()?1:-1):-maneuverSide;
+            double sideDistance=choice==BotTactics.Maneuver.WIDE?6:choice==BotTactics.Maneuver.JUMP?4:2.5;
+            double forwardDistance=choice==BotTactics.Maneuver.WIDE?1:choice==BotTactics.Maneuver.JUMP?2.5:1.5;
+            Vec3 dest=null;
+            for(int attempt=0;attempt<4 && dest==null;attempt++) {
+                int s=attempt%2==0?side:-side;
+                double sd=sideDistance*(attempt<2?1:.7);
+                double fd=forwardDistance*(attempt<2?1:.6);
+                var wanted=position().add(-forward.z*s*sd,0,forward.x*s*sd).add(forward.scale(fd));
+                dest=GuardPosts.reachable(this,wanted,bounds);
+            }
+            if(dest==null) return false;
+            maneuver=choice;
+            maneuverAt=dest;
+            maneuverSide=side;
+            int duration=choice==BotTactics.Maneuver.WIDE?26:choice==BotTactics.Maneuver.JUMP?22:16;
+            maneuverUntil=tickCount+duration;
+            nextManeuver=tickCount+60+getRandom().nextInt(50);
+            int now=RoundUtility.now();
+            peek=dest;
+            reported=clue;
+            swingAt=now;
+            swingEnd=now+duration;
+            if(choice==BotTactics.Maneuver.JUMP && onGround()) getJumpControl().jump();
+            return true;
+        }
+
         /** Pre-fire the corner when the same enemy peeks from the same spot twice. */
         private boolean counterPeek(net.minecraft.server.level.ServerLevel w) {
             if(prefireLeft>0 && prefireAt!=null && tickCount>=prefireNext) {
@@ -749,6 +823,10 @@ public final class Guards {
             boolean hit=super.hurt(source,amount);
             if(hit) {
                 alert(e.position(),60);
+                if(e instanceof LivingEntity attacker) {
+                    heardGun=gunKind(attacker.getMainHandItem());
+                    heardGunUntil=tickCount+120;
+                }
                 RoundDemo.botHit(killer,key,before-getHealth());
                 if(!isAlive()) fallen(killer,source instanceof RoundUtility.Damage hitBy ?
                         hitBy.kind.stack():((LivingEntity)e).getMainHandItem());
@@ -790,7 +868,8 @@ public final class Guards {
                 new net.minecraft.world.entity.ai.attributes.AttributeModifier(RUN_ID,"pixelstrike.run",.3,
                         net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.MULTIPLY_TOTAL);
         private static final Set<String> RUN_TASKS=Set.of("advance","scout","contact","retake","recover","search","upgrade",
-                "escape","evade-fire","save","plant-route","default","split","fake","lurk","defend","protect","guard","cover","escort");
+                "escape","evade-fire","save","plant-route","default","split","fake","lurk","defend","protect","guard","cover","escort",
+                "peek","double-peek","jump-peek","wide");
         private boolean running;
 
         private void setRunning(boolean on) {
@@ -1078,6 +1157,7 @@ public final class Guards {
             }
             if(blindSpray(w)) return;
             if(counterPeek(w)) return;
+            if(combatManeuver()) return;
             if(clue!=null && tickCount<until && distanceToSqr(clue)>4
                     && (t || !entered || goal==null || clue.distanceToSqr(goal)<144)
                     && (t || runner(clue,false)==this)

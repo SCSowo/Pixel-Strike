@@ -37,5 +37,18 @@ public class BotTacticsStyleTest {
         assert BotTactics.reinforceChance(1f) > BotTactics.reinforceChance(0f);
         assert BotTactics.reinforceChance(-1f) < BotTactics.reinforceChance(0f);
         assert BotTactics.reinforceChance(1e6f) <= 100 && BotTactics.reinforceChance(-1e6f) >= 0;
+
+        // heard gun kind changes how the bot leaves cover
+        assert BotTactics.maneuver(BotTactics.GunKind.SNIPER, 0f, 75) == BotTactics.Maneuver.NONE;
+        assert BotTactics.maneuver(BotTactics.GunKind.RIFLE, 0f, 75) == BotTactics.Maneuver.WIDE;
+        assert BotTactics.maneuver(BotTactics.GunKind.SNIPER, 0f, 5) == BotTactics.Maneuver.SHOULDER;
+        int aggressive = 0, conservative = 0;
+        for (int roll = 0; roll < 100; roll++) {
+            var a = BotTactics.maneuver(BotTactics.GunKind.RIFLE, 1f, roll);
+            var c = BotTactics.maneuver(BotTactics.GunKind.RIFLE, -1f, roll);
+            if (a == BotTactics.Maneuver.JUMP || a == BotTactics.Maneuver.WIDE) aggressive++;
+            if (c == BotTactics.Maneuver.JUMP || c == BotTactics.Maneuver.WIDE) conservative++;
+        }
+        assert aggressive > conservative;
     }
 }

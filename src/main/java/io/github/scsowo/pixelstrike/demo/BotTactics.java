@@ -109,4 +109,30 @@ final class BotTactics {
     static int reinforceChance(float aggression) {
         return (int)Math.round(75+20f*Math.max(-1f,Math.min(1f,aggression)));
     }
+
+    /** What kind of gun the enemy was last heard firing. */
+    enum GunKind { SNIPER, RIFLE, SMG, SHOTGUN, PISTOL, OTHER }
+    /** How to leave cover for the next fight. */
+    enum Maneuver { NONE, SHOULDER, JUMP, WIDE }
+
+    static Maneuver maneuver(GunKind gun,float aggression,int roll) {
+        int shoulder,jump,wide;
+        switch(gun) {
+            case SNIPER -> {shoulder=55;jump=5;wide=10;}
+            case RIFLE -> {shoulder=35;jump=25;wide=20;}
+            case SMG -> {shoulder=30;jump=15;wide=10;}
+            case SHOTGUN -> {shoulder=25;jump=10;wide=5;}
+            case PISTOL -> {shoulder=25;jump=20;wide=20;}
+            default -> {shoulder=30;jump=20;wide=15;}
+        }
+        int a=Math.round(Math.max(-1f,Math.min(1f,aggression))*10f);
+        jump=Math.max(0,jump+Math.max(-5,Math.min(10,a)));
+        wide=Math.max(0,wide+Math.max(-5,Math.min(15,a)));
+        int total=shoulder+jump+wide;
+        if(roll<0) roll=0;
+        if(roll>=total) return Maneuver.NONE;
+        if(roll<shoulder) return Maneuver.SHOULDER;
+        if(roll<shoulder+jump) return Maneuver.JUMP;
+        return Maneuver.WIDE;
+    }
 }
