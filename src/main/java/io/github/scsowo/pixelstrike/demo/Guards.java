@@ -291,6 +291,9 @@ public final class Guards {
         private int skipLoot,nextPath, nextPatrol, guardUntil, lastCheck, detourUntil;
         private Vec3 clue, patrol, guardSpot, destination, alertAt, sprayAt;
         private int alertUntil, nextSpray, sprayLeft;
+        private UUID lastEnemy;
+        private Vec3 lastEnemyPos, prefireAt;
+        private int lastEnemyHidden, repeekCount, fastUntil, nextRepick, prefireLeft, prefireNext;
         private String task="spawn";
         private net.minecraft.world.entity.item.ItemEntity loot;
         private boolean entered,escort,supporting;
@@ -530,6 +533,30 @@ public final class Guards {
 
         private int turnPitch(int normal) {
             return tickCount<alertUntil?Math.max(normal,35):normal;
+        }
+
+        /** Pre-fire the corner when the same enemy peeks from the same spot twice. */
+        private boolean counterPeek(net.minecraft.server.level.ServerLevel w) {
+            if(prefireLeft>0 && prefireAt!=null && tickCount>=prefireNext) {
+                if(tickCount-lastEnemyHidden<=45) {
+                    var point=prefireAt.add(0,1.2,0);
+                    var clip=w.clip(new net.minecraft.world.level.ClipContext(getEyePosition(),point,
+                            net.minecraft.world.level.ClipContext.Block.COLLIDER,
+                            net.minecraft.world.level.ClipContext.Fluid.NONE,this));
+                    if(clip.getType()!=net.minecraft.world.phys.HitResult.Type.MISS) prefireLeft=0;
+                    else {
+                        int gap=gun.fireAt(prefireAt.add(0,1.0,0),.45,2.2,skill);
+                        prefireNext=tickCount+Math.max(4,gap);
+                        prefireLeft--;
+                    }
+                } else prefireLeft=0;
+                if(prefireLeft>0) {hold("prefire");return true;}
+            }
+            if(repeekCount>=1 && tickCount<lastEnemyHidden+40 && tickCount>=nextRepick) {
+                nextRepick=tickCount+80;
+                post=null;
+            }
+            return false;
         }
 
         /** Blind fire toward a smoke-covered clue. Never tracks the actual entity. */
@@ -967,6 +994,16 @@ public final class Guards {
             if(p!=null) {
                 sprayLeft=0;
                 if(t) progress=0;
+                if(!p.getUUID().equals(focus)) {
+                    boolean same=lastEnemy!=null && p.getUUID().equals(lastEnemy) && lastEnemyPos!=null
+                            && p.position().distanceToSqr(lastEnemyPos)<16
+                            && tickCount-lastEnemyHidden>=6 && tickCount-lastEnemyHidden<=90;
+                    if(same) {
+                        repeekCount++;
+                        fastUntil=tickCount+(repeekCount>=2?14:8);
+                        if(repeekCount>=2) {prefireAt=lastEnemyPos;prefireLeft=2;prefireNext=tickCount;}
+                    } else if(!p.getUUID().equals(lastEnemy) || tickCount-lastEnemyHidden>90) repeekCount=0;
+                }
                 if(!p.getUUID().equals(focus)) {seen=0;focus=p.getUUID();nextContact=tickCount;}
                 if(tickCount>=nextContact && RoundDemo.botPlay()) {
                     angles().seen(p.position(),w.getGameTime());
@@ -977,7 +1014,14 @@ public final class Guards {
                         && RoundUtility.now()>=swingEnd) pair(lastVisible,false);
                 seen++;
                 clue=p.position();until=tickCount+120;
-            } else {seen=0;focus=null;}
+            } else {
+                if(focus!=null && lastVisible!=null) {
+                    lastEnemy=focus;
+                    lastEnemyPos=lastVisible;
+                    lastEnemyHidden=tickCount;
+                }
+                seen=0;focus=null;
+            }
             if(RoundDemo.botPlay() && RoundUtility.now()>=flashUntil && RoundUtility.now()>=swingEnd
                     && progress==0 && !(carrier && atTargetSite())
                     && (skill!=3 || p==null) && utility.act(this,p,seen,skill)) {
@@ -996,7 +1040,7 @@ public final class Guards {
                 else if(range>144 && range<chaseLimit() && !guard && !carrier && !planted && !supporting && (t || !entered && runner(p.position(),false)==this))
                     travel("contact",p.position(),1.1);
                 else hold("fight");
-                if((skill==3 || seen>=24-8*skill && BotRules.linedUp(facing(p))) && --cooldown<=0)
+                if((skill==3 || (tickCount<fastUntil || seen>=24-8*skill) && BotRules.linedUp(facing(p))) && --cooldown<=0)
                     cooldown=gun.fire(p,skill);
                 return;
             }
@@ -1033,6 +1077,7 @@ public final class Guards {
                 return;
             }
             if(blindSpray(w)) return;
+            if(counterPeek(w)) return;
             if(clue!=null && tickCount<until && distanceToSqr(clue)>4
                     && (t || !entered || goal==null || clue.distanceToSqr(goal)<144)
                     && (t || runner(clue,false)==this)
