@@ -1064,9 +1064,17 @@ public final class Guards {
                 }
                 seen=0;focus=null;
             }
-            if(RoundDemo.botPlay() && RoundUtility.now()>=flashUntil && RoundUtility.now()>=swingEnd
+            Vec3 remembered=null;
+            if(lastEnemy!=null && lastVisible!=null && tickCount-lastEnemyHidden<=60) {
+                var lastPlayer=w.getPlayerByUUID(lastEnemy);
+                var lastBot=Guards.body(lastEnemy);
+                if((lastPlayer instanceof net.minecraft.server.level.ServerPlayer lastHuman && lastHuman.isAlive()
+                        && !lastHuman.isSpectator() && RoundDemo.inPlay(lastHuman))
+                        || (lastBot!=null && lastBot.isAlive())) remembered=lastVisible;
+            }
+            if(p==null && RoundDemo.botPlay() && RoundUtility.now()>=flashUntil && RoundUtility.now()>=swingEnd
                     && progress==0 && !(carrier && atTargetSite())
-                    && (skill!=3 || p==null) && utility.act(this,p,seen,skill)) {
+                    && utility.act(this,remembered,skill)) {
                 hold("throw");
                 return;
             }

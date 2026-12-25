@@ -60,35 +60,30 @@ final class BotUtility {
         return null;
     }
 
-    boolean act(Guards.Guard bot,LivingEntity enemy,int seen,int skill) {
+    boolean act(Guards.Guard bot,Vec3 known,int skill) {
         int now=RoundUtility.now();
         if(now<readyAt) return true;
         var carried=bot.loadout.utilities();
         if(carried.isEmpty() || now<retryAt || !RoundUtility.canThrow(bot)) return false;
-        if(enemy!=null && seen<Math.max(6,16-4*skill)) return false;
         int number=Guards.number(bot.key);
-        // Space out smoke searches while patrolling without delaying a newly spotted enemy.
-        if(enemy==null) {
-            if(!carried.contains(SMOKE) || now<scanAt) return false;
-            scanAt=now+10+number%5;
+        if(known!=null) {
+            // Only called when no enemy is actually visible: pre-nade/flash the last seen spot.
+            double range=bot.position().distanceTo(known);
+            Kind kind=attack(carried,number+attempt++,range);
+            if(kind==null) {retryAt=now+5;return false;}
+            Vec3 target=kind==FLASH?known.add(0,1.6,0):known;
+            return throwAt(bot,kind,target);
         }
-        Kind kind=SMOKE;
-        Vec3 target=carried.contains(SMOKE)?RoundUtility.nearbyFire(bot):null;
-        if(target==null && enemy==null) {
+        // Out of contact: smother fire or cover a planted C4 with smoke.
+        if(!carried.contains(SMOKE) || now<scanAt) return false;
+        scanAt=now+10+number%5;
+        Vec3 target=RoundUtility.nearbyFire(bot);
+        if(target==null) {
             if(bot.t || !DemoC4.isActive() || bot.distanceToSqr(DemoC4.center())>20*20
                     || !RoundUtility.sees(bot,DemoC4.center()) || RoundUtility.smothered(DemoC4.center())) return false;
             target=DemoC4.center();
-        } else if(target==null) {
-            double range=bot.distanceTo(enemy);
-            if(carried.contains(SMOKE) && bot.getHealth()<=bot.getMaxHealth()*.5 && range>=12) {
-                target=bot.position().lerp(enemy.position(),.45);
-            } else {
-                kind=attack(carried,number+attempt++,range);
-                if(kind==null) {retryAt=now+5;return false;}
-                target=kind==FLASH?enemy.getEyePosition():enemy.position();
-            }
         }
-        return throwAt(bot,kind,target);
+        return throwAt(bot,SMOKE,target);
     }
 
     boolean setup(Guards.Guard bot,Kind kind,Vec3 target) {
