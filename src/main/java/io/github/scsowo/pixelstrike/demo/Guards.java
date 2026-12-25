@@ -866,18 +866,10 @@ public final class Guards {
         /** Open-space travel only; never during site fights, peeks or blind fire. */
         private static final Set<String> RUN_TASKS=Set.of("advance","scout","retake","recover","search","upgrade",
                 "escape","evade-fire","save","plant-route","default","split","fake","lurk");
-        private boolean running;
-
-        private void setRunning(boolean on) {
-            if(running==on) return;
-            running=on;
-            setSprinting(on); // visual flag only: mobs do not receive the player sprint speed modifier
-        }
 
         private void locomotion() {
             boolean moving=destination!=null && !getNavigation().isDone() && distanceToSqr(destination)>1;
             boolean allowed=moving && RUN_TASKS.contains(task) && focus==null;
-            setRunning(allowed);
             if(!allowed || !onGround() || isInWater() || onClimbable()) return;
             if(horizontalCollision) {
                 if(tickCount%4==0) getJumpControl().jump();
@@ -1008,7 +1000,7 @@ public final class Guards {
             if(level().isClientSide || !isAlive() || gun==null) return;
             MatchSupply.tick(getMainHandItem());
             var w=(net.minecraft.server.level.ServerLevel)level();
-            if(!RoundDemo.botCombat()) {setRunning(false);hold("paused");setDeltaMovement(Vec3.ZERO);return;}
+            if(!RoundDemo.botCombat()) {hold("paused");setDeltaMovement(Vec3.ZERO);return;}
             locomotion();
             boolean fire=RoundUtility.burning(position());
             boolean bomb=DemoC4.isActive() && (!RoundDemo.resultPhase() || DemoC4.ticksLeft()<=RoundDemo.resultTicks());
