@@ -76,4 +76,37 @@ final class BotTactics {
         int use=kit?HoldClock.KIT_DURATION:HoldClock.DURATION;
         return ticks<=use || (value>=2000 && enemies>=allies+2 && ticks<use+distance*3+50);
     }
+
+    /** Hidden per-bot temperament. Only breaks ties between otherwise legal choices. */
+    enum Personality { CONSERVATIVE, BALANCED, AGGRESSIVE }
+    /** Hidden per-bot job. Preference, never a fixed weapon. */
+    enum Role { RIFLE, ENTRY, SNIPER, LURKER }
+
+    static Personality personality(int hash) { return Personality.values()[Math.floorMod(hash,3)]; }
+
+    /** At most one sniper and one lurker per team; smaller teams stay rifle/entry. */
+    static Role roleFor(int rank,int size) {
+        if(size>=3 && rank==0) return Role.SNIPER;
+        if(size>=4 && rank==1) return Role.LURKER;
+        return rank%2==0?Role.ENTRY:Role.RIFLE;
+    }
+
+    /** Conservative bots leave earlier; aggressive ones cut the margin. */
+    static int escapeLead(Personality personality) {
+        return switch(personality) {
+            case CONSERVATIVE -> 180;
+            case BALANCED -> 140;
+            case AGGRESSIVE -> 120;
+        };
+    }
+
+    /** A visible enemy blocks defusing unless the bomb is already past the point of no return. */
+    static boolean defuseSafe(boolean visible,int remaining,int need) {
+        return !visible || remaining<=need;
+    }
+
+    /** Rotating defenders bend toward aggression instead of a flat 75% dice roll. */
+    static int reinforceChance(float aggression) {
+        return (int)Math.round(75+20f*Math.max(-1f,Math.min(1f,aggression)));
+    }
 }

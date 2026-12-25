@@ -114,6 +114,7 @@ final class GuardPosts {
             int cover=walls(bot,feet);
             boolean seesSite=visible(bot,feet,target);
             double score=BotRules.postScore(seesSite,cover,Math.sqrt(spacing),Math.sqrt(r2),planted);
+            if(bot.role==BotTactics.Role.SNIPER && seesSite) score+=Math.sqrt(r2)*0.9;
             if(seesSite && opening!=null && visible(bot,feet,opening)) {
                 double angle=0;
                 for(var mate:partners) angle+=BotAngles.crossfire(feet,mate,entry);

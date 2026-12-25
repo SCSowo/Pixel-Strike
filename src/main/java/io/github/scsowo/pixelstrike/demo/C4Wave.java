@@ -71,6 +71,13 @@ final class C4Wave {
         return lossAt(player,player.serverLevel());
     }
 
+    /** Base damage at a position; 0 means outside the wave or behind cover. */
+    float lossAt(Vec3 pos,float health) {
+        BlockPos p = BlockPos.containing(pos);
+        return field.loss(p.getX() - source.getX(), p.getY() - source.getY(),
+                p.getZ() - source.getZ(), health);
+    }
+
     Loss lossAt(net.minecraft.world.entity.LivingEntity player,ServerLevel level) {
         BlockPos p = BlockPos.containing(player.getBoundingBox().getCenter());
         float hp = player.getHealth();

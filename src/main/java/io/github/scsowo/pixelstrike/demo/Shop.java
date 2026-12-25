@@ -353,13 +353,20 @@ public final class Shop {
         var primary=old==null?ItemStack.EMPTY:old.primary;
         var pistol=old==null?order(id,t,t?"glock_17":"m1911",true):old.pistol;
         int role=Guards.number(id)%5;
+        var job=Guards.role(id);
         var main=Pool.of(t,false);
         var secondary=Pool.of(t,true);
         if(primary.isEmpty() && !catalogData.pool(main).isEmpty()) {
             primary=buyFromPool(id,t,main);
         } else if(primary.isEmpty()) {
-            String[] choices={role==0 && w.cash>=5750?"ai_awp":t?"ak47":role==3?"aug":"m4a1",
-                    role==2?"p90":"hk_mp5a5","ump45"};
+            // Hidden job preference only: economy, gun pools and the team still decide.
+            String[] choices=switch(job) {
+                case SNIPER -> new String[]{"ai_awp","m700",t?"ak47":"m4a1","p90","hk_mp5a5","ump45"};
+                case ENTRY -> new String[]{"p90","hk_mp5a5",t?"ak47":"m4a1","ump45"};
+                case LURKER -> new String[]{"m700",t?"ak47":"m4a1","ump45"};
+                case RIFLE -> new String[]{role==0 && w.cash>=5750?"ai_awp":t?"ak47":role==3?"aug":"m4a1",
+                        role==2?"p90":"hk_mp5a5","ump45"};
+            };
             for(String key:choices) {
                 primary=order(id,t,key,false);
                 if(!primary.isEmpty()) break;

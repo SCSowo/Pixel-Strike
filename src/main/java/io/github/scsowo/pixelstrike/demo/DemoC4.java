@@ -88,6 +88,10 @@ public final class DemoC4 {
         return active;
     }
 
+    static C4Wave wave() {
+        return wave;
+    }
+
     static int totalTicks() { return totalTicks; }
     static ServerLevel world() { return level; }
 

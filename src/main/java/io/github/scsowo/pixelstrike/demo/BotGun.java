@@ -3,6 +3,7 @@ package io.github.scsowo.pixelstrike.demo;
 import io.github.scsowo.pixelstrike.PixelStrike;
 import net.minecraft.world.entity.*;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.Vec3;
 import java.lang.reflect.Method;
 import java.util.function.Supplier;
 
@@ -39,12 +40,24 @@ final class BotGun {
     int fire(LivingEntity target,int skill) {
         if(failed || bot.getMainHandItem().isEmpty()) return 20;
         var v=(skill==3?target.getEyePosition():target.position().add(0,target.getBbHeight()*.65,0)).subtract(bot.getEyePosition());
+        double spread=bot.mind==null?(skill==3?0:4.0-1.2*skill):bot.mind.spread(skill);
+        return fireVector(v,spread,skill,skill!=3);
+    }
+
+    /** Blind fire into smoke: aim at a random point in a volume instead of a tracked entity. */
+    int fireAt(Vec3 center,double radius,double spread,int skill) {
+        if(failed || bot.getMainHandItem().isEmpty()) return 20;
         var rng=bot.getRandom();
-        double spread=skill==3?0:4.0-1.2*skill;
+        var aim=center.add((rng.nextDouble()*2-1)*radius,(rng.nextDouble()*2-1)*radius*.6,(rng.nextDouble()*2-1)*radius);
+        return fireVector(aim.subtract(bot.getEyePosition()),spread,skill,false);
+    }
+
+    private int fireVector(Vec3 v,double spread,int skill,boolean waitAim) {
+        var rng=bot.getRandom();
         float pitch=(float)(-Math.toDegrees(Math.atan2(v.y,v.horizontalDistance()))+rng.nextGaussian()*spread);
         float yaw=(float)(Math.toDegrees(Math.atan2(-v.x,v.z))+rng.nextGaussian()*spread);
         // Wait for LookControl to finish acquiring the target, including vertical aim.
-        if(skill!=3 && !BotAngles.aligned(bot.getYHeadRot(),bot.getXRot(),yaw,pitch)) return 1;
+        if(waitAim && !BotAngles.aligned(bot.getYHeadRot(),bot.getXRot(),yaw,pitch)) return 1;
         bot.setXRot(pitch);
         bot.setYRot(yaw);
         bot.setYHeadRot(yaw);

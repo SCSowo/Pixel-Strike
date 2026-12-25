@@ -389,6 +389,8 @@ public final class RoundDemo {
         events.death(victim.getUUID(),id,level.getGameTime(),Defuse.working(victim),teams);
         DamageReport.death(id,victim.getUUID());
         stats.death(victim.getUUID(),id);
+        Guards.alertNear(level,victim.position(),Boolean.TRUE.equals(teams.get(victim.getUUID())),
+                source!=null?source.position():null);
     }
 
     private static final Set<UUID> viewers=new HashSet<>();
@@ -691,6 +693,7 @@ public final class RoundDemo {
             spawns.putAll(next);
         }
         boolean swap=!solo && clock.switchSides();
+        if(swap) Guards.halftimeMinds();
         if (swap) {
             switchTeams();
             if(!afterHalf.isEmpty()) {
@@ -742,6 +745,7 @@ public final class RoundDemo {
         if (swap || clock.tScore+clock.ctScore==0) Shop.beginHalf(level,spawns.keySet());
         if(clock.tScore+clock.ctScore==0) Guards.map(level,arena,Arena.get(level).selected);
         Guards.plan(level,arena,swap || clock.tScore+clock.ctScore==0);
+        Guards.assignRoles(teams);
         for(var id:Guards.ids) Guards.spawn(level,id,teams.get(id),spawns.get(id),arena,names.get(id));
         RoundLoot.start(level);
         Guards.deploy(level,clock.tScore>=RoundClock.TARGET-1 || clock.ctScore>=RoundClock.TARGET-1);
@@ -880,6 +884,16 @@ public final class RoundDemo {
     static void botDeath(UUID id,UUID killer,net.minecraft.world.item.ItemStack gun) {
         if(!botCombat() || !out.add(id)) return;
         changed=true;
+        var body=Guards.body(id);
+        if(body!=null) {
+            var origin=Guards.body(killer);
+            Vec3 source=origin!=null?origin.position():null;
+            if(source==null && killer!=null) {
+                var kp=level.getPlayerByUUID(killer);
+                if(kp!=null) source=kp.position();
+            }
+            Guards.alertNear(level,body.position(),Boolean.TRUE.equals(teams.get(id)),source);
+        }
         if(clock.phase==RESULT) return;
         if(killer!=null) {
             Director.cut(teams.get(id),killer);
@@ -1008,6 +1022,7 @@ public final class RoundDemo {
             if(anthem!=null && MusicKit.selected(p)==Soundtrack.NEVADA) MusicKit.stop(p);
             else MusicKit.play(p,won ? Cue.WIN : Cue.LOSS);
         }
+        Guards.afterRound(teams,solo,clock);
     }
 
     private static void restore() {
@@ -1180,6 +1195,7 @@ public final class RoundDemo {
         aceEgg=new AceEasterEgg();
         Guards.clear();
         Guards.forgetAngles();
+        Guards.resetMinds();
         playModes.clear();
         Guards.ids.clear();
         seats=new UUID[MatchSeats.PAGE];
