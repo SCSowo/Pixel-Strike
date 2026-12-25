@@ -863,30 +863,20 @@ public final class Guards {
             return (skill==3 || tickCount<alertUntil || BotRules.inView(facing(target),target.getUUID().equals(focus)))
                     && hasLineOfSight(target);
         }
-        private static final UUID RUN_ID=UUID.fromString("2c1f7e6a-5b9d-4e3f-8a0b-7d6c5e4f3a21");
-        private static final net.minecraft.world.entity.ai.attributes.AttributeModifier RUN_MOD=
-                new net.minecraft.world.entity.ai.attributes.AttributeModifier(RUN_ID,"pixelstrike.run",.3,
-                        net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.MULTIPLY_TOTAL);
-        private static final Set<String> RUN_TASKS=Set.of("advance","scout","contact","retake","recover","search","upgrade",
-                "escape","evade-fire","save","plant-route","default","split","fake","lurk","defend","protect","guard","cover","escort",
-                "peek","double-peek","jump-peek","wide");
+        /** Open-space travel only; never during site fights, peeks or blind fire. */
+        private static final Set<String> RUN_TASKS=Set.of("advance","scout","retake","recover","search","upgrade",
+                "escape","evade-fire","save","plant-route","default","split","fake","lurk");
         private boolean running;
 
         private void setRunning(boolean on) {
             if(running==on) return;
             running=on;
-            var attr=getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED);
-            if(attr!=null) {
-                if(on) {if(attr.getModifier(RUN_ID)==null) attr.addTransientModifier(RUN_MOD);}
-                else if(attr.getModifier(RUN_ID)!=null) attr.removeModifier(RUN_ID);
-            }
-            setSprinting(on);
+            setSprinting(on); // visual flag only: mobs do not receive the player sprint speed modifier
         }
 
         private void locomotion() {
             boolean moving=destination!=null && !getNavigation().isDone() && distanceToSqr(destination)>1;
-            boolean allowed=moving && RUN_TASKS.contains(task)
-                    && (focus==null || Set.of("escape","evade-fire","save","retake","contact").contains(task));
+            boolean allowed=moving && RUN_TASKS.contains(task) && focus==null;
             setRunning(allowed);
             if(!allowed || !onGround() || isInWater() || onClimbable()) return;
             if(horizontalCollision) {
