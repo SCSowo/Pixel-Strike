@@ -36,7 +36,7 @@ public final class BodyView {
     private static PlayerModel<AbstractClientPlayer> normal,slim;
     private static double received;
 
-    private record Body(UUID id,boolean bot,Vec3[] from,Vec3[] to) {
+    private record Body(UUID id,boolean bot,Vec3[] from,Vec3[] to,double at) {
         Vec3[] sample(double age) {
             if(age>=2 || from==to) return to;
             var pose=new Vec3[Ragdoll.COUNT];
@@ -51,7 +51,9 @@ public final class BodyView {
         if(level==null) return;
         world=level;
         double now=MatchHeader.now();
-        var next=new HashSet<UUID>();
+        if(now-received>45) bodies.clear();
+        boolean delta=tag.getBoolean("delta");
+        var next=delta?null:new HashSet<UUID>();
         var list=tag.getList("bodies",Tag.TAG_COMPOUND);
         for(int i=0;i<list.size();i++) {
             var entry=list.getCompound(i);
@@ -59,12 +61,12 @@ public final class BodyView {
             var id=entry.getUUID("id");
             var pose=RoundBodies.points(entry);
             if(pose.length!=Ragdoll.COUNT) continue;
-            next.add(id);
+            if(!delta) next.add(id);
             var old=bodies.get(id);
-            var before=old==null || now-received>45?pose:old.sample(now-received);
-            bodies.put(id,new Body(id,entry.getBoolean("bot"),before,pose));
+            var before=old==null?pose:old.sample(now-old.at);
+            bodies.put(id,new Body(id,entry.getBoolean("bot"),before,pose,now));
         }
-        bodies.keySet().retainAll(next);
+        if(!delta) bodies.keySet().retainAll(next);
         received=now;
     }
 
@@ -85,7 +87,7 @@ public final class BodyView {
     @SubscribeEvent public static void render(RenderLevelStageEvent event) {
         if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_ENTITIES || bodies.isEmpty()) return;
         var mc=Minecraft.getInstance();
-        double age=MatchHeader.now()-received;
+        double now=MatchHeader.now(),age=now-received;
         if(mc.level!=world || age>45 || mc.getConnection()==null) {clear();return;}
         var camera=event.getCamera().getPosition();
         var pose=event.getPoseStack();
@@ -103,7 +105,7 @@ public final class BodyView {
             var type=RenderType.entityCutoutNoCull(skin);
             var out=buffers.getBuffer(type);
             int light=LevelRenderer.getLightColor(world,BlockPos.containing(center));
-            for(var box:BodyPose.boxes(body.sample(age))) {
+            for(var box:BodyPose.boxes(body.sample(now-body.at))) {
                 var d=box.center().subtract(camera);
                 var x=box.x();
                 var y=box.y();

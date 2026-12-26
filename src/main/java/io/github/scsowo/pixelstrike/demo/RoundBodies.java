@@ -13,7 +13,9 @@ import net.minecraft.world.phys.Vec3;
 public final class RoundBodies {
     private static final Map<Ragdoll,Body> bodies=new LinkedHashMap<>();
     private static final Collection<Ragdoll> active=Collections.unmodifiableSet(bodies.keySet());
-    private static final Set<UUID> audience=new HashSet<>();
+    private static final BodyFrames attackers=new BodyFrames(),defenders=new BodyFrames(),broadcast=new BodyFrames();
+    private static final Map<net.minecraft.server.network.ServerGamePacketListenerImpl,BodyFrames> audience=new IdentityHashMap<>();
+    private static final ArenaPackets.Radar empty=BodyFrames.packet(List.of(),false);
     private static ServerLevel world;
     private static boolean dirty;
 
@@ -33,6 +35,7 @@ public final class RoundBodies {
         final boolean attack,bot;
         final float yaw;
         boolean seen;
+        CompoundTag cached;
         List<AABB> support;
 
         Body(LivingEntity victim,boolean attack,boolean seen) {
@@ -68,17 +71,20 @@ public final class RoundBodies {
                 doll.wake();
             }
             doll.tick(blocks);
+            cached=null;
             support=doll.sleeping()?blocks:null;
             dirty=true;
         }
 
         CompoundTag frame(Ragdoll doll) {
+            if(cached!=null) return cached;
             var tag=new CompoundTag();
             tag.putUUID("id",id);
             tag.putBoolean("attack",attack);
             tag.putBoolean("bot",bot);
             tag.putFloat("yaw",yaw);
             write(tag,doll.pose());
+            cached=tag;
             return tag;
         }
     }
@@ -111,7 +117,7 @@ public final class RoundBodies {
             } else if(time%4==0) dirty|=body.discover(doll);
         }
         if(bodies.isEmpty()) {clear();return;}
-        if(time%2==0 && (dirty || time%20==0)) sync();
+        if(time%2==0 && (dirty || time%20==0)) sync(time%20==0);
     }
 
     /** Apply the blast after damage, so casualties from this explosion also receive its impulse. */
@@ -160,45 +166,45 @@ public final class RoundBodies {
         return pose;
     }
 
-    private static ArenaPackets.Radar packet(ListTag list) {
-        var data=new CompoundTag();
-        data.putString("overlay","corpses");
-        data.put("bodies",list);
-        return new ArenaPackets.Radar(data);
-    }
-
-    private static void sync() {
+    private static void sync(boolean heartbeat) {
         dirty=false;
-        var t=new ListTag();
-        var ct=new ListTag();
-        var all=new ListTag();
+        var t=new LinkedHashMap<UUID,CompoundTag>();
+        var ct=new LinkedHashMap<UUID,CompoundTag>();
+        var all=new LinkedHashMap<UUID,CompoundTag>();
         bodies.forEach((doll,body)->{
             var frame=body.frame(doll);
-            all.add(frame);
-            if(body.attack || body.seen) t.add(frame);
-            if(!body.attack || body.seen) ct.add(frame);
+            all.put(body.id,frame);
+            if(body.attack || body.seen) t.put(body.id,frame);
+            if(!body.attack || body.seen) ct.put(body.id,frame);
         });
-        var attackers=packet(t);
-        var defenders=packet(ct);
-        var broadcast=packet(all);
+        attackers.prepare(t);
+        defenders.prepare(ct);
+        broadcast.prepare(all);
+        var current=new IdentityHashMap<net.minecraft.server.network.ServerGamePacketListenerImpl,BodyFrames>();
         for(var p:world.players()) {
-            if(RoundDemo.participant(p)) ArenaPackets.send(p,RoundDemo.attacker(p)?attackers:defenders);
-            else if(RoundDemo.watchingArena(p)) ArenaPackets.send(p,broadcast);
+            var old=audience.get(p.connection);
+            BodyFrames stream;
+            if(RoundDemo.participant(p)) stream=RoundDemo.attacker(p)?attackers:defenders;
+            else if(RoundDemo.watchingArena(p)) stream=broadcast;
             else {
-                if(audience.remove(p.getUUID())) ArenaPackets.send(p,packet(new ListTag()));
+                if(old!=null) ArenaPackets.send(p,empty);
                 continue;
             }
-            audience.add(p.getUUID());
+            var packet=stream.next(old!=stream,ArenaPackets.compact(p),heartbeat);
+            if(packet!=null) ArenaPackets.send(p,packet);
+            current.put(p.connection,stream);
         }
+        audience.clear();
+        audience.putAll(current);
     }
 
     static void clear() {
-        if(world!=null) {
-            var empty=packet(new ListTag());
-            for(var p:world.players()) if(audience.contains(p.getUUID())) ArenaPackets.send(p,empty);
-        }
+        if(world!=null) for(var p:world.players()) if(audience.containsKey(p.connection)) ArenaPackets.send(p,empty);
         bodies.clear();
         audience.clear();
+        attackers.clear();
+        defenders.clear();
+        broadcast.clear();
         world=null;
         dirty=false;
     }

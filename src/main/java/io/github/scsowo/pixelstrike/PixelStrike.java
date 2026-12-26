@@ -11,6 +11,7 @@ import io.github.scsowo.pixelstrike.demo.RadarPreviews;
 import io.github.scsowo.pixelstrike.demo.RoundUtility;
 import io.github.scsowo.pixelstrike.demo.PixelStrikeItems;
 import io.github.scsowo.pixelstrike.network.PixelStrikeNetwork;
+import io.github.scsowo.pixelstrike.network.ArenaPackets;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.event.TickEvent;
@@ -65,7 +66,12 @@ public final class PixelStrike {
 
     @SubscribeEvent
     public void onJoin(PlayerEvent.PlayerLoggedInEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) { RoundLoot.restore(player); GlassRound.sync(player); RoundDemo.reconnect(player); }
+        if (event.getEntity() instanceof ServerPlayer player) {
+            ArenaPackets.offerCompact(player);
+            RoundLoot.restore(player);
+            GlassRound.sync(player);
+            RoundDemo.reconnect(player);
+        }
     }
 
     @SubscribeEvent
@@ -86,6 +92,7 @@ public final class PixelStrike {
     @SubscribeEvent
     public void onLogout(PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
+            ArenaPackets.forget(player);
             RoundDemo.disconnect(player);
         }
     }

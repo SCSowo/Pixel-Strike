@@ -3,6 +3,7 @@ package io.github.scsowo.pixelstrike.demo;
 import io.github.scsowo.pixelstrike.network.ArenaPackets;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -10,29 +11,58 @@ import java.util.*;
 import static io.github.scsowo.pixelstrike.demo.RoundLoot.*;
 
 final class WatchFrame {
-    private record Sent(int target,CompoundTag bar,int duration,int elapsed,long tick,boolean passive) {}
-    private static final Map<ServerPlayer,Sent> last=new WeakHashMap<>();
-    static void clear() {last.clear();}
+    private record Sent(int target,CompoundTag bar,int duration,int elapsed,long tick,long fullTick,
+                        boolean passive,boolean paused) {}
+    private static final WatchFrame live=new WatchFrame();
+    private final Map<ServerGamePacketListenerImpl,Sent> last=new WeakHashMap<>();
+    private final Map<LivingEntity,CompoundTag> samples=new IdentityHashMap<>();
+    private long sampledAt;
+
+    static void clear() {
+        live.last.clear();
+        live.samples.clear();
+    }
 
     static void send(ServerPlayer viewer,LivingEntity target,boolean passive,boolean force) {
-        long now=viewer.level().getGameTime();
-        var old=last.get(viewer);
+        var packet=live.next(viewer,target,passive,force,viewer.level().getGameTime(),
+                ObjectiveAction.current(target),RoundDemo.paused());
+        if(packet!=null) ArenaPackets.send(viewer,packet);
+    }
+
+    // Viewers share one immutable hotbar snapshot per target and server tick.
+    private CompoundTag sample(LivingEntity target,long now) {
+        if(now!=sampledAt) {
+            samples.clear();
+            sampledAt=now;
+        }
+        return samples.computeIfAbsent(target,WatchFrame::bar);
+    }
+
+    ArenaPackets.Watch next(ServerPlayer viewer,LivingEntity target,boolean passive,boolean force,long now,
+                            ObjectiveAction motion,boolean paused) {
+        var old=last.get(viewer.connection);
         int id=target.getId();
-        boolean fresh=force || old==null || WatchRules.refresh(old.target,id,old.passive,passive,now-old.tick);
+        long age=old==null?-1:now-old.tick;
+        boolean refresh=force || old==null || WatchRules.refresh(old.target,id,old.passive,passive,age);
+        // WatchHud retains the slots across heartbeats and times out after 15 ticks.
+        // Piggyback a recovery snapshot on an idle heartbeat every five seconds.
+        boolean full=refresh && (force || old==null || old.target!=id || old.passive!=passive
+                || age<0 || age>15 || now-old.fullTick>=100);
+        int duration=motion==null?0:motion.duration(),elapsed=motion==null?0:motion.elapsed();
+        boolean transition=full || duration!=old.duration || elapsed<old.elapsed || paused!=old.paused;
+        boolean due=refresh || transition || duration>0 && !paused && age>=4;
+        if(!due && now%3!=0) return null;
+        var bar=transition || now%3==0?sample(target,now):old.bar;
+        boolean changed=full || !bar.equals(old.bar);
+        if(!due && !changed) return null;
+
         var frame=new CompoundTag();
-        var motion=ObjectiveAction.current(target);
         if(motion!=null) motion.write(frame);
-        int duration=frame.getInt("duration"),elapsed=frame.getInt("elapsed");
-        boolean action=fresh || duration!=old.duration || elapsed<old.elapsed || duration>0 && now-old.tick>=4;
-        if(!action && now%3!=0) return;
-        var bar=fresh || now%3==0?bar(target):old.bar;
-        boolean changed=fresh || !bar.equals(old.bar);
-        if(!action && !changed) return;
         if(changed) frame.put("bar",bar);
         if(passive) frame.putInt("camera",id);
-        frame.putBoolean("paused",RoundDemo.paused());
-        ArenaPackets.send(viewer,new ArenaPackets.Watch(passive?-2:id,frame));
-        last.put(viewer,new Sent(id,bar,duration,elapsed,now,passive));
+        frame.putBoolean("paused",paused);
+        last.put(viewer.connection,new Sent(id,bar,duration,elapsed,now,changed?now:old.fullTick,passive,paused));
+        return new ArenaPackets.Watch(passive?-2:id,frame);
     }
 
     static CompoundTag bar(LivingEntity target) {

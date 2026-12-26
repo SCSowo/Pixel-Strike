@@ -26,6 +26,18 @@ public final class ArenaPackets {
     public record Store(CompoundTag data) {}
     public record Radar(CompoundTag data) {}
 
+    // Protocol 16 clients that predate partial snapshots ignore this overlay. Only
+    // opt in the replying connection, never another player logging in with its UUID.
+    private static final Set<net.minecraft.server.network.ServerGamePacketListenerImpl> compact=
+            Collections.newSetFromMap(new WeakHashMap<>());
+    public static void offerCompact(ServerPlayer p) {
+        var tag=new CompoundTag();
+        tag.putString("overlay","compact1");
+        send(p,new Radar(tag));
+    }
+    public static boolean compact(ServerPlayer p) {return compact.contains(p.connection);}
+    public static void forget(ServerPlayer p) {compact.remove(p.connection);}
+
     public static void register() {
         var c=PixelStrikeNetwork.CHANNEL;
         c.registerMessage(13,Watch.class,(m,b)->{
@@ -193,6 +205,7 @@ public final class ArenaPackets {
     }
     private static void handle(ServerPlayer p,Request m) {
         if (p.isRemoved()) return;
+        if (m.action.equals("compact1")) { compact.add(p.connection); return; }
         if (m.action.equals("watch")) { RoundDemo.cycle(p,m.slot); return; }
         if (m.action.equals("throw")) { UtilityItem.release(p,m.slot,m.value); return; }
         if (m.action.equals("refund")) { Shop.refund(p,m.slot,m.value); return; }
