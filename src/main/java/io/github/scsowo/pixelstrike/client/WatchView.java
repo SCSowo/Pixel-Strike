@@ -16,7 +16,16 @@ public final class WatchView {
     private static int target=-2,wait;
     private static CameraType previous;
     private static boolean hud;
+    public static void accept(int id,net.minecraft.nbt.CompoundTag frame) {
+        if(frame!=null && frame.contains("camera")) {
+            WatchHud.accept(frame.getInt("camera"),frame);
+            return;
+        }
+        accept(id);
+        if(frame!=null) WatchHud.accept(id,frame);
+    }
     public static void accept(int id) {
+        if(id!=target || id<=0) WatchHud.reset();
         var mc=Minecraft.getInstance();
         if(id==-2) {
             if(previous!=null) {
@@ -94,28 +103,6 @@ public final class WatchView {
     }
     @SubscribeEvent public static void scroll(InputEvent.MouseScrollingEvent e) {
         if(target>=0 && Minecraft.getInstance().screen==null) e.setCanceled(true);
-    }
-    @SubscribeEvent public static void panel(RenderGuiEvent.Post e) {
-        var mc=Minecraft.getInstance();
-        var p=focused(mc);
-        if(p==null || mc.screen!=null || MatchView.held(mc) || MatchView.forced()) return;
-        var g=e.getGuiGraphics();
-        int x=g.guiWidth()/2,y=g.guiHeight()-80;
-        int color=MatchView.sideColor(p.getUUID());
-        int hp=UiStyle.health(p);
-        var stack=p.getMainHandItem();
-        String weapon=stack.isEmpty()?"—":stack.getHoverName().getString();
-        g.fillGradient(x-107,y,x+107,y+40,0xf01a2837,0xf00b121b);
-        g.fill(x-107,y,x-105,y+40,color);
-        MatchView.face(g,mc,p.getUUID(),x-99,y+6,24);
-        String health=hp+"%";
-        int hpColor=UiStyle.healthColor(hp);
-        g.drawString(mc.font,health,x+99-mc.font.width(health),y+6,hpColor,false);
-        g.drawString(mc.font,mc.font.plainSubstrByWidth(p.getName().getString(),135),x-67,y+6,color,false);
-        g.renderItem(stack,x-68,y+15);
-        g.drawString(mc.font,mc.font.plainSubstrByWidth(weapon,148),x-48,y+19,0xffd9e4f3,false);
-        g.fill(x-99,y+33,x+99,y+36,0xff37424e);
-        g.fill(x-99,y+33,x-99+198*hp/100,y+36,hp<=25?hpColor:color);
     }
     static boolean watching() {return target!=-2;}
 }

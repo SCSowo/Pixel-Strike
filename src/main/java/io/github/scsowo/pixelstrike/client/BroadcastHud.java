@@ -38,7 +38,7 @@ final class BroadcastHud {
             if(n.contains("position")) index=n.getInt("position");
             int hp=row.alive()?Math.min(100,Math.max(0,n.getInt("hp"))):0;
             boolean focused=hp>0 && mc.getCameraEntity()!=null && row.id().equals(mc.getCameraEntity().getUUID());
-            if(focused) target(ui,row,n,hp,mid,height-85);
+            if(focused && WatchHud.focused(mc)==null) target(ui,row,n,hp,mid,height-85);
             card(g,mc,row,n,hp,focused,left, left?6:width-WIDTH-6,top+index*BoardLayout.CARD_STEP);
         }
 

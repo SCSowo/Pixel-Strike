@@ -58,8 +58,16 @@ public final class ObjectiveView {
             int remaining=Math.max(1,(int)Math.ceil((state.duration()-ticks)*50.0));
             lastMs=ShopScreen.paused()?remaining:Math.min(lastMs,remaining);
         }
-        boolean panel=DefusePanel.draw(g,mc.font,planting ? plantTicks : active ? state.duration() : 0,planting ? plantMs : lastMs,
-                available && state.defused(),planting);
+        boolean observed=WatchHud.focused(mc)!=null;
+        int duration=planting?plantTicks:active?state.duration():0;
+        int remaining=planting?plantMs:lastMs;
+        if(observed && mc.screen==null) {
+            duration=WatchHud.duration();
+            planting=duration==plantTicks;
+            remaining=WatchHud.remaining(mc);
+        }
+        boolean panel=DefusePanel.draw(g,mc.font,duration,remaining,
+                (available || observed && state!=null && level==mc.level) && state.defused(),planting);
         boolean lowerNotice=false;
         if (active && notice!=null && notice.kind()==ObjectivePackets.Kind.OBJECTIVE) notice=null;
         if (notice!=null && noticeLevel==mc.level && mc.level.getGameTime()<expires) {
@@ -70,6 +78,7 @@ public final class ObjectiveView {
             notice=null;
             noticeLevel=null;
         }
+        if(mc.player.isSpectator()) return;
         if (available && !panel && !holding && !waitForRelease && aimed(mc)) {
             int y=g.guiHeight()/2+(lowerNotice ? 14 : 32);
             var hint = Component.literal("[").append(mc.options.keyUse.getTranslatedKeyMessage())

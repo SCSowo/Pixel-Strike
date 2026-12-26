@@ -239,8 +239,8 @@ public final class RoundDemo {
             } else Director.resetViewer(id);
             p.setDeltaMovement(Vec3.ZERO);
             watching.put(id,next);
-            if(update || level.getGameTime()%10==0)
-                ArenaPackets.send(p,new ArenaPackets.Watch(next==null?0:target.getId()));
+            if(next!=null) WatchFrame.send(p,target,false,update);
+            else if(update || level.getGameTime()%10==0) ArenaPackets.send(p,new ArenaPackets.Watch(0));
         }
     }
     private static void releaseViews() {
@@ -248,6 +248,7 @@ public final class RoundDemo {
             var p=player(id);
             if(p!=null) exitWatch(p);
         }
+        WatchFrame.clear();
         watching.clear();
         steps.clear();
     }
@@ -1100,6 +1101,14 @@ public final class RoundDemo {
             food.setSaturation(0);
         }
         observers();
+        for(var viewer:level.players()) {
+            if(!viewer.isSpectator() || !watchingArena(viewer)) continue;
+            var camera=viewer.getCamera();
+            if(camera!=viewer && camera instanceof net.minecraft.world.entity.LivingEntity subject && subject.isAlive()
+                    && (subject instanceof Guards.Guard bot ? Guards.body(bot.key)==bot :
+                        subject instanceof ServerPlayer human && enrolled(human) && !out.contains(human.getUUID())))
+                WatchFrame.send(viewer,subject,true,false);
+        }
         if(level.getGameTime()%5==0) broadcastView();
         if (paused()) { pauseTick(); return; }
         RoundUtility.tick(level);

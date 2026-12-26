@@ -68,6 +68,13 @@ public final class Defuse {
         sync();
     }
 
+    static void watch(ServerPlayer p,net.minecraft.nbt.CompoundTag frame) {
+        if(working(p)) {
+            frame.putInt("duration",clock.duration());
+            frame.putInt("elapsed",clock.progress());
+        }
+    }
+
     static boolean working(ServerPlayer p) { return owner==p && clock.active(); }
 
     private static void release() {

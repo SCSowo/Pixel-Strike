@@ -19,17 +19,22 @@ public final class ArenaPackets {
         }
     }
     public record Menu(CompoundTag data) {}
-    public record Watch(int target) {}
+    public record Watch(int target,CompoundTag frame) {
+        public Watch(int target) { this(target,null); }
+    }
     public record Music(String track) {}
     public record Store(CompoundTag data) {}
     public record Radar(CompoundTag data) {}
 
     public static void register() {
         var c=PixelStrikeNetwork.CHANNEL;
-        c.registerMessage(13,Watch.class,(m,b)->b.writeInt(m.target),b->new Watch(b.readInt()),(m,s)->{
+        c.registerMessage(13,Watch.class,(m,b)->{
+            b.writeInt(m.target);
+            if(m.frame!=null) b.writeNbt(m.frame);
+        },b->new Watch(b.readInt(),b.isReadable()?b.readNbt():null),(m,s)->{
             var ctx=s.get();
             ctx.enqueueWork(()->DistExecutor.unsafeRunWhenOn(Dist.CLIENT,()->()->
-                    io.github.scsowo.pixelstrike.client.WatchView.accept(m.target)));
+                    io.github.scsowo.pixelstrike.client.WatchView.accept(m.target,m.frame)));
             ctx.setPacketHandled(true);
         },Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         c.registerMessage(12,Music.class,(m,b)->b.writeUtf(m.track,24),b->new Music(b.readUtf(24)),(m,s)->{
