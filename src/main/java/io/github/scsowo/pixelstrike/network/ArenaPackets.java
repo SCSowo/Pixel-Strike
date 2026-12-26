@@ -28,14 +28,15 @@ public final class ArenaPackets {
 
     // Protocol 16 clients that predate partial snapshots ignore this overlay. Only
     // opt in the replying connection, never another player logging in with its UUID.
-    private static final Map<net.minecraft.server.network.ServerGamePacketListenerImpl,Boolean> compact=new WeakHashMap<>();
+    private static final Map<net.minecraft.server.network.ServerGamePacketListenerImpl,Integer> compact=new WeakHashMap<>();
     public static void offerCompact(ServerPlayer p) {
         var tag=new CompoundTag();
         tag.putString("overlay","compact1");
         send(p,new Radar(tag));
     }
     public static boolean compact(ServerPlayer p) {return compact.containsKey(p.connection);}
-    static boolean localSparks(ServerPlayer p) {return Boolean.TRUE.equals(compact.get(p.connection));}
+    static boolean localSparks(ServerPlayer p) {return (compact.getOrDefault(p.connection,0)&1)!=0;}
+    public static boolean radarDeltas(ServerPlayer p) {return (compact.getOrDefault(p.connection,0)&2)!=0;}
     public static void forget(ServerPlayer p) {compact.remove(p.connection);}
 
     public static void register() {
@@ -205,7 +206,7 @@ public final class ArenaPackets {
     }
     private static void handle(ServerPlayer p,Request m) {
         if (p.isRemoved()) return;
-        if (m.action.equals("compact1")) { compact.put(p.connection,(m.slot & 1)!=0); return; }
+        if (m.action.equals("compact1")) { compact.put(p.connection,m.slot & 3); return; }
         if (m.action.equals("watch")) { RoundDemo.cycle(p,m.slot); return; }
         if (m.action.equals("throw")) { UtilityItem.release(p,m.slot,m.value); return; }
         if (m.action.equals("refund")) { Shop.refund(p,m.slot,m.value); return; }

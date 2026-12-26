@@ -3,6 +3,7 @@ package io.github.scsowo.pixelstrike.demo;
 import com.mojang.authlib.GameProfile;
 import io.github.scsowo.pixelstrike.PixelStrike;
 import io.github.scsowo.pixelstrike.network.ArenaPackets;
+import io.github.scsowo.pixelstrike.network.RadarFrames;
 import java.util.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.*;
@@ -22,7 +23,10 @@ import net.minecraftforge.gametest.*;
 public final class RoundTrafficGameTest {
     private static final class Capture extends Connection {
         final ServerPlayer player;
-        int radar,boards,store,corrections,bytes,atTick,peak;
+        CompoundTag map;
+        final List<CompoundTag> reference=new ArrayList<>();
+        boolean record,compare;
+        int radar,boards,store,corrections,bytes,atTick,peak,patches;
         Capture(ServerPlayer p) {
             super(PacketFlow.SERVERBOUND);
             player=p;
@@ -41,7 +45,19 @@ public final class RoundTrafficGameTest {
                         var tag=buf.readNbt();
                         if(tag.contains("overlay") || tag.getBoolean("broadcast"))
                             throw new AssertionError("unexpected participant overlay");
-                        if(HudClock.read(tag)!=null) corrections++;
+                        if(tag.contains("base")) patches++;
+                        map=RadarFrames.restore(map,tag);
+                        if(map==null || map.getBoolean("attack")!=RoundDemo.attacker(player)
+                                || map.getIntArray("bounds").length!=6 || map.getList("dots",11).isEmpty())
+                            throw new AssertionError("missing or wrong-team radar");
+                        if(HudClock.read(map)!=null) corrections++;
+                        if(record) reference.add(map);
+                        if(compare) {
+                            var restored=map.copy();
+                            restored.remove("frame");
+                            restored.remove("clock");
+                            if(!restored.equals(reference.get(radar))) throw new AssertionError("radar divergence at "+radar);
+                        }
                         radar++;
                     }
                     case 11 -> {
@@ -55,7 +71,7 @@ public final class RoundTrafficGameTest {
                 }
             } finally {buf.release();}
         }
-        void reset() {radar=boards=store=corrections=bytes=atTick=peak=0;}
+        void reset() {map=null;radar=boards=store=corrections=bytes=atTick=peak=patches=0;}
     }
 
     private static java.lang.reflect.Field field(Class<?> type,String name) throws ReflectiveOperationException {
@@ -125,19 +141,30 @@ public final class RoundTrafficGameTest {
                 teams().put(id,i<4);
                 accounts.put(id,new Wallet());
             }
-            for(String mode:List.of("legacy","compact","pause")) {
-                boolean freeze=mode.equals("pause"),compact=!mode.equals("legacy");
+            int baseline=0;
+            for(String mode:List.of("legacy","compact","delta","legacyMoving","moving","pause")) {
+                boolean delta=mode.equals("delta") || mode.equals("moving") || mode.equals("pause");
+                boolean moving=mode.equals("moving") || mode.equals("legacyMoving");
+                boolean freeze=mode.equals("pause"),compact=!mode.startsWith("legacy");
                 clock.phase=freeze?RoundClock.Phase.READY:RoundClock.Phase.LIVE;
                 if(freeze) pause.disconnect(UUID.randomUUID(),true,false,clock.phase);
                 field(demo,"changed").set(null,true);
                 for(var c:clients) {
-                    if(compact) handle.invoke(null,c.player,new ArenaPackets.Request("compact1",1,""));
+                    TeamRadar.forget(c.player);
+                    ArenaPackets.forget(c.player);
+                    if(compact) handle.invoke(null,c.player,new ArenaPackets.Request("compact1",delta?3:1,""));
                     Shop.forget(c.player);
                     c.reset();
+                    c.record=!compact;
+                    c.compare=compact && !freeze;
+                    if(c.record) c.reference.clear();
                 }
                 for(int i=0;i<200;i++) {
                     data.setGameTime(2000+i);
-                    for(var c:clients) c.atTick=0;
+                    for(var c:clients) {
+                        c.atTick=0;
+                        if(moving) c.player.setPos(spawns.get(c.player.getUUID()).pos().add(i%8*.1,0,0));
+                    }
                     clock.remaining=freeze?300:1600-i;
                     if(freeze) paused.invoke(null);
                     else {
@@ -150,10 +177,14 @@ public final class RoundTrafficGameTest {
                 for(var c:clients) {
                     total+=c.radar+c.boards+c.store;
                     bytes+=c.bytes;
+                    h.assertTrue(c.patches==(delta?40:0),"radar patches "+mode+" "+c.patches);
                     h.assertTrue(c.radar==50 && c.corrections==(compact?25:0),"bad radar clock "+mode);
                     h.assertTrue(c.peak<=3 && c.boards==(freeze?6:10),"score spam "+mode+" "+c.boards);
                     h.assertTrue(c.store<=(compact?6:20) && c.store>=5,"HUD volume "+mode+" "+c.store);
                 }
+                if(!compact) baseline=bytes;
+                if(mode.equals("delta")) h.assertTrue(bytes*2<baseline,"unchanged radar too large");
+                if(mode.equals("moving")) h.assertTrue(bytes<baseline,"moving radar too large");
                 PixelStrike.LOGGER.info("Round HUD 9 receivers 200 ticks mode={} packets={} bytes={}",mode,total,bytes);
             }
         } finally {
@@ -161,6 +192,7 @@ public final class RoundTrafficGameTest {
             for(var c:clients) {
                 var id=c.player.getUUID();
                 level.players().remove(c.player);
+                TeamRadar.forget(c.player);
                 ArenaPackets.forget(c.player);
                 Shop.forget(c.player);
                 spawns.remove(id);

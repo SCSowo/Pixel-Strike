@@ -1,6 +1,8 @@
 package io.github.scsowo.pixelstrike.demo;
 
 import io.github.scsowo.pixelstrike.network.ArenaPackets;
+import io.github.scsowo.pixelstrike.network.RadarFrames;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.nbt.*;
 import net.minecraft.server.level.*;
 import net.minecraft.world.entity.LivingEntity;
@@ -12,7 +14,35 @@ final class TeamRadar {
     private record Death(int id,Vec3 pos,boolean attack,boolean witnessed) {}
     private static final Map<Integer,Death> deaths=new LinkedHashMap<>();
 
-    static void clear() {deaths.clear();}
+    private static final RadarFrames ctFrames=new RadarFrames(),tFrames=new RadarFrames(),tvFrames=new RadarFrames();
+    private static final Map<ServerGamePacketListenerImpl,Integer> received=new WeakHashMap<>();
+    private static int sequence;
+
+    static void clear() {
+        deaths.clear();
+        received.clear();
+        ctFrames.clear();
+        tFrames.clear();
+        tvFrames.clear();
+    }
+    static void forget(ServerPlayer p) {received.remove(p.connection);}
+
+    private static void publish(CompoundTag data,List<ServerPlayer> audience,RadarFrames frames) {
+        if(audience.isEmpty()) return;
+        if(audience.stream().anyMatch(ArenaPackets::compact))
+            RoundDemo.radarClock(data,frames==tvFrames);
+        boolean compact=audience.stream().anyMatch(ArenaPackets::radarDeltas);
+        var diff=compact?frames.advance(data,++sequence,audience.get(0).level().getGameTime()):null;
+        if(!compact) frames.clear();
+        var full=new ArenaPackets.Radar(data);
+        var delta=diff==null?null:new ArenaPackets.Radar(diff);
+        for(var p:audience) {
+            boolean enabled=ArenaPackets.radarDeltas(p);
+            var old=enabled?received.put(p.connection,sequence):received.remove(p.connection);
+            boolean linked=enabled && diff!=null && old!=null && old==diff.getInt("base");
+            ArenaPackets.send(p,linked?delta:full);
+        }
+    }
 
     static boolean died(List<ServerPlayer> viewers,LivingEntity victim,boolean attack) {
         // Capture once, before a respawn, camera change or a guard's removal can move the marker.
@@ -75,7 +105,6 @@ final class TeamRadar {
     static void broadcast(CompoundTag arena,List<ServerPlayer> audience,ListTag dots,int round,int carrier) {
         var data=geometry(arena);
         capture(data,round);
-        if(audience.stream().anyMatch(ArenaPackets::compact)) RoundDemo.radarClock(data,true);
         data.putBoolean("broadcast",true);
         data.put("deaths",markers(false,true));
         if(carrier!=0) data.putInt("carrierId",carrier);
@@ -84,8 +113,7 @@ final class TeamRadar {
         data.putBoolean("planted",DemoC4.isActive());
         if(DemoC4.isActive()) add(dots,-1,DemoC4.center(),2);
         data.put("dots",dots);
-        var message=new ArenaPackets.Radar(data);
-        for(var viewer:audience) ArenaPackets.send(viewer,message);
+        publish(data,audience,tvFrames);
     }
 
     static void send(CompoundTag arena,List<ServerPlayer> audience,List<ServerPlayer> alive,
@@ -93,9 +121,10 @@ final class TeamRadar {
         if(audience.isEmpty()) return;
         var pack=!planted?RoundLoot.onFloor():null;
         var loot=RoundLoot.manualIds();
-        boolean clocks=audience.stream().anyMatch(ArenaPackets::compact);
         for (boolean t:new boolean[]{false,true}) {
-            if (solo && t || !solo && audience.stream().noneMatch(p->teams.get(p.getUUID())==t)) continue;
+            if(solo && t) continue;
+            var recipients=solo?audience:audience.stream().filter(p->teams.get(p.getUUID())==t).toList();
+            if(recipients.isEmpty()) continue;
             var viewers=alive.stream().filter(p->solo || teams.get(p.getUUID())==t).toList();
             var dots=new ListTag();
             int carrier=0;
@@ -119,7 +148,6 @@ final class TeamRadar {
                 add(dots,-1,DemoC4.center(),2);
             var data=geometry(arena);
             capture(data,round);
-            if(clocks) RoundDemo.radarClock(data,false);
             data.putBoolean("attack",t);
             data.put("deaths",markers(t,false));
             if(carrier!=0 && !planted) data.putInt("carrierId",carrier);
@@ -132,8 +160,7 @@ final class TeamRadar {
             data.putIntArray("loot",loot);
             data.putBoolean("locked",viewers.stream().noneMatch(p->RoundDemo.canTakeLoot(p,true)));
             data.putBoolean("equipmentOnly",RoundDemo.resultPhase());
-            var message=new ArenaPackets.Radar(data);
-            for (var p:audience) if (solo || teams.get(p.getUUID())==t) ArenaPackets.send(p,message);
+            publish(data,recipients,t?tFrames:ctFrames);
         }
     }
 }

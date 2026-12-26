@@ -381,6 +381,7 @@ public final class RoundDemo {
     public static void reconnect(ServerPlayer p) {
         Shop.forget(p);
         broadcasts.remove(p.connection);
+        TeamRadar.forget(p);
         if(!participant(p) || !out.contains(p.getUUID())) exitWatch(p);
         else { watching.remove(p.getUUID()); changed=true; }
         if(!participant(p)) restoreMode(p);
@@ -553,6 +554,7 @@ public final class RoundDemo {
     }
     private static void endBroadcast(ServerPlayer p) {
         broadcasts.remove(p.connection);
+        TeamRadar.forget(p);
         MatchBoard.EMPTY.send(p);
         ArenaPackets.send(p,new ArenaPackets.Radar(new CompoundTag()));
     }

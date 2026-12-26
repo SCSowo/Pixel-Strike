@@ -74,7 +74,7 @@ public final class RadarView {
     }
     public static void accept(CompoundTag n) {
         if(n.getString("overlay").equals("compact1")) {
-            PixelStrikeNetwork.CHANNEL.sendToServer(new ArenaPackets.Request("compact1",1,""));
+            PixelStrikeNetwork.CHANNEL.sendToServer(new ArenaPackets.Request("compact1",3,""));
             return;
         }
         if(n.getString("overlay").equals("corpses")) {BodyView.accept(n);return;}
@@ -83,6 +83,8 @@ public final class RadarView {
         if(n.contains("overlay")) {MatchView.overlay(n);return;}
         var mc=Minecraft.getInstance();
         if(n.isEmpty() || mc.level==null || mc.player==null) {clear();UtilityView.clear();return;}
+        n=RadarFrames.restore(world==mc.level?map:null,n);
+        if(n==null) return;
         if(world!=mc.level || map==null || map.getBoolean("attack")!=n.getBoolean("attack")
                 || map.getBoolean("broadcast")!=n.getBoolean("broadcast")) {
             clear(); layout(mc,n);
