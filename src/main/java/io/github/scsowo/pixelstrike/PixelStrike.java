@@ -3,6 +3,7 @@ package io.github.scsowo.pixelstrike;
 import com.mojang.logging.LogUtils;
 import io.github.scsowo.pixelstrike.command.PixelStrikeCommand;
 import io.github.scsowo.pixelstrike.demo.DemoC4;
+import io.github.scsowo.pixelstrike.demo.ObjectiveAction;
 import io.github.scsowo.pixelstrike.demo.GlassRound;
 import io.github.scsowo.pixelstrike.demo.RoundDemo;
 import io.github.scsowo.pixelstrike.demo.RoundLoot;
@@ -10,6 +11,7 @@ import io.github.scsowo.pixelstrike.demo.RadarPreviews;
 import io.github.scsowo.pixelstrike.demo.RoundUtility;
 import io.github.scsowo.pixelstrike.demo.PixelStrikeItems;
 import io.github.scsowo.pixelstrike.network.PixelStrikeNetwork;
+import io.github.scsowo.pixelstrike.network.ArenaPackets;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.event.TickEvent;
@@ -44,6 +46,7 @@ public final class PixelStrike {
 
         modEventBus.addListener(this::commonSetup);
         io.github.scsowo.pixelstrike.demo.Guards.register(modEventBus);
+        io.github.scsowo.pixelstrike.demo.C4Sound.register(modEventBus);
         PixelStrikeItems.ITEMS.register(modEventBus);
         PixelStrikeNetwork.register();
         MinecraftForge.EVENT_BUS.register(this);
@@ -63,7 +66,12 @@ public final class PixelStrike {
 
     @SubscribeEvent
     public void onJoin(PlayerEvent.PlayerLoggedInEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) { RoundLoot.restore(player); GlassRound.sync(player); RoundDemo.reconnect(player); }
+        if (event.getEntity() instanceof ServerPlayer player) {
+            ArenaPackets.offerCompact(player);
+            RoundLoot.restore(player);
+            GlassRound.sync(player);
+            RoundDemo.reconnect(player);
+        }
     }
 
     @SubscribeEvent
@@ -84,6 +92,7 @@ public final class PixelStrike {
     @SubscribeEvent
     public void onLogout(PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
+            ArenaPackets.forget(player);
             RoundDemo.disconnect(player);
         }
     }
@@ -95,8 +104,17 @@ public final class PixelStrike {
             event.setCanceled(true);
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(priority=net.minecraftforge.eventbus.api.EventPriority.HIGHEST)
+    public void onMelee(net.minecraftforge.event.entity.player.AttackEntityEvent event) {
+        if(event.getEntity() instanceof ServerPlayer p && ObjectiveAction.busy(p)) event.setCanceled(true);
+    }
+
+    @SubscribeEvent(priority=net.minecraftforge.eventbus.api.EventPriority.HIGHEST)
     public void onInteract(net.minecraftforge.event.entity.player.PlayerInteractEvent event) {
+        if(event.isCancelable() && event.getEntity() instanceof ServerPlayer actor && ObjectiveAction.busy(actor)) {
+            event.setCanceled(true);
+            return;
+        }
         if(event instanceof net.minecraftforge.event.entity.player.PlayerInteractEvent.RightClickBlock click
                 && click.getEntity() instanceof ServerPlayer player && RoundDemo.protectedAt(player,click.getPos()))
         {
@@ -135,6 +153,7 @@ public final class PixelStrike {
     @SubscribeEvent
     public void onStopping(net.minecraftforge.event.server.ServerStoppingEvent event) {
         if(RoundDemo.running()) RoundDemo.stop();
+        ObjectiveAction.clear();
     }
 
     @SubscribeEvent
@@ -183,10 +202,17 @@ public final class PixelStrike {
 
     @SubscribeEvent
     public void onStopped(net.minecraftforge.event.server.ServerStoppedEvent event) {
+        io.github.scsowo.pixelstrike.demo.StartVote.clear();
         io.github.scsowo.pixelstrike.demo.BehaviorLog.shutdown();
         io.github.scsowo.pixelstrike.demo.MusicKit.clear();
         RadarPreviews.clear();
         DemoC4.reset();
+    }
+
+    @SubscribeEvent
+    public void onPlayerTick(TickEvent.PlayerTickEvent event) {
+        if(event.phase==TickEvent.Phase.END && event.player instanceof ServerPlayer player)
+            ObjectiveAction.updatePose(player);
     }
 
     @SubscribeEvent
@@ -196,6 +222,8 @@ public final class PixelStrike {
             DemoC4.tick(ServerLifecycleHooks.getCurrentServer());
             io.github.scsowo.pixelstrike.demo.BehaviorLog.check();
             RoundDemo.tick();
+            ObjectiveAction.tick();
+            io.github.scsowo.pixelstrike.demo.StartVote.tick(event.getServer());
             io.github.scsowo.pixelstrike.demo.MusicKit.tick();
             RoundLoot.tick();
             RadarPreviews.tick();

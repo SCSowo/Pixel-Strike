@@ -38,7 +38,18 @@ public final class GunCatalog extends SavedData {
     }
     // Empty pools use the original role-based purchasing policy.
     private final Map<Pool,Set<String>> pools=new EnumMap<>(Pool.class);
-    Set<String> pool(Pool pool) {return Collections.unmodifiableSet(pools.getOrDefault(pool,Set.of()));}
+    // Automatic mode suspends manual choices without destroying the saved list.
+    private final Set<Pool> autoBots=EnumSet.noneOf(Pool.class);
+    private final Set<Pool> autoStarters=EnumSet.noneOf(Pool.class);
+    Set<String> pool(Pool pool) {return autoBots.contains(pool)?Set.of():choices(pool,false);}
+    Set<String> choices(Pool pool,boolean starter) {
+        return Collections.unmodifiableSet((starter?starters:pools).getOrDefault(pool,Set.of()));
+    }
+    void mode(Pool pool,boolean starter,boolean automatic) {
+        var flags=starter?autoStarters:autoBots;
+        boolean suspend=automatic && !choices(pool,starter).isEmpty();
+        if(suspend?flags.add(pool):flags.remove(pool)) setDirty();
+    }
     void select(Pool pool,String key,boolean enabled) {
         if(!validKey(key)) return;
         if(!enabled && !pools.containsKey(pool)) return;
@@ -46,17 +57,17 @@ public final class GunCatalog extends SavedData {
         if(enabled && selected.size()>=2*MAX_GUNS) return;
         if(enabled?selected.add(key):selected.remove(key)) setDirty();
     }
-    void automatic(Pool pool) {if(pools.remove(pool)!=null) setDirty();}
+    void automatic(Pool pool) {mode(pool,false,true);}
 
     private final Map<Pool,Set<String>> starters=new EnumMap<>(Pool.class);
-    Set<String> starters(Pool pool) {return Collections.unmodifiableSet(starters.getOrDefault(pool,Set.of()));}
+    Set<String> starters(Pool pool) {return autoStarters.contains(pool)?Set.of():choices(pool,true);}
     void starter(Pool pool,String key,boolean enabled) {
         if(!validKey(key)) return;
         var set=starters.computeIfAbsent(pool,k->new LinkedHashSet<>());
         if(enabled && set.size()>=MAX_GUNS*2) return;
         if(enabled?set.add(key):set.remove(key)) setDirty();
     }
-    void resetStarter(Pool pool) {if(starters.remove(pool)!=null) setDirty();}
+    void resetStarter(Pool pool) {mode(pool,true,true);}
 
     int reward(String weapon) {
         var e=changes.get(weapon.startsWith("tacz:")?weapon.substring(5):weapon);
@@ -90,7 +101,7 @@ public final class GunCatalog extends SavedData {
         changes.put(e.key,e);
         for(var pool:Pool.values()) if(!e.team.isEmpty() && !e.team.equals(pool.team)) {
             select(pool,e.key,false);
-            if(starters(pool).contains(e.key)) starter(pool,e.key,false);
+            if(choices(pool,true).contains(e.key)) starter(pool,e.key,false);
         }
         setDirty();
         return true;
@@ -112,6 +123,10 @@ public final class GunCatalog extends SavedData {
             String key=v.getAsString();
             var e=saved.changes.get(key);
             if(e==null || e.team.isEmpty() || e.team.equals(pool.team)) saved.select(pool,key,true);
+        }
+        for(var pool:Pool.values()) {
+            saved.mode(pool,false,tag.getCompound("autoBots").getBoolean(pool.name()));
+            saved.mode(pool,true,tag.getCompound("autoStarters").getBoolean(pool.name()));
         }
         saved.setDirty(false);
         return saved;
@@ -143,6 +158,12 @@ public final class GunCatalog extends SavedData {
             defaults.put(pool.name(),choices);
         });
         tag.put("starters",defaults);
+        var bots=new CompoundTag();
+        var starts=new CompoundTag();
+        for(var pool:autoBots) bots.putBoolean(pool.name(),true);
+        for(var pool:autoStarters) starts.putBoolean(pool.name(),true);
+        tag.put("autoBots",bots);
+        tag.put("autoStarters",starts);
         return tag;
     }
 }

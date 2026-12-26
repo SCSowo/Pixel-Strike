@@ -56,7 +56,7 @@ public final class ClientFx {
     }
 
     public static void add(double x, double y, double z,
-                           float damageRadius, float visualRadius, int lifeTicks) {
+                           float damageRadius, float visualRadius, int lifeTicks, boolean sparks) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null) return;
         long now = mc.level.getGameTime();
@@ -74,8 +74,26 @@ public final class ClientFx {
         io.github.scsowo.pixelstrike.PixelStrike.LOGGER.info("C4 wave shader={} radius={} visual={} ticks={} cameraDistance={}",ObjectiveLight.shaders(),damageRadius,visualRadius,lifeTicks,Math.round(distance));
         GlassFx.start(center, visualRadius, lifeTicks);
         checkWorld();
-        EFFECTS.add(new Fx(center, damageRadius, visualRadius, Math.max(1, lifeTicks), now));
+        var fx=new Fx(center,damageRadius,visualRadius,Math.max(1,lifeTicks),now);
+        EFFECTS.add(fx);
+        if(sparks) {
+            fx.particles=new BlastParticles(center,damageRadius);
+            tickParticles();
+        }
+    }
 
+    static void tickParticles() {
+        if(EFFECTS.isEmpty()) return;
+        checkWorld();
+        if(world==null) return;
+        var camera=Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
+        for(var fx:EFFECTS) if(fx.particles!=null) {
+            long age=world.getGameTime()-fx.start;
+            fx.particles.tick(age,camera,(spark,x,y,z,vx,vy,vz)->world.addParticle(
+                    spark?net.minecraft.core.particles.ParticleTypes.ELECTRIC_SPARK:
+                            net.minecraft.core.particles.ParticleTypes.END_ROD,x,y,z,vx,vy,vz));
+            if(age>=BlastParticles.TICKS) fx.particles=null;
+        }
     }
 
     /** 取出未过期的特效，顺手清理过期的。 */
@@ -87,6 +105,7 @@ public final class ClientFx {
     }
 
     public static final class Fx {
+        private BlastParticles particles;
         public final Vec3 pos;
         public final float damageRadius;
         public final float visualRadius;

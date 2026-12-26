@@ -14,7 +14,9 @@ abstract class KillIconMixin {
     @Inject(method="sendToPlayer",at=@At("HEAD"),cancellable=true,require=0)
     private static void pixelstrike$checkChannel(Object packet,ServerPlayer player,CallbackInfo ci) {
         if(player==null || player.connection==null || INSTANCE==null) return;
-        if(!INSTANCE.isRemotePresent(player.connection.connection) || RoundDemo.usesKillFeed(player))
+        if(!INSTANCE.isRemotePresent(player.connection.connection)
+                || packet!=null && packet.getClass().getName().equals("org.mods.gd656killicon.network.packet.KillIconPacket")
+                && RoundDemo.usesKillFeed(player))
             ci.cancel();
     }
 }

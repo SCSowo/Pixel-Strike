@@ -3,7 +3,7 @@ package io.github.scsowo.pixelstrike.demo;
 public final class KitRules {
     public record Supply(int size,int reserve) {
         public int remaining(int before,int after) {
-            return Math.max(0,Math.min(after,before-size));
+            return Math.max(0,Math.min(after,before));
         }
     }
     private static Supply magazines(int size,int spares) {

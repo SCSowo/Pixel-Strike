@@ -32,7 +32,7 @@ public final class BotRoster {
         var bot=bots.get(find(compactId));
         if(bot!=null) bot.skill=(bot.skill+1)%4;
     }
-    private static boolean valid(String value,int limit) {
+    static boolean valid(String value,int limit) {
         return value.length()<=limit && value.codePoints().noneMatch(c->c=='§' || Character.isISOControl(c)
                 || Character.getType(c)==Character.FORMAT || Character.getType(c)==Character.SURROGATE
                 || Character.getType(c)==Character.LINE_SEPARATOR || Character.getType(c)==Character.PARAGRAPH_SEPARATOR);
@@ -43,6 +43,33 @@ public final class BotRoster {
         bot.name=name.strip();
         bot.manual=!bot.name.isEmpty();
         return true;
+    }
+
+    record Member(String name,int skill,boolean manual) {}
+
+    // The two pages interleave five slots from each team. Skip holes and humans on both ends.
+    private List<Bot> team(UUID[] seats,boolean side) {
+        var team=new ArrayList<Bot>();
+        for(int i=0;i<seats.length;i++) {
+            var bot=bots.get(seats[i]);
+            if(bot!=null && MatchSeats.attacker(i)==side) team.add(bot);
+        }
+        return team;
+    }
+    List<Member> snapshot(UUID[] seats,boolean side) {
+        return team(seats,side).stream().map(bot->new Member(bot.name,bot.skill,bot.manual)).toList();
+    }
+    boolean apply(UUID[] seats,boolean side,List<Member> saved) {
+        var team=team(seats,side);
+        int count=Math.min(team.size(),saved.size());
+        for(int i=0;i<count;i++) {
+            var bot=team.get(i);
+            var member=saved.get(i);
+            bot.name=member.name();
+            bot.skill=member.skill();
+            bot.manual=member.manual();
+        }
+        return count>0;
     }
 
     public static Map<String,List<String>> lineups(List<? extends String> config) {

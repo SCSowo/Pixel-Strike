@@ -8,13 +8,9 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraftforge.client.event.RenderGuiEvent;
 
-import io.github.scsowo.pixelstrike.demo.ObjectiveTime;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.texture.OverlayTexture;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.HitResult;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.InputEvent;
@@ -48,18 +44,20 @@ public final class ObjectiveView {
         boolean planting=mc.player.getUseItem().getItem() instanceof io.github.scsowo.pixelstrike.demo.C4Item
                 && mc.screen==null && !ShopScreen.paused();
         int plantTicks=io.github.scsowo.pixelstrike.demo.C4Item.PLANT_TICKS;
-        int plantMs=Math.max(0,(int)Math.ceil((plantTicks-mc.player.getTicksUsingItem()-mc.getFrameTime())*50));
+        int plantMs=Math.max(1,(int)Math.ceil((plantTicks-mc.player.getTicksUsingItem()-mc.getFrameTime())*50));
         boolean available=state!=null && level==mc.level && mc.screen==null
                 && mc.player.isAlive() && !mc.player.isSpectator();
         boolean active=available && holding && confirmed && state.owner()==mc.player.getId();
-        if (active) {
-            float ticks=state.progress()+(ShopScreen.paused()?0:Math.max(0,level.getGameTime()-received
-                    +mc.getFrameTime()-receivedPartial));
-            int remaining=Math.max(1,(int)Math.ceil((state.duration()-ticks)*50.0));
-            lastMs=ShopScreen.paused()?remaining:Math.min(lastMs,remaining);
+        boolean observed=WatchHud.focused(mc)!=null;
+        int duration=planting?plantTicks:active?state.duration():0;
+        int remaining=planting?plantMs:active?defuse.remaining((double)level.getGameTime()+mc.getFrameTime(),ShopScreen.paused()):0;
+        if(observed && mc.screen==null) {
+            duration=WatchHud.duration();
+            planting=duration==plantTicks;
+            remaining=WatchHud.remaining(mc);
         }
-        boolean panel=DefusePanel.draw(g,mc.font,planting ? plantTicks : active ? state.duration() : 0,planting ? plantMs : lastMs,
-                available && state.defused(),planting);
+        boolean panel=DefusePanel.draw(g,mc.font,duration,remaining,
+                (available || observed && state!=null && level==mc.level) && state.defused(),planting);
         boolean lowerNotice=false;
         if (active && notice!=null && notice.kind()==ObjectivePackets.Kind.OBJECTIVE) notice=null;
         if (notice!=null && noticeLevel==mc.level && mc.level.getGameTime()<expires) {
@@ -70,6 +68,7 @@ public final class ObjectiveView {
             notice=null;
             noticeLevel=null;
         }
+        if(mc.player.isSpectator()) return;
         if (available && !panel && !holding && !waitForRelease && aimed(mc)) {
             int y=g.guiHeight()/2+(lowerNotice ? 14 : 32);
             var hint = Component.literal("[").append(mc.options.keyUse.getTranslatedKeyMessage())
@@ -79,10 +78,12 @@ public final class ObjectiveView {
             g.drawCenteredString(mc.font,hint,x,y,0xffffff);
         } else if (!panel && !holding && !waitForRelease && !MatchView.held(mc)) {
             var item=RadarView.target(mc);
-            if(item==null || !io.github.scsowo.pixelstrike.demo.RoundLoot.gun(item.getItem())) return;
-            var hint=Component.translatable("pixelstrike.hint.swap",
-                    mc.options.keyUse.getTranslatedKeyMessage().copy().withStyle(s->s.withColor(0x9cddff)),
-                    item.getItem().getHoverName().copy().withStyle(s->s.withColor(0xffdc84)));
+            if(item==null || !io.github.scsowo.pixelstrike.demo.RoundLoot.physical(item.getItem())) return;
+            var key=mc.options.keyUse.getTranslatedKeyMessage().copy().withStyle(s->s.withColor(0x9cddff));
+            var name=item.getItem().getHoverName().copy().withStyle(s->s.withColor(0xffdc84));
+            var hint=io.github.scsowo.pixelstrike.demo.RoundLoot.gun(item.getItem())
+                    ?Component.translatable("pixelstrike.hint.swap",key,name)
+                    :Component.literal("[").append(key).append("] ").append(name);
             int y=g.guiHeight()/2+16;
             int half=Math.min(mc.font.width(hint)/2+5,x-2);
             g.fill(x-half,y-3,x+half,y+11,0xb0121821);
@@ -93,18 +94,22 @@ public final class ObjectiveView {
     private static ObjectivePackets.State state;
     private static ClientLevel level;
     private static boolean holding, waitForRelease;
-    private static long received;
+    private static long received,landed;
     private static float receivedPartial;
-    private static int lastMs;
+    private static final HoldProgress defuse=new HoldProgress(10);
     private static int heartbeat;
     private static int capturedButton = -1;
     private static boolean confirmed;
+    static ObjectivePackets.State objective() {
+        return level==Minecraft.getInstance().level?state:null;
+    }
 
     public static void accept(ObjectivePackets.State packet) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null) return;
         if (state == null || level != mc.level || packet.generation() != state.generation()) {
             ObjectiveLight.clear();
+            landed=mc.level.getGameTime();
             DefusePanel.reset();
             holding = false;
             capturedButton = -1;
@@ -121,7 +126,10 @@ public final class ObjectiveView {
         level = mc.level;
         received = level.getGameTime();
         state = packet;
-        if (holding && mc.player != null && packet.owner() == mc.player.getId()) confirmed = true;
+        if (holding && mc.player != null && packet.owner() == mc.player.getId()) {
+            confirmed = true;
+            defuse.accept(packet.duration(),packet.progress(),(double)received+receivedPartial,ShopScreen.paused());
+        } else defuse.reset();
         if (holding && mc.player != null && packet.owner() != mc.player.getId()
                 && (confirmed || packet.owner()!=-1 || heartbeat>15)) {
             holding = false;
@@ -148,12 +156,23 @@ public final class ObjectiveView {
                 || eye.distanceToSqr(mc.hitResult.getLocation()) + 0.001 >= eye.distanceToSqr(hit.get()));
     }
 
+    static boolean locked() {
+        var mc=Minecraft.getInstance();
+        return mc.player!=null && !mc.player.isSpectator() && (holding ||
+                mc.player.getUseItem().getItem() instanceof io.github.scsowo.pixelstrike.demo.C4Item);
+    }
+
+    @SubscribeEvent(priority=EventPriority.HIGHEST)
+    public static void scroll(InputEvent.MouseScrollingEvent e) {
+        if(locked()) e.setCanceled(true);
+    }
+
     private static void press() {
         var player=Minecraft.getInstance().player;
         player.connection.send(new ServerboundMovePlayerPacket.Rot(player.getYRot(),player.getXRot(),player.onGround()));
         holding = true;
         confirmed = false;
-        lastMs = Integer.MAX_VALUE;
+        defuse.reset();
         heartbeat = 0;
         ObjectivePackets.send(state.generation(), ObjectivePackets.PRESS);
     }
@@ -162,6 +181,11 @@ public final class ObjectiveView {
     public static void interact(InputEvent.InteractionKeyMappingTriggered event) {
         Minecraft mc = Minecraft.getInstance();
         if (ShopScreen.paused() || MatchView.halftime()) { event.setCanceled(true); return; }
+        if(locked() && (event.isAttack() || event.isPickBlock())) {
+            event.setSwingHand(false);
+            event.setCanceled(true);
+            return;
+        }
         if (ThrowInput.aiming()) return;
         if (!holding && event.isUseItem() && !(state!=null && level==mc.level && mc.player!=null && aimed(mc))
                 && RadarView.take(mc)) {
@@ -188,6 +212,10 @@ public final class ObjectiveView {
     @SubscribeEvent(priority=EventPriority.HIGHEST)
     public static void mouse(InputEvent.MouseButton.Pre event) {
         var mc = Minecraft.getInstance();
+        if(event.getAction()==1 && locked() && mc.options.keyAttack.matchesMouse(event.getButton())) {
+            event.setCanceled(true);
+            return;
+        }
         if (event.getAction()==1 && ThrowInput.aiming()) return;
         if (event.getAction()==1 && !holding && mc.options.keyUse.matchesMouse(event.getButton())
                 && !(state!=null && level==mc.level && mc.player!=null && aimed(mc)) && RadarView.take(mc)) {
@@ -245,12 +273,17 @@ public final class ObjectiveView {
             e.getInput().jumping=false;
             return;
         }
-        if (holding && state!=null && state.owner()==e.getEntity().getId()) {
+        boolean defusing=holding && confirmed && state!=null && state.owner()==e.getEntity().getId();
+        if(defusing || e.getEntity().getUseItem().getItem() instanceof io.github.scsowo.pixelstrike.demo.C4Item) {
+            // Only the input for this tick is changed. The player's key and toggle state stay intact.
+            e.getInput().shiftKeyDown=true;
+            e.getInput().jumping=false;
+            e.getEntity().setSprinting(false);
+        }
+        if (defusing) {
             // Keep the movement attribute intact: vanilla uses it for dynamic FOV.
             e.getInput().forwardImpulse *= 0.05f;
             e.getInput().leftImpulse *= 0.05f;
-            e.getInput().jumping = false;
-            e.getEntity().setSprinting(false);
         }
     }
 
@@ -267,7 +300,8 @@ public final class ObjectiveView {
                 pose.pushPose();
                 try {
                     pose.translate(delta.x,delta.y,delta.z);
-                    float left=ShopScreen.paused()?state.ticks():Math.max(0,state.ticks()-(level.getGameTime()-received)-event.getPartialTick());
+                    float age=Math.max(0,level.getGameTime()-received+event.getPartialTick()-receivedPartial);
+                    float left=ShopScreen.paused()?state.ticks():Math.max(0,state.ticks()-age);
                     ObjectiveLight.draw(pose.last().pose(),left,composite);
                 } finally { pose.popPose(); }
             }
@@ -280,22 +314,8 @@ public final class ObjectiveView {
         MultiBufferSource.BufferSource out = mc.renderBuffers().bufferSource();
         pose.pushPose();
         pose.translate(relative.x,relative.y,relative.z);
-        pose.pushPose();
-        pose.scale(Defuse.SIZE,Defuse.SIZE,Defuse.SIZE);
-        pose.translate(-0.5,-0.5,-0.5);
-        mc.getBlockRenderer().renderSingleBlock(Blocks.REDSTONE_BLOCK.defaultBlockState(),
-                pose,out,LightTexture.FULL_BRIGHT,OverlayTexture.NO_OVERLAY);
-        pose.popPose();
-        if (state.defused()) {
-            pose.popPose();
-            out.endBatch();
-            return;
-        }
-        int left=state.ticks();
-        String digits=Integer.toString(ObjectiveTime.seconds(left));
-        int color=state.owner()>=0 ? 0x9cddff : left<=100 ? 0xff8888 : 0xffffff;
+        ObjectiveDisplay.draw(pose,out,state.defused(),mc.level.getGameTime()-landed+event.getPartialTick(),event.getPartialTick());
         out.endBatch();
-        ObjectiveDisplay.draw(pose,digits,color,event.getCamera().getYRot());
         pose.popPose();
     }
 }

@@ -13,7 +13,7 @@ import net.minecraft.world.item.Items;
 
 /** Short-lived notices leave the centre reticle and the boss bar clear. */
 final class RoundBanner {
-    private static final ItemStack KIT=new ItemStack(Items.SHEARS), TNT=new ItemStack(Items.TNT);
+    private static final ItemStack KIT=new ItemStack(Items.SHEARS), C4=new ItemStack(Items.REDSTONE_BLOCK);
     private RoundBanner() {}
 
     static void icon(GuiGraphics g,int x,int y,boolean kit,float scale) {
@@ -29,7 +29,7 @@ final class RoundBanner {
             case 'H' -> CLOCK;
             case 'C','T' -> BARRIER;
             case 'D' -> KIT;
-            default -> TNT;
+            default -> C4;
         },-8,-8);
         pose.popPose();
     }
@@ -49,7 +49,9 @@ final class RoundBanner {
 
     static void draw(GuiGraphics g,Minecraft mc,Notice n,float age) {
         boolean objective=n.kind()==Kind.OBJECTIVE;
-        boolean result=!objective && n.kind()!=Kind.PHASE;
+        // A drawn match has no winning team. Its MVP still belongs to the last round's winner.
+        boolean draw=n.kind()==Kind.PHASE && n.team()==Team.NONE && n.reason()!='-';
+        boolean result=!objective && (n.kind()!=Kind.PHASE || draw);
         boolean hasDetail=!n.detail().getString().isEmpty();
         int h=result ? (hasDetail ? 50 : 40) : hasDetail ? 35 : 25;
         float titleScale=result ? 2.4f : 1;
@@ -58,13 +60,17 @@ final class RoundBanner {
                 mc.font.width(n.detail())+68));
         int awardWidth=n.mvp()==null ? w : Math.max(370,w+108);
         float scale=Math.min(1f,(g.guiWidth()-16f)/awardWidth);
-        if (result) scale=Math.min(scale,(g.guiHeight()/2f-Math.max(29,g.guiHeight()/7)-8)/(h+64));
+        int headerBottom=Math.max(29,g.guiHeight()/7);
+        if(ShopScreen.enrolled()) headerBottom=Math.max(headerBottom,(int)Math.ceil(ShopScreen.headerHeight()*BoardLayout.playerScale(g.guiWidth(),g.guiHeight()))+4);
+        var tv=MatchView.broadcastLayout(g);
+        if(tv!=null) headerBottom=Math.max(headerBottom,(int)Math.ceil(64*tv.scale())+4);
+        if (result) scale=Math.min(scale,(g.guiHeight()/2f-headerBottom-8)/(h+64));
         int top=objective ? Math.min(g.guiHeight()-h-58,g.guiHeight()/2+30)
-                : Math.max(29,g.guiHeight()/7);
+                : headerBottom;
         float open=ease(age/6)*ease((n.duration()-age)/7);
         int left=(int)((g.guiWidth()-w*scale)/2);
         int y=top+Math.round((objective ? 10 : -8)*(1-open));
-        int col=tint(n.team());
+        int col=draw?UiStyle.ACCENT:tint(n.team());
         var pose=g.pose();
         pose.pushPose();
         pose.translate(left,y,0);
@@ -95,7 +101,8 @@ final class RoundBanner {
         }
         if (n.mvp()!=null && age>14) {
             float reveal=ease((age-14)/8)*ease((n.duration()-age)/7);
-            int winner=n.kind()==Kind.LOSS ? tint(n.team()==Team.CT ? Team.T : Team.CT) : col;
+            int winner=draw?tint(ReviewStats.attackWon(n.reason())?Team.T:Team.CT)
+                    :n.kind()==Kind.LOSS ? tint(n.team()==Team.CT ? Team.T : Team.CT) : col;
             pose.pushPose();
             int offset=(w-awardWidth)/2;
             pose.translate(offset,h+8,0);

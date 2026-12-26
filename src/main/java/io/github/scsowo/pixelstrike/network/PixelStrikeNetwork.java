@@ -85,9 +85,19 @@ public final class PixelStrikeNetwork {
 
     public static void sendExplosion(ServerLevel level, Vec3 pos, float ringRadius) {
         float visualRadius = visualRadius(level, pos);
-        ExplosionFxPacket packet = new ExplosionFxPacket(pos.x, pos.y, pos.z, ringRadius, visualRadius, io.github.scsowo.pixelstrike.demo.GlassRules.duration(visualRadius));
+        int life=io.github.scsowo.pixelstrike.demo.GlassRules.duration(visualRadius);
+        var legacy=new ExplosionFxPacket(pos.x,pos.y,pos.z,ringRadius,visualRadius,life);
+        var local=new ExplosionFxPacket(pos.x,pos.y,pos.z,ringRadius,visualRadius,life,true);
         for (ServerPlayer player : level.players()) {
-            CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), packet);
+            boolean sparks=ArenaPackets.localSparks(player);
+            CHANNEL.send(PacketDistributor.PLAYER.with(() -> player),sparks?local:legacy);
+            if(!sparks) {
+                // Older builds still draw the wave. Use two grouped bursts for its core.
+                level.sendParticles(player,net.minecraft.core.particles.ParticleTypes.END_ROD,false,
+                        pos.x,pos.y,pos.z,40,1,1,1,.02);
+                level.sendParticles(player,net.minecraft.core.particles.ParticleTypes.ELECTRIC_SPARK,false,
+                        pos.x,pos.y,pos.z,20,1,1,1,.1);
+            }
         }
     }
 }

@@ -14,6 +14,10 @@ public class C4Item extends Item {
     public static final int PLANT_TICKS=64;
     private record Attempt(BlockPos target,Vec3 origin) {}
     private final Map<ServerPlayer,Attempt> attempts=new WeakHashMap<>();
+    BlockPos placement(ServerPlayer player) {
+        var attempt=attempts.get(player);
+        return attempt==null?null:attempt.target;
+    }
     public C4Item(Properties properties) { super(properties); }
     @Override public boolean canFitInsideContainerItems() { return false; }
     @Override public int getUseDuration(ItemStack stack) { return PLANT_TICKS; }
@@ -51,7 +55,7 @@ public class C4Item extends Item {
         return InteractionResult.CONSUME;
     }
     private InteractionResult begin(ServerPlayer p,net.minecraft.world.InteractionHand hand,BlockPos target) {
-        if(p.isUsingItem()) return InteractionResult.CONSUME;
+        if(p.isUsingItem() || Defuse.working(p)) return InteractionResult.CONSUME;
         var stack=p.getItemInHand(hand);
         var a=new Attempt(target,p.position());
         if(!valid(p,stack,a)) {
@@ -60,7 +64,10 @@ public class C4Item extends Item {
         }
         attempts.put(p,a);
         p.startUsingItem(hand);
-        if(p.isUsingItem()) C4Sound.plant(p.serverLevel(),Vec3.atCenterOf(a.target),0);
+        if(p.isUsingItem()) {
+            ObjectiveAction.start(p);
+            C4Sound.plant(p.serverLevel(),Vec3.atCenterOf(a.target));
+        }
         return InteractionResult.CONSUME;
     }
     @Override public void onUseTick(Level world,LivingEntity entity,ItemStack stack,int left) {
@@ -70,7 +77,7 @@ public class C4Item extends Item {
             attempts.remove(p);
             p.stopUsingItem();
         } else if(left<PLANT_TICKS) {
-            C4Sound.plant(p.serverLevel(),Vec3.atCenterOf(a.target),PLANT_TICKS-left);
+            C4Sound.keypad(p,PLANT_TICKS-left);
         }
     }
     @Override public void releaseUsing(ItemStack stack,Level world,LivingEntity entity,int left) {

@@ -3,7 +3,9 @@ package io.github.scsowo.pixelstrike.client;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.*;
 import io.github.scsowo.pixelstrike.PixelStrike;
+import io.github.scsowo.pixelstrike.demo.Flashbang;
 import io.github.scsowo.pixelstrike.demo.SmokeCloud;
+import io.github.scsowo.pixelstrike.demo.UtilityDelta;
 import io.github.scsowo.pixelstrike.demo.UtilityItem;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -17,37 +19,58 @@ import net.minecraft.world.phys.*;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.*;
 import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
-import org.joml.Matrix4f;
 import java.util.*;
-import static io.github.scsowo.pixelstrike.client.FogVolume.*;
 
 @Mod.EventBusSubscriber(modid=PixelStrike.MOD_ID,value=Dist.CLIENT)
 public final class UtilityView {
     private record Flight(ItemStack stack,Vec3 pos,Vec3 velocity,int age) {}
     private static final List<Flight> flights=new ArrayList<>();
-    private static final List<FogVolume> volumes=new ArrayList<>();
-    private static long[] flames=new long[0];
+    private static final List<SmokeMesh> volumes=new ArrayList<>();
+    // Keep the network order stable when the camera turns or crosses a cloud.
+    private static final List<SmokeMesh> visible=new ArrayList<>(12);
+    private static final UtilityDelta.Receiver frames=new UtilityDelta.Receiver();
+    private static Vec3[] flames=new Vec3[0];
     private static ClientLevel world;
-    private static long received,animated;
+    private static long received,animated,flashTick;
     private static int flash;
 
     static void clear() {
+        frames.clear();
         world=null;
-        flights.clear();
-        volumes.clear();
-        flames=new long[0];
         flash=0;
+        clearTerrain();
+    }
+
+    private static void clearTerrain() {
+        visible.clear();
+        flights.clear();
+        volumes.forEach(SmokeMesh::close);
+        volumes.clear();
+        flames=new Vec3[0];
     }
 
     static void accept(CompoundTag data) {
+        if(world!=Minecraft.getInstance().level) clear();
         world=Minecraft.getInstance().level;
         if(world==null) {clear();return;}
+        // Camera exposure is absolute even if a smoke delta has no usable base.
+        flash=data.getInt("flash");
+        flashTick=world.getGameTime();
+        data=frames.apply(data);
+        if(data==null) return;
+        TacticalReplay.utility(data);
         flights.clear();
         received=animated=world.getGameTime();
-        flash=data.getInt("flash");
-        flames=data.getLongArray("fire");
+        var cells=data.getLongArray("fire");
+        var heights=data.getByteArray("fireY");
+        flames=new Vec3[cells.length];
+        for(int i=0;i<cells.length;i++) {
+            double offset=i<heights.length?Byte.toUnsignedInt(heights[i])/255.0:.08;
+            flames[i]=Vec3.atBottomCenterOf(BlockPos.of(cells[i])).add(0,offset,0);
+        }
         for(var n:data.getList("throws",Tag.TAG_COMPOUND)) {
             if(flights.size()>=24) break;
             var t=(CompoundTag)n;
@@ -61,32 +84,47 @@ public final class UtilityView {
         int count=0;
         for(var n:data.getList("clouds",Tag.TAG_COMPOUND)) {
             if(count>=12) break;
-            if(count==volumes.size()) volumes.add(new FogVolume());
-            volumes.get(count++).update(SmokeCloud.load((CompoundTag)n));
+            if(count==volumes.size()) volumes.add(new SmokeMesh());
+            var volume=volumes.get(count);
+            volume.update(SmokeCloud.load((CompoundTag)n,volume.cloud),received+count);
+            count++;
         }
         if(count!=previousCount)
             PixelStrike.LOGGER.debug("[Pixel Strike] smoke received, active={}",count);
-        volumes.subList(count,volumes.size()).clear();
+        while(volumes.size()>count) volumes.remove(volumes.size()-1).close();
     }
 
     @SubscribeEvent public static void tick(TickEvent.ClientTickEvent e) {
         if(e.phase!=TickEvent.Phase.END || world==null) return;
-        if(world!=Minecraft.getInstance().level || (!ShopScreen.paused() && world.getGameTime()-received>30)) {
+        if(world!=Minecraft.getInstance().level) {
             clear();
             return;
         }
-        if(ShopScreen.paused()) return;
         long now=world.getGameTime();
-        if(now>animated && now-received<=4) {
+        if(ShopScreen.paused()) {
+            flashTick=now;
+            return;
+        }
+        if(now>flashTick) {
+            flash=(int)Math.max(0,flash-(now-flashTick));
+            flashTick=now;
+        }
+        if(now-received>32) {
+            if(flash<=0) clear();
+            else if(!volumes.isEmpty() || !flights.isEmpty() || flames.length>0) clearTerrain();
+            return;
+        }
+        // Static smoke snapshots are eight ticks apart. Projectile interpolation
+        // is capped separately at two ticks; holes are still server-authoritative.
+        if(now>animated) {
             animated=now;
-            for(var volume:volumes) volume.tick();
+            for(int i=0;i<volumes.size();i++) volumes.get(i).tick(now+i);
         }
         var rng=world.random;
-        for(long value:flames) {
-            var p=BlockPos.of(value);
-            world.addParticle(ParticleTypes.FLAME,p.getX()+rng.nextDouble(),p.getY()+.08,
-                    p.getZ()+rng.nextDouble(),0,.035+rng.nextDouble()*.045,0);
-            if(rng.nextInt(7)==0) world.addParticle(ParticleTypes.SMOKE,p.getX()+.5,p.getY()+.35,p.getZ()+.5,0,.09,0);
+        for(var p:flames) {
+            world.addParticle(ParticleTypes.FLAME,p.x-.5+rng.nextDouble(),p.y,
+                    p.z-.5+rng.nextDouble(),0,.035+rng.nextDouble()*.045,0);
+            if(rng.nextInt(7)==0) world.addParticle(ParticleTypes.SMOKE,p.x,p.y+.27,p.z,0,.09,0);
         }
     }
 
@@ -94,26 +132,30 @@ public final class UtilityView {
         return ShopScreen.paused()?0:Math.max(0,world.getGameTime()-received+partial);
     }
 
-    @SubscribeEvent public static void flash(RenderGuiEvent.Post e) {
-        if(world==null || world!=Minecraft.getInstance().level || flash<=0) return;
-        float left=flash-elapsed(Minecraft.getInstance().getFrameTime());
-        if(left<=0) return;
+    private static int flashAlpha(float partial) {
+        return Flashbang.alpha(flash-(ShopScreen.paused()?0:partial));
+    }
+
+    @SubscribeEvent(priority=EventPriority.LOWEST) public static void flash(RenderGuiEvent.Post e) {
+        var mc=Minecraft.getInstance();
+        if(world==null || world!=mc.level || flash<=0 || mc.options.hideGui) return;
+        int alpha=flashAlpha(mc.getFrameTime());
+        if(alpha==0) return;
         var g=e.getGuiGraphics();
-        g.fill(0,0,g.guiWidth(),g.guiHeight(),(int)(250*Math.min(1,left/18))<<24 | 0xfff8e4);
+        g.fill(0,0,g.guiWidth(),g.guiHeight(),alpha<<24 | UtilityOverlay.FLASH_COLOR);
     }
 
     static boolean burning(Vec3 pos) {
         if(world==null || world!=Minecraft.getInstance().level) return false;
-        for(long cell:flames) {
-            if(pos.distanceToSqr(BlockPos.getX(cell)+.5,BlockPos.getY(cell)+.08,BlockPos.getZ(cell)+.5)<1.8)
+        for(var cell:flames) {
+            if(pos.distanceToSqr(cell)<1.8)
                 return true;
         }
         return false;
     }
 
     @SubscribeEvent public static void render(RenderLevelStageEvent event) {
-        // Forge 47 passes the projection stack at AFTER_LEVEL. Draw the local guide and smoke
-        // with the same world view, even if no utility sync has arrived for this match yet.
+        // Keep the local guide independent of the first utility snapshot.
         if(event.getStage()==RenderLevelStageEvent.Stage.AFTER_PARTICLES) ThrowGuide.render(event);
         if(world==null || world!=Minecraft.getInstance().level) return;
         var camera=event.getCamera();
@@ -135,11 +177,34 @@ public final class UtilityView {
             }
             out.endBatch();
         }
-        if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_PARTICLES || volumes.isEmpty()) return;
-        volumes.sort(Comparator.comparingDouble(v->-v.cloud.center.distanceToSqr(eye)));
-        var look=camera.getLookVector();
-        int axis=Math.abs(look.x)>Math.abs(look.z)?0:2;
-        if(Math.abs(look.y)>Math.abs(look.get(axis))) axis=1;
+        if(volumes.isEmpty() && flash<=0) return;
+        // Slices can run parallel to rays near a wide FOV's edges. Composite the
+        // camera's local extinction after all world targets, before hands and GUI.
+        if(event.getStage()==RenderLevelStageEvent.Stage.AFTER_LEVEL) {
+            int alpha=FogVolume.opacity(volumes,eye);
+            // F1 skips RenderGuiEvent entirely. Draw exactly once on either path.
+            int white=Minecraft.getInstance().options.hideGui?flashAlpha(event.getPartialTick()):0;
+            if(alpha>0 || white>0) UtilityOverlay.draw(camera,alpha,animated,ShopScreen.paused()?0:event.getPartialTick(),white);
+            return;
+        }
+        if(volumes.isEmpty()) return;
+        // Fabulous composites a separate particle target. In the normal pipeline,
+        // draw after sky clouds, when LevelRenderer already applied the camera pose.
+        if(Minecraft.useShaderTransparency()) {
+            if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_PARTICLES) return;
+        } else {
+            if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_WEATHER) return;
+            pose=new PoseStack();
+        }
+        if(FogVolume.opacity(volumes,eye)==255) return;
+        visible.clear();
+        for(var v:volumes) {
+            if(event.getFrustum()!=null && !event.getFrustum().isVisible(v.bounds)) continue;
+            v.distance=v.cloud.center.distanceToSqr(eye);
+            visible.add(v);
+        }
+        if(visible.isEmpty()) return;
+        visible.sort(FogVolume.BACK_TO_FRONT);
         RenderSystem.enableDepthTest();
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
@@ -147,50 +212,12 @@ public final class UtilityView {
         RenderSystem.disableCull();
         try {
             RenderSystem.setShader(GameRenderer::getPositionColorShader);
-            var buf=Tesselator.getInstance().getBuilder();
-            buf.begin(VertexFormat.Mode.QUADS,DefaultVertexFormat.POSITION_COLOR);
-            for(var volume:volumes) {
-                var center=volume.cloud.center;
-                if(event.getFrustum()!=null && !event.getFrustum().isVisible(AABB.ofSize(center,SmokeCloud.SIZE,SmokeCloud.SIZE,SmokeCloud.SIZE))) continue;
-                volume.prepare();
-                var delta=center.subtract(eye);
-                pose.pushPose();
-                pose.translate(delta.x,delta.y,delta.z);
-                layers(volume,pose.last().pose(),buf,axis,look.get(axis)>0);
-                pose.popPose();
-            }
-            BufferUploader.drawWithShader(buf.end());
+            for(var volume:visible) volume.draw(pose.last().pose(),eye);
         } finally {
+            VertexBuffer.unbind();
             RenderSystem.enableCull();
             RenderSystem.depthMask(true);
             RenderSystem.disableBlend();
         }
-    }
-
-    // Traverse the dominant axis back to front. Depth testing cuts each layer
-    // at opaque geometry, including when the camera is inside the smoke.
-    private static void layers(FogVolume v,Matrix4f m,BufferBuilder b,int axis,boolean reverse) {
-        int[] stride={1,N,N*N};
-        int du=stride[(axis+1)%3],dv=stride[(axis+2)%3];
-        for(int s=0;s<N;s++) {
-            int k=reverse?N-1-s:s;
-            for(int j=0;j<N;j++) for(int i=0;i<N;i++) {
-                int color=v.color(k*stride[axis]+j*dv+i*du);
-                if((color>>>24)==0) continue;
-                // Flat faces span half a sample either side of the density point.
-                // Interpolating adjacent corners would blur the block silhouette.
-                vertex(b,m,axis,k,i,j,color);
-                vertex(b,m,axis,k,i+1,j,color);
-                vertex(b,m,axis,k,i+1,j+1,color);
-                vertex(b,m,axis,k,i,j+1,color);
-            }
-        }
-    }
-    private static void vertex(BufferBuilder b,Matrix4f m,int axis,int k,int i,int j,int color) {
-        float d=coord(k),u=coord(i)-STEP*.5f,v=coord(j)-STEP*.5f;
-        if(axis==0) b.vertex(m,d,u,v);
-        else if(axis==1) b.vertex(m,v,d,u);
-        else b.vertex(m,u,v,d);
-        b.color(color).endVertex();
     }
 }

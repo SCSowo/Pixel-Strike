@@ -45,6 +45,25 @@ public class MatchSeatsTest {
         Arrays.fill(full,0,10,null);
         var compact=MatchSeats.resize(full,5);
         assert Arrays.equals(compact,Arrays.copyOfRange(original,10,20));
+        assert MatchSeats.resize(full,4,10)==null && MatchSeats.resize(full,10,4)==null;
+        var partial=MatchSeats.resize(full,6,5);
+        assert partial.length==20 && partial[10].equals(original[10]);
+        assert partial[5].equals(original[15]) && partial[15]==null;
+        assert !MatchSeats.allowed(11,6,5) && !MatchSeats.allowed(15,6,5);
+        for(int t=1;t<=10;t++) for(int ct=1;ct<=10;ct++) {
+            var seats=MatchSeats.resize(new UUID[10],t,ct);
+            int a=0,b=0;
+            for(int i=0;i<20;i++) if(MatchSeats.allowed(i,t,ct)) {
+                assert i<seats.length;
+                if(MatchSeats.attacker(i)) a++;else b++;
+                seats[i]=original[i];
+            }
+            assert a==t && b==ct;
+            MatchSeats.swap(seats);
+            for(int i=0;i<seats.length;i++) assert (seats[i]!=null)==MatchSeats.allowed(i,ct,t);
+            assert MatchSeats.resize(seats,ct,t-1)==null;
+        }
+        assert MatchSeats.resize(full,11,0)==null;
         var bots=new BotRoster();
         for(var id:original) bots.add(id);
         for(int i=0;i<20;i+=5)

@@ -58,12 +58,26 @@ public final class ThrowFlight {
     public boolean impact() {return impact;}
     public Vec3 normal() {return normal;}
 
-    /** Check a candidate before releasing it. The actual projectile stays at tick zero. */
-    Vec3 predictedEnd() {
+    record Preview(Vec3 end,Vec3 approach,int ticks,boolean banked) {}
+
+    /** Predict only the remaining flight, without consuming the live projectile or its fuse. */
+    Preview preview() {
         var preview=new ThrowFlight(kind,pos,velocity,trace,inside,burning);
+        preview.age=age;
+        Vec3 approach=pos;
+        boolean banked=false;
         State state;
-        do {state=preview.advance();} while(state==State.FLYING);
-        return state==State.DETONATE?preview.position():null;
+        do {
+            state=preview.advance();
+            if(preview.impact && preview.normal.y==0) banked=true;
+            if(preview.age==kind.fuse-5) approach=preview.position();
+        } while(state==State.FLYING);
+        return state==State.DETONATE?new Preview(preview.position(),approach,preview.age-age,banked):null;
+    }
+
+    Vec3 predictedEnd() {
+        var prediction=preview();
+        return prediction==null?null:prediction.end();
     }
 
     public State advance() {
@@ -82,12 +96,16 @@ public final class ThrowFlight {
             normal=Vec3.atLowerCornerOf(hit.getDirection().getNormal());
             pos=hit.getLocation().add(normal.scale(.04));
             impact=velocity.lengthSqr()>.08;
-            velocity=bounce(velocity,normal);
+            if(kind==Kind.SMOKE) {
+                // Keep more tangential speed on skips without excessive vertical rebounds.
+                var perpendicular=normal.scale(velocity.dot(normal));
+                velocity=velocity.subtract(perpendicular).scale(.70).subtract(perpendicular.scale(.60));
+            } else velocity=bounce(velocity,normal);
         } else pos=next;
         velocity=velocity.scale(.985).add(0,-.05,0);
         age++;
         if((edge && hit.getType()==HitResult.Type.MISS) || age>=kind.fuse || (floor && kind==Kind.FIRE)
-                || (kind==Kind.SMOKE && (burning.test(pos) || floor && velocity.lengthSqr()<.025)))
+                || (kind==Kind.SMOKE && (burning.test(pos) || floor && velocity.lengthSqr()<.01)))
             return State.DETONATE;
         return State.FLYING;
     }

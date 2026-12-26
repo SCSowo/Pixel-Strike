@@ -1,6 +1,7 @@
 package io.github.scsowo.pixelstrike.client;
 
 import io.github.scsowo.pixelstrike.demo.RadarFloor;
+import io.github.scsowo.pixelstrike.demo.RoundClock;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -21,6 +22,7 @@ final class TacticalReplay extends Screen {
         expiry=Util.getMillis()+2600;
     }
     private static final class Track {
+        private static final int LIMIT=14000;
         final List<Frame> frames=new ArrayList<>();
         final CompoundTag zones=new CompoundTag();
         final int x,z,size;
@@ -28,6 +30,20 @@ final class TacticalReplay extends Screen {
         Track(CompoundTag map,int x,int z,int size) {
             this.x=x;this.z=z;this.size=size;
             for(String key:List.of("a","b","ct","t")) zones.putIntArray(key,map.getIntArray(key));
+        }
+        // A long match can fill the cache before overtime. Keep the same memory
+        // limit and the original timestamps, including the first frame of every round.
+        void append(Frame frame) {
+            if(frames.size()>=LIMIT) {
+                int keep=0;
+                var seen=new HashSet<Integer>();
+                for(int i=0;i<frames.size();i++) {
+                    var current=frames.get(i);
+                    if(seen.add(current.round) || (i&1)==0) frames.set(keep++,current);
+                }
+                frames.subList(keep,frames.size()).clear();
+            }
+            frames.add(frame);
         }
     }
     private static final LinkedHashMap<Long,Track> cache=new LinkedHashMap<>();
@@ -46,11 +62,11 @@ final class TacticalReplay extends Screen {
     static void capture(CompoundTag map,int x,int z,int size,long tick) {
         long id=map.getLong("matchId");
         int round=map.getInt("replayRound");
-        if(id==0 || round<1 || size<=0 || size>1024) return;
+        if(id==0 || round<1 || round>RoundClock.MAX_ROUNDS || size<=0 || size>1024) return;
         var track=cache.computeIfAbsent(id,k->new Track(map,x,z,size));
         while(cache.size()>12) cache.remove(cache.keySet().iterator().next());
         var frames=track.frames;
-        if(frames.size()>=14000 || track.x!=x || track.z!=z || track.size!=size) return;
+        if(track.x!=x || track.z!=z || track.size!=size) return;
         if(!frames.isEmpty() && tick-frames.get(frames.size()-1).tick<4) return;
         var dots=map.getList("dots",Tag.TAG_INT_ARRAY);
         int[] extra=map.getBoolean("broadcast")?flying:new int[0];
@@ -63,7 +79,7 @@ final class TacticalReplay extends Screen {
             points[n++]=point[3]<2 && map.getBoolean("attack")?1-point[3]:point[3];
         }
         System.arraycopy(extra,0,points,n,extra.length);
-        frames.add(new Frame(round,tick,points,Util.getMillis()<expiry?latest:""));
+        track.append(new Frame(round,tick,points,Util.getMillis()<expiry?latest:""));
     }
     static void floor(CompoundTag map,RadarFloor floor,int size) {
         var track=cache.get(map.getLong("matchId"));
@@ -71,9 +87,9 @@ final class TacticalReplay extends Screen {
         if(track.pixels==null) track.pixels=new int[size*size];
         for(int i=0;i<size*size;i++) track.pixels[i]=floor.color(i);
     }
-    static boolean available(long id,int round) {
+    static boolean available(long id,ReviewPanel.Rounds range) {
         var t=cache.get(id);
-        return t!=null && !t.frames.isEmpty() && (round==0 || t.frames.stream().anyMatch(f->f.round==round));
+        return t!=null && t.frames.stream().anyMatch(f->range.includes(f.round));
     }
     private final Track track;
     private final List<Frame> frames;
@@ -83,11 +99,11 @@ final class TacticalReplay extends Screen {
     private double time;
     private int index;
     private boolean paused;
-    TacticalReplay(Screen parent,long id,int round) {
+    TacticalReplay(Screen parent,long id,ReviewPanel.Rounds range) {
         super(Component.translatable("pixelstrike.menu.review"));
         this.parent=parent;
         track=cache.get(id);
-        frames=track.frames.stream().filter(f->round==0 || f.round==round).toList();
+        frames=track.frames.stream().filter(f->range.includes(f.round)).toList();
     }
     @Override protected void init() {
         last=Util.getMillis();

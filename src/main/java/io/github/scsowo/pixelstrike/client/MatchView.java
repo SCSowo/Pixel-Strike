@@ -22,6 +22,8 @@ import net.minecraftforge.client.gui.overlay.VanillaGuiOverlay;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
+import org.lwjgl.glfw.GLFW;
+import static io.github.scsowo.pixelstrike.client.MatchHeader.finalScore;
 
 @Mod.EventBusSubscriber(modid=PixelStrike.MOD_ID,value=Dist.CLIENT)
 public final class MatchView {
@@ -41,9 +43,14 @@ public final class MatchView {
         PlayerFaceRenderer.draw(g,info==null?DefaultPlayerSkin.getDefaultSkin(id):info.getSkinLocation(),x,y,size);
     }
     private static final Map<UUID,Long> recentVictims=new HashMap<>();
+    static void clock(io.github.scsowo.pixelstrike.demo.HudClock tick) {
+        if(tv==null || ShopScreen.enrolled() || !tick.apply(tv.boardInfo(),null)) return;
+        tv.timers.sync(tv.boardInfo(),MatchHeader.now());
+        tvTime=net.minecraft.Util.getMillis();
+    }
     static void overlay(CompoundTag tag) {
         long now=net.minecraft.Util.getMillis();
-        if(tag.getString("overlay").equals("tv")) {tv=new BroadcastHud(tag);tvTime=now;}
+        if(tag.getString("overlay").equals("tv")) {tv=new BroadcastHud(tag,tv);tvTime=now;}
         else if(tag.getString("overlay").equals("ace") && tag.hasUUID("player")) {
             pendingAce=tag.getUUID("player");
         }
@@ -72,6 +79,11 @@ public final class MatchView {
         game.putInt("self",-1);
         game.putBoolean("solo",last.solo());
         game.putString("history",last.history());
+        if(last.overtime()) game.putBoolean("overtime",true);
+        if(last.surrenderedBy()!=0) {
+            game.putInt("surrenderedBy",last.surrenderedBy());
+            game.putBoolean("swapped",last.switched());
+        }
         var rows=new net.minecraft.nbt.ListTag();
         for(var r:last.rows()) {
             var row=new net.minecraft.nbt.CompoundTag();
@@ -89,9 +101,6 @@ public final class MatchView {
         data.putString("msg","records");
         data.put("games",games);
         mc.setScreen(new PersonalScreen(data,parent));
-    }
-    private static boolean finalScore(MatchBoard b) {
-        return b!=null && b.result() && Math.max(b.ct(),b.t())>=RoundClock.TARGET;
     }
     static boolean forced() {return halftime() || (finalScore(board) && board.seconds()<=6);}
     @SubscribeEvent public static void chat(net.minecraftforge.client.event.ClientChatReceivedEvent.System e) {
@@ -121,10 +130,91 @@ public final class MatchView {
         for(var row:board.rows()) if(row.attacker()) t++;
         return BoardLayout.broadcast(g.guiWidth(),g.guiHeight(),Math.max(t,board.rows().size()-t));
     }
+    private static boolean playerHeader() {
+        return board!=null && !board.solo() && ShopScreen.enrolled()
+                && ShopScreen.boardInfo().hasUUID("matchBar");
+    }
+
+    private static boolean stripVisible(Minecraft mc) {
+        return mc.screen==null && !mc.options.hideGui && !held(mc) && !forced();
+    }
+
+    // F7 normally enlarges the radar. Consume only a new press while the choice is on screen,
+    // including repeats of that same press after the server has acknowledged the vote.
+    private static int capturedMapKey=GLFW.GLFW_KEY_UNKNOWN;
+    @SubscribeEvent public static void voteKey(net.minecraftforge.client.event.InputEvent.Key event) {
+        int key=event.getKey();
+        if(key!=GLFW.GLFW_KEY_F7 && key!=GLFW.GLFW_KEY_F8) return;
+        if(key==capturedMapKey) {
+            if(event.getAction()==GLFW.GLFW_REPEAT) WatchView.drain(ArenaKeys.MAP);
+            else capturedMapKey=GLFW.GLFW_KEY_UNKNOWN;
+        }
+        if(event.getAction()!=GLFW.GLFW_PRESS) return;
+        var mc=Minecraft.getInstance();
+        var vote=ShopScreen.ballot();
+        if(vote==null || vote.voted() || world!=mc.level || !playerHeader() || !stripVisible(mc)) return;
+        if(ArenaKeys.MAP.matches(key,event.getScanCode())) {
+            capturedMapKey=key;
+            WatchView.drain(ArenaKeys.MAP);
+        }
+        ArenaScreen.voteSurrender(vote.id(),key==GLFW.GLFW_KEY_F7?"yes":"no");
+    }
+
+    @SubscribeEvent public static void scoreStrip(net.minecraftforge.client.event.CustomizeGuiOverlayEvent.BossEventProgress e) {
+        var mc=Minecraft.getInstance();
+        if(world!=mc.level || !playerHeader()) return;
+        var info=ShopScreen.boardInfo();
+        var bar=e.getBossEvent();
+        if(!bar.getId().equals(info.getUUID("matchBar"))) return;
+        e.setCanceled(true);
+        if(!stripVisible(mc)) {
+            e.setIncrement(0);
+            return;
+        }
+        var g=e.getGuiGraphics();
+        float scale=BoardLayout.playerScale(g.guiWidth(),g.guiHeight());
+        e.setIncrement((int)Math.ceil(ShopScreen.headerHeight()*scale)+3);
+        g.pose().pushPose();
+        g.pose().translate(g.guiWidth()/2,e.getY()-12,0);
+        g.pose().scale(scale,scale,1);
+        var painter=new ReviewPainter(g,mc);
+        double now=MatchHeader.now();
+        var pause=ShopScreen.timers.status(info,now);
+        float progress=ShopScreen.timers.round.fraction(now,pause!=null?info.getFloat("fuseFraction"):bar.getProgress());
+        MatchHeader.draw(painter,board,0,!info.getBoolean("swapped"),pause,progress);
+        var vote=ShopScreen.ballot();
+        if(vote!=null) {
+            g.pose().pushPose();
+            g.pose().translate(0,vote.offset(now),0);
+            vote.draw(painter,pause!=null,now);
+            g.pose().popPose();
+        }
+        if(pause==null && !board.planted()) {
+            int half=BoardLayout.HEADER_HALF;
+            g.fill(-half,43,half,45,0xff343e50);
+            HudBar.fill(g::fill,-half,43,2*half,2,progress,switch(bar.getColor()) {
+                case BLUE -> CT;
+                case GREEN -> 0xff8bd5a5;
+                default -> MUTED;
+            });
+        }
+        g.pose().popPose();
+    }
+
+    private static final int FEED_MS=5200;
+
+    public static boolean showingFrags() {
+        var mc=Minecraft.getInstance();
+        if(board==null || board.solo() || mc.level!=world || mc.player==null || mc.screen!=null
+                || mc.options.hideGui || feed.isEmpty() || held(mc) || forced()) return false;
+        long now=net.minecraft.Util.getMillis();
+        return now-feed.getFirst().time<=FEED_MS && (ShopScreen.enrolled() || broadcasting(now));
+    }
+
     private static void live(GuiGraphics g,Minecraft mc) {
         if(board==null || mc.screen!=null || mc.options.hideGui || world!=mc.level) return;
         long now=net.minecraft.Util.getMillis();
-        feed.removeIf(f->now-f.time>5200);
+        feed.removeIf(f->now-f.time>FEED_MS);
         var layout=broadcastLayout(g);
         boolean broadcast=layout!=null;
         var font=mc.font;
@@ -135,7 +225,17 @@ public final class MatchView {
         }
         int width=(int)(g.guiWidth()/scale);
         int right=width-6,limit=Math.min(105,(width/2-48)/2);
-        int y=broadcast && width<800?55:width<600?36:6;
+        int y=broadcast?6:width<600?36:6;
+        if(!broadcast && playerHeader()) {
+            float scaleHud=BoardLayout.playerScale(width,g.guiHeight());
+            var vote=ShopScreen.ballot();
+            boolean rightVote=vote!=null && !vote.left();
+            int edge=rightVote?SurrenderHud.EDGE:BoardLayout.HEADER_HALF;
+            if(width/2-edge*scaleHud<2*limit+56)
+                y=(int)Math.ceil((rightVote?vote.bottom(ShopScreen.paused()):BoardLayout.headerHeight(ShopScreen.paused()))*scaleHud)+5;
+        }
+        // Reserve the right wing for eliminations even with ten cards below it.
+        if(broadcast) limit=layout.feedNameWidth(width);
         for(var f:feed) {
             if(broadcast && y+18>layout.top()-3) break;
             String from=font.plainSubstrByWidth(f.from,limit),to=font.plainSubstrByWidth(f.to,limit);
@@ -148,7 +248,7 @@ public final class MatchView {
             y+=20;
         }
         if(broadcast) {
-            tv.draw(g,mc,board,width,layout.top());
+            tv.draw(g,mc,board,width,(int)(g.guiHeight()/scale),layout.top());
             g.pose().popPose();
         }
     }
@@ -195,8 +295,7 @@ public final class MatchView {
 
     static boolean halftime() {
         return ShopScreen.enrolled() && board!=null && world!=null && world==Minecraft.getInstance().level &&
-                world.getGameTime()-received<=60 && !board.solo() && board.result()
-                && board.t()+board.ct()==RoundClock.HALF;
+                world.getGameTime()-received<=60 && MatchHeader.changingSides(board);
     }
 
     @SubscribeEvent(priority=EventPriority.LOWEST)
@@ -217,7 +316,10 @@ public final class MatchView {
         var mc=Minecraft.getInstance();
         if(world!=null && world==mc.level && mc.screen==null && !mc.options.hideGui && !visible(mc)) {
             var layout=broadcastLayout(event.getGuiGraphics());
-            TeamLabels.draw(event.getGuiGraphics(),mc.font,layout==null?0:Math.round(54*layout.scale()));
+            var g=event.getGuiGraphics();
+            int top=layout!=null?Math.round(64*layout.scale()):playerHeader()?
+                    (int)Math.ceil(ShopScreen.headerHeight()*BoardLayout.playerScale(g.guiWidth(),g.guiHeight()))+3:0;
+            TeamLabels.draw(g,mc.font,top);
         }
     }
 
@@ -231,8 +333,14 @@ public final class MatchView {
 
     // Other mods can own the vanilla player-list mapping. Poll TAB only in gameplay.
     static boolean held(Minecraft mc) {
+        if(mc.screen instanceof ShopScreen shop) return shop.showingBoard();
         return mc.screen==null && (mc.options.keyPlayerList.isDown()
                 || ((board!=null || ShopScreen.enrolled()) && tab(mc)));
+    }
+
+    static boolean shopBoard(Minecraft mc,boolean held) {
+        return board!=null && world==mc.level && mc.player!=null && !mc.options.hideGui && ShopScreen.enrolled()
+                && (held || tab(mc));
     }
 
     @SubscribeEvent public static void inspect(net.minecraftforge.event.TickEvent.ClientTickEvent event) {
@@ -265,7 +373,7 @@ public final class MatchView {
             if (board!=null) accept(MatchBoard.EMPTY);
             return false;
         }
-        return mc.player!=null && mc.screen==null && !mc.options.hideGui && (forced() || held(mc));
+        return mc.player!=null && !mc.options.hideGui && (mc.screen==null && forced() || held(mc));
     }
 
     @SubscribeEvent
@@ -273,7 +381,7 @@ public final class MatchView {
         var mc=Minecraft.getInstance();
         if(mc.screen!=null || visible(mc)) return;
         var layout=broadcastLayout(e.getGuiGraphics());
-        if(layout!=null) e.setPosX(Math.max(e.getPosX(),Math.round(154*layout.scale())));
+        if(layout!=null) e.setPosX(Math.max(e.getPosX(),Math.round((BroadcastHud.WIDTH+10)*layout.scale())));
     }
 
     @SubscribeEvent
@@ -357,12 +465,34 @@ public final class MatchView {
         g.fill(W/2,0,W,1,T);
         var info=ShopScreen.enrolled()?ShopScreen.boardInfo():tv==null?new CompoundTag():tv.boardInfo();
         heading(g,mc,b.solo(),info);
-        g.drawCenteredString(font,finalScore(b)?"—":b.planted() ? "C4 "+b.seconds() : ObjectiveTime.display(b.seconds()),
-                242,16,b.planted() ? T : WHITE);
-        int number=b.t()+b.ct()+(b.result() ? 0 : 1);
-        var round=Math.max(b.t(),b.ct())>=RoundClock.TARGET ? text("final")
-                : number==RoundClock.MAX_ROUNDS ? text("decider") : text("round",number);
-        g.drawString(font,round,W-14-font.width(round),16,MUTED,false);
+        var timers=ShopScreen.enrolled() || tv==null?ShopScreen.timers:tv.timers;
+        double frameTick=MatchHeader.now();
+        var pause=timers.status(info,frameTick);
+        if(pause==null) {
+            g.drawCenteredString(font,finalScore(b)?"—":b.planted() ? "C4 "+b.seconds() : ObjectiveTime.display(b.seconds()),
+                    242,16,b.planted() ? T : WHITE);
+            if(!finalScore(b) && info.contains("timerTotal")) {
+                g.fill(200,29,284,31,0xff374255);
+                HudBar.fill(g::fill,200,29,84,2,timers.round.fraction(frameTick,0),b.planted()?UiStyle.WARNING:UiStyle.ACCENT);
+            }
+        } else {
+            var ui=new ReviewPainter(g,mc);
+            ui.fill(179,3,305,37,0xcc08121d);
+            ui.text((pause.waiting()?"II  ":">  ")+pause.time(),242,6,120,1.2f,true,pause.ink());
+            ui.text(pause.waiting()?ui.tr("shop.pause")+"  "+pause.missing():ObjectiveTime.display(b.seconds()),
+                    242,23,120,.8f,true,WHITE);
+            HudBar.fill(g::fill,179,35,126,2,pause.ticks()/pause.total(),pause.ink());
+        }
+        int number=MatchHeader.round(b);
+        Component round;
+        if(b.surrenderedBy()!=0) round=Component.literal(b.surrenderedBy()==1?"Team A  ":"Team B  ")
+                .append(ArenaScreen.tr("surrender"));
+        else if(MatchHeader.draw(b)) round=text("draw");
+        else if(finalScore(b)) round=text("final");
+        else if(b.overtime()) round=number<=RoundClock.REGULATION?text("overtime")
+                :text("overtime").copy().append("  ").append(text("round",number));
+        else round=number==RoundStrip.LEGACY?text("decider"):text("round",number);
+        g.drawString(font,round,W-14-font.width(round),16,b.overtime()?UiStyle.ACCENT:MUTED,false);
         g.fill(12,39,W-12,40,0x445e768b);
         g.drawString(font,text("player"),99,46,MUTED,false);
         var cash=info.getCompound("cash");
@@ -372,6 +502,7 @@ public final class MatchView {
         int mid=header+section;
         boolean levels=!b.solo() && info.contains("ctLoss") && info.contains("tLoss");
         RoundStrip.drawBoard(new ReviewPainter(g,mc),W,mid,b.history(),
+                RoundStrip.slots(b.solo(),b.overtime(),Math.max(number,b.history().length())),
                 levels?info.getInt("ctLoss"):-1,levels?info.getInt("tLoss"):-1);
         if(!b.solo()) section(g,mc,b,true,mid+RoundStrip.HEIGHT,section,step,cash);
         pose.popPose();

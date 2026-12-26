@@ -12,6 +12,32 @@ public final class Arena extends SavedData {
     public static final int SLOTS=8;
     public static final String[] KEYS={"t","ct","a","b","bounds"};
     public int selected;
+    // Transient operator input. A half-finished box is never part of a saved map.
+    public record Corner(String zone,BlockPos first) {}
+    private final Map<net.minecraft.server.level.ServerPlayer,Corner> corners=new WeakHashMap<>();
+    public Corner corner(net.minecraft.server.level.ServerPlayer p) {return corners.get(p);}
+    public void startCorner(net.minecraft.server.level.ServerPlayer p,String zone) {
+        startCorner(p,zone,p.blockPosition());
+    }
+    public void startCorner(net.minecraft.server.level.ServerPlayer p,String zone,BlockPos pos) {
+        corners.put(p,new Corner(zone,pos.immutable()));
+    }
+    public static BlockPos wandPoint(net.minecraft.world.entity.player.Player p) {
+        if(!p.getMainHandItem().is(net.minecraft.world.item.Items.STICK)) return null;
+        var hit=p.pick(64,1,false);
+        if(hit.getType()!=net.minecraft.world.phys.HitResult.Type.BLOCK) return null;
+        var pos=((net.minecraft.world.phys.BlockHitResult)hit).getBlockPos().above();
+        return p.level().hasChunkAt(pos) && !p.level().isOutsideBuildHeight(pos)
+                && p.level().getWorldBorder().isWithinBounds(pos)?pos:null;
+    }
+    public void cancelCorner(net.minecraft.server.level.ServerPlayer p) {corners.remove(p);}
+    public void clearCorners() {corners.clear();}
+    public void editSlot(int slot) {
+        if(slot==selected || slot<0 || slot>SLOTS) return;
+        clearCorners();
+        selected=slot;
+        setDirty();
+    }
     final ListTag completed=new ListTag();
     public final CompoundTag slots=new CompoundTag();
 
@@ -101,10 +127,7 @@ public final class Arena extends SavedData {
         for(int i=1;i<=SLOTS;i++) {
             if(!Integer.toString(i).equals(target)) continue;
             if(!ready(slots.getCompound(target))) return false;
-            if(selected!=i) {
-                selected=i;
-                setDirty();
-            }
+            editSlot(i);
             return true;
         }
         return false;

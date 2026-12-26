@@ -15,7 +15,10 @@ import java.util.function.Supplier;
  * @param visualRadius 视觉球壳半径，可以远大于伤害半径
  */
 public record ExplosionFxPacket(double x, double y, double z,
-                                float damageRadius, float visualRadius, int lifeTicks) {
+                                float damageRadius, float visualRadius, int lifeTicks, boolean sparks) {
+    public ExplosionFxPacket(double x,double y,double z,float damageRadius,float visualRadius,int lifeTicks) {
+        this(x,y,z,damageRadius,visualRadius,lifeTicks,false);
+    }
 
     public static void encode(ExplosionFxPacket msg, FriendlyByteBuf buf) {
         buf.writeDouble(msg.x);
@@ -24,19 +27,20 @@ public record ExplosionFxPacket(double x, double y, double z,
         buf.writeFloat(msg.damageRadius);
         buf.writeFloat(msg.visualRadius);
         buf.writeVarInt(msg.lifeTicks);
+        if(msg.sparks) buf.writeBoolean(true);
     }
 
     public static ExplosionFxPacket decode(FriendlyByteBuf buf) {
         return new ExplosionFxPacket(
                 buf.readDouble(), buf.readDouble(), buf.readDouble(),
-                buf.readFloat(), buf.readFloat(), buf.readVarInt());
+                buf.readFloat(), buf.readFloat(), buf.readVarInt(),buf.isReadable() && buf.readBoolean());
     }
 
     public static void handle(ExplosionFxPacket msg, Supplier<NetworkEvent.Context> ctx) {
         NetworkEvent.Context context = ctx.get();
         context.enqueueWork(() ->
                 DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> ClientFx.add(
-                        msg.x, msg.y, msg.z, msg.damageRadius, msg.visualRadius, msg.lifeTicks)));
+                        msg.x, msg.y, msg.z, msg.damageRadius, msg.visualRadius, msg.lifeTicks, msg.sparks)));
         context.setPacketHandled(true);
     }
 }

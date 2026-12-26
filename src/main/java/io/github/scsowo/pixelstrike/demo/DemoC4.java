@@ -26,10 +26,15 @@ public final class DemoC4 {
     private static int ticksLeft;
     private static boolean active;
     private static C4Wave wave;
+    private static final java.util.Map<ServerPlayer,DamagePreview> previews=new java.util.WeakHashMap<>();
 
-    /** 爆炸球扩张动画剩余 tick */
-    private static int animTicks;
-    private static final int ANIM_TOTAL = 16;
+    private static void clearPreviews() {
+        if(level!=null) for(var p:level.players()) {
+            var preview=previews.get(p);
+            if(preview!=null && preview.value()>0) PixelStrikeNetwork.sendDamage(p,0);
+        }
+        previews.clear();
+    }
 
     private DemoC4() {
     }
@@ -49,43 +54,46 @@ public final class DemoC4 {
         RoundDemo.planted(world,id);
         Defuse.begin(level);
         C4Sound.armed(level,center);
-        animTicks = 0;
+    }
+
+    private static void stopFinalTone() {
+        if(active && level!=null && ticksLeft<=ObjectiveTime.FINAL_TICKS) C4Sound.stopFinal(level);
     }
 
     public static void reset() {
+        stopFinalTone();
         Defuse.end();
+        previews.clear();
         RoundDemo.reset();
         level = null;
         center = null;
         active = false;
         wave = null;
-        ticksLeft = animTicks = 0;
+        ticksLeft = 0;
         GlassRound.reset();
         ExplosionEngine.reset();
         BlockSnapshot.clear();
     }
 
-    static void endAnimation() {animTicks=0;}
-
     public static void cancel() {
-        endAnimation();
         Defuse.end();
         deactivate();
     }
 
     private static void deactivate() {
+        stopFinalTone();
         active = false;
         wave = null;
         ticksLeft = 0;
-        if (level != null) {
-            for (ServerPlayer player : level.players()) {
-                PixelStrikeNetwork.sendDamage(player, 0.0f);
-            }
-        }
+        clearPreviews();
     }
 
     public static boolean isActive() {
         return active;
+    }
+
+    static C4Wave wave() {
+        return wave;
     }
 
     static int totalTicks() { return totalTicks; }
@@ -108,13 +116,6 @@ public final class DemoC4 {
         ExplosionEngine.processPending();
         // 推进飞散方块（BlockDisplay，落地即消失）
         ExplosionEngine.tickFlying();
-
-        // 爆炸球由小到大扩散
-        if (animTicks > 0) {
-            animTicks--;
-            float progress = 1.0f - (float) animTicks / ANIM_TOTAL;
-            ExplosionEngine.spawnBall(level, center, ExplosionEngine.BREAK_RADIUS * progress);
-        }
 
         if (!active) {
             Defuse.refreshModel();
@@ -140,15 +141,13 @@ public final class DemoC4 {
         wave.advance(level, 12000);
         if (ticksLeft > 0 && (ticksLeft % 2 == 0 || ticksLeft == 1)) {
             for (ServerPlayer player : level.players()) {
-                PixelStrikeNetwork.sendDamage(player, wave.estimate(player));
+                var preview=previews.computeIfAbsent(player,p->new DamagePreview());
+                if(preview.update(wave.estimate(player),level.getGameTime()))
+                    PixelStrikeNetwork.sendDamage(player,preview.value());
             }
         }
 
-        if (ticksLeft > 0 && ticksLeft % ObjectiveTime.interval(ticksLeft)==0) {
-            level.playSound(null, center.x, center.y, center.z,
-                    SoundEvents.NOTE_BLOCK_HAT.value(), SoundSource.BLOCKS,
-                    2.0f, pitchFor(ticksLeft));
-        }
+        C4Sound.fuse(level,center,ticksLeft);
 
         if (ticksLeft <= 0) {
             detonate();
@@ -156,10 +155,10 @@ public final class DemoC4 {
     }
 
     private static void detonate() {
+        stopFinalTone();
         PixelStrike.LOGGER.info("C4 detonation afterDecision={}",RoundDemo.resultPhase());
         Defuse.end();
         active = false;
-        animTicks = ANIM_TOTAL;
 
         List<String> log = ExplosionEngine.newLog();
         ExplosionEngine.explode(level, center, log, wave);
@@ -167,7 +166,6 @@ public final class DemoC4 {
 
         // 回合结束冲击波独立于伤害和方块破坏。
         ExplosionEngine.spawnFlash(level, center);
-        ExplosionEngine.spawnBall(level, center, 1.5);
         PixelStrikeNetwork.sendExplosion(level, center, ExplosionEngine.BREAK_RADIUS);
 
         // 爆炸音效：爆炸 + 导管激活
@@ -177,21 +175,12 @@ public final class DemoC4 {
                 SoundEvents.CONDUIT_ACTIVATE, SoundSource.BLOCKS, 4.0f, 0.8f);
 
         // 爆炸后清掉血条预览
-        for (ServerPlayer player : level.players()) {
-            PixelStrikeNetwork.sendDamage(player, 0.0f);
-        }
+        clearPreviews();
 
         RoundDemo.finished(level,false);
         for (String line : log) {
             PixelStrike.LOGGER.info(line);
         }
-    }
-
-    /** 剩余越少，滴答越密。 */
-    /** 剩余越少，音调越高。 */
-    private static float pitchFor(int left) {
-        float progress = 1.0f - (float) left / totalTicks;
-        return 0.9f + progress * 0.9f;
     }
 
     public static String status() {

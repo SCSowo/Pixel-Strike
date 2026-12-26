@@ -6,7 +6,7 @@ public class RoundDemoTest {
     static RoundClock live() {
         var r=new RoundClock();
         r.begin();
-        for(int i=0;i<99;i++) r.tick(false,1,1);
+        for(int i=0;i<RoundClock.PREP-1;i++) r.tick(false,1,1);
         assert r.phase==READY;
         r.tick(false,1,1);
         assert r.phase==LIVE && r.remaining==2300;
@@ -17,7 +17,8 @@ public class RoundDemoTest {
         for(int i=0;i<RoundClock.PREP;i++)clock.tick(false,1,1);
         clock.decide(t ? CT_OUT : T_OUT);
         assert !clock.switchSides();
-        boolean half=clock.ctScore+clock.tScore==12;
+        int total=clock.ctScore+clock.tScore;
+        boolean half=total==12 || total==27;
         assert clock.halftime(false)==half && !clock.halftime(true);
         assert clock.combat(false)==(!half && !clock.finished());
         assert clock.pickupWindow(false,true)==(!half && !clock.finished());
@@ -46,20 +47,64 @@ public class RoundDemoTest {
             score(c,i<9);
             assert !c.switchSides() && !c.finished();
         }
-        assert c.decider();
-        score(c,true);
-        assert c.finished() && c.tScore==13 && c.ctScore==12;
+        assert c.overtime() && c.switched() && !c.matchPoint();
+        for(int i=0;i<3;i++) {
+            assert c.lastBeforeSwap()==(i==2);
+            score(c,true);
+            assert !c.finished();
+        }
+        assert c.matchPoint() && c.switchSides();
+        assert !c.switchSides() && !c.switched() && c.ctScore==15 && c.tScore==12;
+        score(c,false);
+        assert c.finished() && !c.draw() && c.tScore==12 && c.ctScore==16;
         c.begin();
         c.decide(T_OUT);
-        assert c.phase==RESULT && c.ctScore==12;
+        assert c.phase==RESULT && c.ctScore==16;
         var sweep=new RoundClock();
         for(int i=0;i<12;i++) score(sweep,true);
         assert sweep.switchSides();
         score(sweep,false);
         assert sweep.finished() && sweep.ctScore==13 && sweep.tScore==0;
     }
+    static void overtime() {
+        assert RoundClock.finished(13,11) && !RoundClock.finished(13,12);
+        assert RoundClock.finished(11,13) && !RoundClock.finished(12,13);
+        // Enumerate each six-round sequence by team, not by its current side.
+        for(int sequence=0;sequence<64;sequence++) {
+            var c=new RoundClock();
+            for(int n=1;n<=24;n++) {
+                assert c.switched()==RoundClock.swappedForRound(n);
+                score(c,n%2==0);
+                assert c.switchSides()==(n==12);
+            }
+            int a=12,b=12;
+            for(int i=0;i<6 && !c.finished();i++) {
+                assert c.overtime() && c.target()==16;
+                assert c.switched()==(i<3) && c.switched()==RoundClock.swappedForRound(25+i);
+                boolean winA=(sequence&(1<<i))!=0;
+                score(c,winA!=c.switched());
+                if(winA) a++; else b++;
+                assert c.switchSides()==(i==2);
+                assert (c.switched()?c.ctScore:c.tScore)==a;
+                assert (c.switched()?c.tScore:c.ctScore)==b;
+                assert c.draw()==(a==15 && b==15);
+                assert c.finished()==(a==16 || b==16 || a+b==30);
+            }
+            assert c.finished() && !c.surrender(true);
+            assert c.tScore+c.ctScore<=RoundClock.MAX_ROUNDS;
+            c.begin();
+            assert c.phase==RESULT;
+        }
+        var solo=new RoundClock(true);
+        solo.tScore=solo.ctScore=12;
+        solo.begin();
+        solo.phase=LIVE;
+        solo.decide(DEFUSED);
+        assert !solo.overtime() && !solo.draw() && solo.finished() && !solo.switchSides();
+    }
     public static void main(String[] args) {
         match();
+        overtime();
         for(var reason:RoundClock.Outcome.values()) {
             var round=live();
             round.decide(reason);
@@ -76,7 +121,19 @@ public class RoundDemoTest {
             assert shown==ObjectiveTime.seconds(ticks) && shown==1+(ticks-1)/20;
         }
         assert ObjectiveTime.seconds(0)==0;
-        assert ObjectiveTime.interval(201)==20 && ObjectiveTime.interval(200)==10;
+        assert !ObjectiveTime.pulse(0) && !ObjectiveTime.pulse(-1);
+        assert !ObjectiveTime.urgent(201) && ObjectiveTime.urgent(200) && ObjectiveTime.pulse(200);
+        assert !ObjectiveTime.urgent(0);
+        int previous=800;
+        for(int left=799;left>0;left--) if(ObjectiveTime.pulse(left)) {
+            assert previous-left==ObjectiveTime.interval(previous);
+            previous=left;
+        }
+        assert previous==ObjectiveTime.FINAL_TICKS && previous==30;
+        assert ObjectiveTime.pulse(33) && ObjectiveTime.pulse(30);
+        for(int left=29;left>=0;left--) assert !ObjectiveTime.pulse(left);
+        assert ObjectiveTime.interval(481)==20 && ObjectiveTime.interval(480)==15;
+        assert ObjectiveTime.interval(300)==10 && ObjectiveTime.interval(200)==8;
         assert ObjectiveTime.interval(100)==5 && ObjectiveTime.interval(60)==3;
         assert HoldClock.time(8375).equals("00:08.375");
         assert HoldClock.time(1).equals("00:00.001");

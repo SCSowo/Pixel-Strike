@@ -22,7 +22,7 @@ import java.util.*;
 @Mod.EventBusSubscriber(modid=PixelStrike.MOD_ID,value=Dist.CLIENT)
 public final class RadarView {
     private static final int PLANTED_C4=-1;
-    private record Dot(double x,double z,int kind,long tick,double height) {
+    private record Dot(double x,double z,int kind,long tick) {
         int alpha(float partial) {
             return (int)(255*Mth.clamp((24-(world.getGameTime()-tick+partial))/20f,0,1));
         }
@@ -40,9 +40,10 @@ public final class RadarView {
                 || Arena.inside(map.getIntArray("bounds"),pos,true);
     }
 
-    public static boolean groundGun(net.minecraft.world.entity.item.ItemEntity item) {
-        return world!=null && world==item.level() && world.getGameTime()-received<30
-                && loot.contains(item.getId()) && io.github.scsowo.pixelstrike.demo.RoundLoot.gun(item.getItem());
+    public static boolean groundEquipment(net.minecraft.world.entity.item.ItemEntity item) {
+        return world!=null && world==item.level() && (ShopScreen.paused() || world.getGameTime()-received<30)
+                && (io.github.scsowo.pixelstrike.demo.RoundLoot.temporary(item.getItem())
+                || loot.contains(item.getId()) && io.github.scsowo.pixelstrike.demo.RoundLoot.physical(item.getItem()));
     }
     private static final Set<Integer> loot=new HashSet<>();
     private static final Map<Integer,Dot> dots=new HashMap<>();
@@ -72,19 +73,36 @@ public final class RadarView {
         row=0;
     }
     public static void accept(CompoundTag n) {
-        if(n.getString("overlay").equals("utility")) {TacticalReplay.utility(n);UtilityView.accept(n);return;}
+        if(n.getString("overlay").equals("compact1")) {
+            PixelStrikeNetwork.CHANNEL.sendToServer(new ArenaPackets.Request("compact1",7,""));
+            return;
+        }
+        if(n.getString("overlay").equals("corpses")) {BodyView.accept(n);return;}
+        if(n.getString("overlay").equals("hands")) {ObjectiveHands.accept(n);return;}
+        if(n.getString("overlay").equals("utility")) {UtilityView.accept(n);return;}
         if(n.contains("overlay")) {MatchView.overlay(n);return;}
         var mc=Minecraft.getInstance();
         if(n.isEmpty() || mc.level==null || mc.player==null) {clear();UtilityView.clear();return;}
+        n=RadarFrames.restore(world==mc.level?map:null,n);
+        if(n==null) return;
         if(world!=mc.level || map==null || map.getBoolean("attack")!=n.getBoolean("attack")
                 || map.getBoolean("broadcast")!=n.getBoolean("broadcast")) {
             clear(); layout(mc,n);
         }
-        if (map!=null && n.getInt("round")!=map.getInt("round")) dots.clear();
+        if (map!=null && n.getInt("replayRound")!=map.getInt("replayRound")) dots.clear();
         received=world.getGameTime();
+        if(n.contains("clock")) {
+            var clock=io.github.scsowo.pixelstrike.demo.HudClock.read(n);
+            if(clock!=null) {
+                if(n.getBoolean("broadcast")) MatchView.clock(clock);
+                else ShopScreen.clock(clock);
+            }
+        }
         map=n;
         loot.clear();
         for (int id:n.getIntArray("loot")) loot.add(id);
+        if(n.contains("pickupC4")) loot.add(n.getInt("pickupC4"));
+        if(n.contains("carrierId")) dots.values().removeIf(d->d.kind==2);
         if(n.getBoolean("broadcast")) dots.clear();
         else dots.values().removeIf(d -> d.kind==0);
         if(!n.getBoolean("planted")) dots.remove(PLANTED_C4);
@@ -93,7 +111,12 @@ public final class RadarView {
         TacticalReplay.capture(n,left,top,size,received);
         for(int i=0;i<list.size();i++) {
             int[] d=list.getIntArray(i);
-            dots.put(d[0],new Dot(d[1]/8.0,d[2]/8.0,d[3],received,d.length>4?d[4]/8.0:Double.NaN));
+            dots.put(d[0],new Dot(d[1]/8.0,d[2]/8.0,d[3],received));
+        }
+        var deaths=n.getList("deaths",11);
+        for(int i=0;i<deaths.size();i++) {
+            int[] d=deaths.getIntArray(i);
+            if(d.length>0) dots.remove(d[0]);
         }
     }
 
@@ -109,7 +132,11 @@ public final class RadarView {
         for(int candidate:loot) {
             var e=world.getEntity(candidate);
             if(!(e instanceof net.minecraft.world.entity.item.ItemEntity item) || !e.isAlive()) continue;
+            if(map.getBoolean("attack") && item.getItem().is(net.minecraft.world.item.Items.SHEARS)) continue;
             if(map.getBoolean("equipmentOnly") && !io.github.scsowo.pixelstrike.demo.RoundLoot.resultEquipment(item.getItem())) continue;
+            if(!io.github.scsowo.pixelstrike.demo.RoundLoot.gun(item.getItem())
+                    && mc.player.getInventory().getFreeSlot()<0
+                    && mc.player.getInventory().getSlotWithRemainingSpace(item.getItem())<0) continue;
             var hit=e.getBoundingBox().inflate(.24).clip(eye,end);
             if(hit.isPresent() && eye.distanceToSqr(hit.get())<best) {
                 best=eye.distanceToSqr(hit.get());
@@ -141,11 +168,11 @@ public final class RadarView {
         if(e.phase!=TickEvent.Phase.END) return;
         var mc=Minecraft.getInstance();
         ShopScreen.tick(mc);
-        SpawnScreen.tickPreview(mc);
-        while(ArenaKeys.MENU.consumeClick()) if(mc.player!=null && mc.screen==null)
+        SpawnPanel.tickPreview(mc);
+        ZonePreview.tick(mc);
+        while(ArenaKeys.MENU.consumeClick()) if(mc.player!=null && mc.screen==null
+                && !SpawnPanel.resume(mc) && !ZonePreview.resume(mc))
             PixelStrikeNetwork.CHANNEL.sendToServer(new ArenaPackets.Request("open",0,""));
-        while(ArenaKeys.MANAGE.consumeClick()) if(mc.player!=null && mc.screen==null && !SpawnScreen.resume(mc))
-            PixelStrikeNetwork.CHANNEL.sendToServer(new ArenaPackets.Request("manage",0,""));
         if(world==null) return;
         if(world!=mc.level || (!ShopScreen.paused() && world.getGameTime()-received>30)) {clear();return;}
         var p=new BlockPos.MutableBlockPos();
@@ -165,25 +192,23 @@ public final class RadarView {
         dots.values().removeIf(d->world.getGameTime()-d.tick>=24);
     }
 
-    // Remote allies may no longer have a client entity. Use only the current team snapshot.
-    private static void remoteAllies(GuiGraphics g,Minecraft mc) {
-        if(map.getBoolean("broadcast") || mc.player.isSpectator() || !dots.containsKey(mc.player.getId())) return;
-        var cam=mc.gameRenderer.getMainCamera();
-        var inv=new org.joml.Quaternionf(cam.rotation()).conjugate();
-        for(var entry:dots.entrySet()) {
-            var d=entry.getValue();
-            if(d.kind!=0 || !Double.isFinite(d.height) || d.tick!=received || entry.getKey()==mc.player.getId()) continue;
-            var offset=new net.minecraft.world.phys.Vec3(d.x,d.height+2.2,d.z).subtract(cam.getPosition());
-            if(offset.lengthSqr()<60*60 && world.getEntity(entry.getKey())!=null) continue;
-            var v=offset.toVector3f().rotate(inv);
-            if(v.z>=-.1f) continue;
-            var projected=mc.gameRenderer.getProjectionMatrix(mc.options.fov().get()).transformProject(v);
-            if(Math.abs(projected.x)>.98 || Math.abs(projected.y)>.96) continue;
-            int px=(int)((1+projected.x)*g.guiWidth()/2),py=(int)((1-projected.y)*g.guiHeight()/2);
-            int ink=map.getBoolean("attack")?0xffff9bbf:0xff9cddff;
-            for(int j=0;j<4;j++) g.fill(px-3+j,py+j,px+4-j,py+j+1,ink);
+    private static void drawDeaths(GuiGraphics g,RadarWindow view,int x,int y,int selfX,int selfY) {
+        var deaths=map.getList("deaths",11);
+        for(int i=0;i<deaths.size();i++) {
+            int[] d=deaths.getIntArray(i);
+            if(d.length<4) continue;
+            var pos=view.edge(view.x(d[1]/8.0),view.y(d[2]/8.0),selfX-x,selfY-y,5);
+            int u=x+pos.x(),v=y+pos.y();
+            int color=d[3]==1 && !map.getBoolean("broadcast") ? 0xffff514d
+                    : (d[3]==0)==map.getBoolean("attack") ? 0xffff9bbf : 0xff9cddff;
+            for(int r=1;r>=0;r--) for(int k=-3;k<=3;k++) {
+                int ink=r==0?color:0xff101920;
+                g.fill(u+k-r,v+k-r,u+k+r+1,v+k+r+1,ink);
+                g.fill(u+k-r,v-k-r,u+k+r+1,v-k+r+1,ink);
+            }
         }
     }
+
     static void drawZones(GuiGraphics g,CompoundTag map,RadarWindow view,int x,int y,boolean large,int selfX,int selfY) {
         int w=view.pixels();
         var labels=new ArrayList<RadarWindow.Icon>(4);
@@ -223,12 +248,15 @@ public final class RadarView {
 
     @SubscribeEvent public static void draw(RenderGuiEvent.Post e) {
         var mc=Minecraft.getInstance();
-        if(world==null || world!=mc.level || mc.player==null || mc.options.hideGui || mc.screen!=null) return;
+        if(world==null || world!=mc.level || mc.player==null || mc.options.hideGui
+                || mc.screen!=null && !MatchView.held(mc)) return;
         GuiGraphics g=e.getGuiGraphics();
-        if(mc.screen==null && !MatchView.held(mc) && !MatchView.forced()) remoteAllies(g,mc);
         boolean large=map.getBoolean("broadcast") || MatchView.held(mc) || ArenaKeys.MAP.isDown();
         int w=Math.min(130,Math.min(g.guiHeight()/3,g.guiWidth()/4));
-        int x=7,y=23;
+        var vote=ShopScreen.ballot();
+        if(!large && vote!=null && vote.left())
+            w=Math.min(w,g.guiWidth()/2-(int)Math.ceil(SurrenderHud.EDGE*BoardLayout.playerScale(g.guiWidth(),g.guiHeight()))-13);
+        int x=7,y=ShopScreen.enrolled() && !large?BoardLayout.playerRadarY(g.guiWidth(),g.guiHeight(),w,ShopScreen.paused()):23;
         var broadcast=map.getBoolean("broadcast") && !MatchView.held(mc) && !MatchView.forced()
                 ?MatchView.broadcastLayout(g):null;
         if(broadcast!=null) {w=broadcast.radarSize();y=broadcast.radarY();}
@@ -241,31 +269,24 @@ public final class RadarView {
                 view.span(),view.span(),size,size);
         g.enableScissor(x,y,x+w,y+w);
         drawZones(g,map,view,x,y,large,selfX,selfY);
+        drawDeaths(g,view,x,y,selfX,selfY);
+        int carrier=map.getInt("carrierId");
         for(var entry:dots.entrySet()) {
             if(entry.getKey()==focus.getId() || entry.getKey()==PLANTED_C4) continue;
             Dot d=entry.getValue();
-            int u=x+view.x(d.x),v=y+view.y(d.z);
+            var pos=view.edge(view.x(d.x),view.y(d.z),selfX-x,selfY-y,4);
+            int u=x+pos.x(),v=y+pos.y();
             int alpha=d.alpha(mc.getFrameTime());
-            int col=d.kind==2 ? 0xffca42 : ((d.kind==0)==map.getBoolean("attack") ? 0xff9bbf : 0x9cddff);
-            if(!large && (u<x+4 || u>x+w-4 || v<y+4 || v>y+w-4)) {
-                var edge=view.edge(u-x,v-y,selfX-x,selfY-y,4);
-                int ex=x+edge.x(),ey=y+edge.y();
-                var pose=g.pose();
-                pose.pushPose();
-                pose.translate(ex,ey,0);
-                pose.mulPose(com.mojang.math.Axis.ZP.rotation((float)Math.atan2(v-selfY,u-selfX)));
-                for(int i=0;i<4;i++) g.fill(i-2,i-3,i-1,4-i,alpha<<24|col);
-                pose.popPose();
-                continue;
-            }
-            int r=d.kind==2 ? 3 : 2;
+            boolean bomb=d.kind==2 || entry.getKey()==carrier;
+            int col=bomb ? 0xffca42 : ((d.kind==0)==map.getBoolean("attack") ? 0xff9bbf : 0x9cddff);
+            int r=bomb ? 3 : 2;
             if(!large && d.kind==2 && Math.abs(selfX-u)<8 && Math.abs(selfY-v)<8) {
                 g.renderOutline(u-6,v-6,13,13,alpha<<24|col);
                 continue;
             }
             g.fill(u-r-1,v-r-1,u+r+1,v+r+1,alpha<<24|0x101920);
             g.fill(u-r,v-r,u+r,v+r,alpha<<24|col);
-            if(d.kind==2) g.fill(u-1,v-1,u+1,v+1,alpha<<24|0x412307);
+            if(bomb) g.fill(u-1,v-1,u+1,v+1,alpha<<24|0x412307);
         }
         // Draw the planted objective above other dots, then the focus arrow above its stem.
         boolean arrow=dots.containsKey(focus.getId());

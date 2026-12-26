@@ -23,6 +23,8 @@ public final class BlockSnapshot {
 
     private static final Map<ServerLevel, Map<BlockPos, Saved>> BLOCKS = new java.util.IdentityHashMap<>();
 
+    private static final Map<ServerLevel,RestoreQueue<BlockPos>> QUEUES=new java.util.IdentityHashMap<>();
+
     private BlockSnapshot() {
     }
 
@@ -31,7 +33,9 @@ public final class BlockSnapshot {
         var map=BLOCKS.computeIfAbsent(level,key->new LinkedHashMap<>());
         map.computeIfAbsent(pos.immutable(),key->{
             var entity=state.hasBlockEntity()?level.getBlockEntity(key):null;
-            return new Saved(state,entity==null?null:entity.saveWithFullMetadata());
+            var saved=new Saved(state,entity==null?null:entity.saveWithFullMetadata());
+            QUEUES.computeIfAbsent(level,l->new RestoreQueue<>()).add(key,entity!=null);
+            return saved;
         });
     }
 
@@ -52,13 +56,20 @@ public final class BlockSnapshot {
     public static int restore(ServerLevel level) {
         GlassRound.restore(level);
         int flying = clearFlyingEntities(level);
-        var saved=BLOCKS.getOrDefault(level, Map.of());
-        for(var entry:saved.entrySet())
-            level.setBlock(entry.getKey(),entry.getValue().state,TEMPORARY);
+        int count=BLOCKS.getOrDefault(level,Map.of()).size();
+        while(!restoreBatch(level,Integer.MAX_VALUE,Long.MAX_VALUE)) {}
+        return count+flying;
+    }
 
-        // Load inventories and sign text only when the entire supporting structure is back.
-        saved.forEach((pos,original)->{
-            if(original.data==null) return;
+    // Only the server thread edits blocks. A forced stop drains the same queue synchronously.
+    static boolean restoreBatch(ServerLevel level,int limit,long deadline) {
+        var queue=QUEUES.get(level);
+        if(queue==null) return true;
+        var saved=BLOCKS.get(level);
+        boolean done=queue.drain(limit,deadline,pos->{
+            level.setBlock(pos,saved.get(pos).state,TEMPORARY);
+        },pos->{
+            var original=saved.get(pos);
             var entity=level.getBlockEntity(pos);
             if(entity!=null && entity.getType().isValid(original.state)) {
                 entity.load(original.data);
@@ -66,8 +77,11 @@ public final class BlockSnapshot {
                 level.sendBlockUpdated(pos,original.state,original.state,Block.UPDATE_CLIENTS);
             }
         });
-        BLOCKS.remove(level);
-        return saved.size() + flying;
+        if(done) {
+            QUEUES.remove(level);
+            BLOCKS.remove(level);
+        }
+        return done;
     }
 
     /** 清掉所有带标记的 FallingBlockEntity，返回清理数量。 */
@@ -88,6 +102,7 @@ public final class BlockSnapshot {
     }
 
     public static void clear() {
+        QUEUES.clear();
         BLOCKS.clear();
     }
 }

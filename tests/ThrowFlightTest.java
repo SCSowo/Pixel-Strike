@@ -34,6 +34,13 @@ public class ThrowFlightTest {
         assert he.normal().equals(new Vec3(0,1,0));
         var fire=new ThrowFlight(FIRE,aim,down,ThrowFlightTest::floor,p->true,p->false);
         assert fire.advance()==DETONATE;
+        var skips=new ThrowFlight(SMOKE,new Vec3(0,1,0),new Vec3(.8,-.6,0),(a,b)->
+                b.y>0?clear(a,b):new BlockHitResult(a.lerp(b,a.y/(a.y-b.y)),Direction.UP,BlockPos.ZERO,false),
+                p->true,p->false);
+        var landing=skips.predictedEnd();
+        int hits=0;
+        while(skips.advance()==FLYING) if(skips.impact()) hits++;
+        assert hits>=3 && skips.age<SMOKE.fuse && skips.position().equals(landing) && skips.position().y<.05;
         var slow=new ThrowFlight(SMOKE,aim,down.scale(.1),ThrowFlightTest::floor,p->true,p->false);
         assert slow.advance()==DETONATE && !slow.impact();
         var smoke=new ThrowFlight(SMOKE,Vec3.ZERO,aim,ThrowFlightTest::clear,p->true,p->p.z>1.5);
@@ -43,6 +50,19 @@ public class ThrowFlightTest {
         var wall=new ThrowFlight(SMOKE,Vec3.ZERO,aim,(a,b)->
                 new BlockHitResult(aim.scale(.75),Direction.NORTH,BlockPos.ZERO,false),p->p.getZ()<1,p->false);
         assert wall.advance()==FLYING && wall.impact() && wall.velocity.z<0;
+        var bank=new ThrowFlight(FLASH,Vec3.ZERO,aim,(a,b)->b.z>2
+                ?new BlockHitResult(a.lerp(b,(2-a.z)/(b.z-a.z)),Direction.NORTH,BlockPos.ZERO,false)
+                :clear(a,b),p->true,p->false);
+        var plan=bank.preview();
+        assert plan.banked() && plan.ticks()==FLASH.fuse;
+        assert bank.age==0 && bank.position().equals(Vec3.ZERO);
+        for(int i=0;i<FLASH.fuse-5;i++) assert bank.advance()==FLYING;
+        assert bank.position().equals(plan.approach());
+        var incoming=bank.preview();
+        assert incoming.ticks()==5 && incoming.end().equals(plan.end());
+        assert bank.age==FLASH.fuse-5;
+        while(bank.advance()==FLYING) {}
+        assert bank.position().equals(incoming.end());
         assert wall.normal().equals(new Vec3(0,0,-1));
         var lost=new ThrowFlight(FLASH,Vec3.ZERO,aim,ThrowFlightTest::clear,p->p.getZ()<1,p->false);
         assert lost.predictedEnd()==null && lost.age==0;

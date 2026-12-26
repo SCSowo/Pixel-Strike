@@ -21,6 +21,7 @@
 - 所有玩家可见的文字由 SCSowo 定稿。
 - 代码里只放翻译 key，`zh_cn.json` 的 value 由 SCSowo 填写。
 - 临时占位文案不允许直接写死在 Java 里。
+- 更新说明参考 [v1.4.0 发布页](https://github.com/SCSowo/Pixel-Strike/releases/tag/v1.4.0)，用简短条目写玩家可以做什么、实际遇到的问题修复了什么。确需同步升级时在开头提醒。开发细节留在模块文档，Minecraft、Forge 版本和运行依赖由 README 说明。
 
 ## 视觉基调
 

@@ -1,0 +1,22 @@
+{
+  "c4.tick": {
+    "sounds": [
+      "pixelstrike:c4/tick"
+    ]
+  },
+  "c4.urgent": {
+    "sounds": [
+      "pixelstrike:c4/urgent"
+    ]
+  },
+  "c4.tap": {
+    "sounds": [
+      "pixelstrike:c4/tap"
+    ]
+  },
+  "c4.final": {
+    "sounds": [
+      "pixelstrike:c4/final"
+    ]
+  }
+}

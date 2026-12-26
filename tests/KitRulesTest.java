@@ -13,7 +13,9 @@ public class KitRulesTest {
         vest.absorb(200,false);
         assert vest.points==0 && !vest.helmet;
         var supply=KitRules.supply("tacz:glock_17");
-        assert supply.reserve()==60 && supply.remaining(60,59)==40;
+        assert supply.reserve()==60 && supply.remaining(60,59)==59;
+        assert supply.remaining(59,59)==59 && supply.remaining(59,60)==59;
+        assert supply.remaining(59,39)==39 && supply.remaining(2,-1)==0;
         assert supply.remaining(20,0)==0;
         assert KitRules.supply("other:unlisted")==null;
         System.out.println("Kit rules passed");

@@ -76,8 +76,8 @@ public final class MatchSupply {
         n.putInt(LIMIT,info.reserve());
         n.putInt(LAST,info.reserve());
     }
-    // A partial reload costs a whole spare. Interrupted animations consume nothing
-    // until TaCZ actually debits the reserve.
+    // TaCZ debits the rounds actually transferred, including a partial reload.
+    // Reject reserve increases until the next explicit round refill.
     static void tick(ItemStack s) {
         if(!tracked(s)) return;
         var n=s.getTag();
@@ -85,7 +85,7 @@ public final class MatchSupply {
         if(info==null) return;
         int before=n.getInt(LAST),after=n.getInt(POOL);
         if(after!=before) {
-            int left=after<before ? info.remaining(before,after) : before;
+            int left=info.remaining(before,after);
             n.putInt(LAST,left);
             n.putInt(POOL,left);
         }

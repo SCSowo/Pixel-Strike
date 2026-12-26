@@ -38,14 +38,14 @@ public final class Defuse {
     private static boolean valid(ServerPlayer player) {
         return player.serverLevel() == level && player.isAlive() && !player.isRemoved()
                 && !player.isSpectator() && !player.isPassenger() && RoundDemo.canDefuse(player)
-                && player.getEyePosition().distanceToSqr(modelCenter(DemoC4.center())) <= 4.5*4.5;
+                && player.getEyePosition().distanceToSqr(modelCenter(DemoC4.center())) <= BotTactics.DEFUSE_REACH*BotTactics.DEFUSE_REACH;
     }
 
     private static boolean aimed(ServerPlayer player) {
         var eye = player.getEyePosition();
         var box = bounds(DemoC4.center());
         if (box.contains(eye)) return true;
-        var hit = box.clip(eye,eye.add(player.getLookAngle().scale(4.5)));
+        var hit = box.clip(eye,eye.add(player.getLookAngle().scale(BotTactics.DEFUSE_REACH)));
         if (hit.isEmpty()) return false;
         return level.clip(new ClipContext(eye,hit.get(),ClipContext.Block.COLLIDER,
                 ClipContext.Fluid.NONE,player)).getType() == HitResult.Type.MISS;
@@ -58,17 +58,26 @@ public final class Defuse {
             else if (message.action() == ObjectivePackets.HOLD) clock.heartbeat();
             return;
         }
-        if (message.action() != ObjectivePackets.PRESS || owner != null || !valid(player) || !aimed(player)) return;
+        if (message.action() != ObjectivePackets.PRESS || player.isUsingItem() || owner != null || !valid(player) || !aimed(player)) return;
         owner = player;
         RoundDemo.attempt(player);
         clock.start(player.getOffhandItem().is(Items.SHEARS)
                 || player.getInventory().items.stream().anyMatch(stack -> stack.is(Items.SHEARS)));
-        C4Sound.defuse(level,0,clock.duration());
+        ObjectiveAction.start(player);
+        C4Sound.defuse(level);
         player.setSprinting(false);
         sync();
     }
 
+    static ObjectiveAction action(ServerPlayer p) {
+        return working(p)?new ObjectiveAction(clock.duration(),clock.progress()):null;
+    }
+
     static boolean working(ServerPlayer p) { return owner==p && clock.active(); }
+    static boolean humanWorking() {return owner!=null && clock.active() && valid(owner);}
+    static boolean humanCanFinish(int ticks) {
+        return humanWorking() && ticks>clock.duration()-clock.progress();
+    }
 
     private static void release() {
         owner = null;
@@ -89,7 +98,6 @@ public final class Defuse {
                 if (!done) sync();
                 return done;
             }
-            C4Sound.defuse(level,clock.progress(),clock.duration());
             owner.setSprinting(false);
         }
         if (DemoC4.ticksLeft() % 10 == 0) sync();
@@ -120,6 +128,7 @@ public final class Defuse {
         }
     }
 
+    static int generation() {return generation;}
     static void sync() { broadcast(DemoC4.ticksLeft()); }
 
     private static void broadcast(int ticks) {

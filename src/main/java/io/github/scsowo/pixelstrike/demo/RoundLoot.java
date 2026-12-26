@@ -51,36 +51,47 @@ public final class RoundLoot {
         return gun(stack) || stack.is(UTILITY) || stack.is(Items.SHEARS);
     }
 
-    private static int category(ItemStack s) {
+    // Zero-based slots shared with the spectator view of a bot's loadout.
+    static final int PRIMARY_SLOT=0, PISTOL_SLOT=1, KNIFE_SLOT=2, OBJECTIVE_SLOT=3, FIRST_UTILITY=4, FREE_SLOT=8;
+
+    private static int category(ItemStack s,boolean kitSlot) {
         if(s.isEmpty()) return -1;
-        if(current(s)) return 3;
-        if(gun(s)) return Shop.sidearm(s)?1:0;
-        if(blade(s)) return 2;
-        return s.is(UTILITY) || s.is(Items.SHEARS) ? 4 : -1;
+        if(current(s)) return OBJECTIVE_SLOT;
+        if(s.is(Items.SHEARS)) return kitSlot?OBJECTIVE_SLOT:FIRST_UTILITY;
+        if(gun(s)) return Shop.sidearm(s)?PISTOL_SLOT:PRIMARY_SLOT;
+        if(blade(s)) return KNIFE_SLOT;
+        return s.is(UTILITY) ? FIRST_UTILITY : -1;
     }
     // Move whole stacks only. Never discard personal items to make room.
     static void arrange(ServerPlayer p) {
         var inv=p.getInventory();
         var items=inv.items;
+        // Solo practice can have both objectives. The bomb takes priority until planted.
+        boolean kitSlot=!RoundDemo.attacker(p) || RoundDemo.soloMode() && !carries(p);
+        if(category(inv.offhand.get(0),kitSlot)==OBJECTIVE_SLOT && category(items.get(OBJECTIVE_SLOT),kitSlot)!=OBJECTIVE_SLOT) {
+            inv.offhand.set(0,items.set(OBJECTIVE_SLOT,inv.offhand.get(0)));
+            inv.setChanged();
+        }
         // An equipped match knife takes slot 3 even when a personal sword is already there.
         for(int i=0;i<items.size();i++) {
             var stack=items.get(i);
             if(Shop.issued(stack) && matchKnife(stack)) {
-                if(i!=2) {
-                    Collections.swap(items,2,i);
+                if(i!=KNIFE_SLOT) {
+                    Collections.swap(items,KNIFE_SLOT,i);
                     inv.setChanged();
                 }
                 break;
             }
         }
-        for(int dst=0;dst<8;dst++) {
-            int wanted=Math.min(dst,4);
-            if(category(items.get(dst))==wanted) continue;
+        for(int dst=0;dst<FREE_SLOT;dst++) {
+            int wanted=Math.min(dst,FIRST_UTILITY);
+            if(category(items.get(dst),kitSlot)==wanted) continue;
             int src=-1,empty=-1;
             for(int i=0;i<items.size();i++) {
-                if(i>=8 && items.get(i).isEmpty()) empty=i;
-                if(i==dst || (i<dst && category(items.get(i))==Math.min(i,4))) continue;
-                if(category(items.get(i))==wanted) { src=i; break; }
+                if(i>=FREE_SLOT && items.get(i).isEmpty()) empty=i;
+                int kind=category(items.get(i),kitSlot);
+                if(i==dst || (i<dst && kind==Math.min(i,FIRST_UTILITY))) continue;
+                if(kind==wanted) { src=i; break; }
             }
             if(src<0 && !items.get(dst).isEmpty()) src=empty;
             if(src>=0) {
@@ -125,13 +136,7 @@ public final class RoundLoot {
         ItemEntity best=null;
         double score=0;
         for(var e:moving.keySet()) {
-            if(!e.isAlive() || e.level()!=bot.level() || !e.onGround() || bot.distanceToSqr(e)>144) continue;
-            var gun=e.getItem();
-            if(!Shop.issued(gun) || Shop.stale(gun) || !gun(gun) || !Shop.botMayPickUp(bot.t,gun)) continue;
-            boolean pistol=Shop.sidearm(gun);
-            var old=pistol?bot.loadout.pistol():bot.loadout.primary();
-            double value=BotRules.upgrade(Shop.weaponValue(old),Shop.weaponValue(gun),pistol,
-                    !RoundDemo.resultPhase() && Shop.weaponValue(bot.loadout.primary())>0,bot.distanceTo(e));
+            double value=bot.upgradeScore(e);
             if(value>score && bot.hasLineOfSight(e)) {best=e;score=value;}
         }
         return best;
@@ -151,8 +156,20 @@ public final class RoundLoot {
         item.setUnlimitedLifetime();
         item.getPersistentData().putUUID(FLOOR,floorRound);
         item.getPersistentData().putLong("pixelstrike:safe",g.blockPosition().asLong());
-        world.addFreshEntity(item);
+        if(world.addFreshEntity(item)) dropped(g.getName().getString());
     }
+    private static ItemStack pending=ItemStack.EMPTY;
+    static void issuePending(ServerPlayer p) {
+        if(!RoundDemo.attacker(p) || !current(pending)) return;
+        var stack=pending;
+        pending=ItemStack.EMPTY;
+        if(p.getInventory().add(stack)) {
+            initialHolder=p.getUUID();
+            arrange(p);
+        }
+        else spawn(p,stack);
+    }
+
     static void start(ServerLevel level) {
         consume();
         clearFloor();
@@ -164,12 +181,13 @@ public final class RoundLoot {
         token=UUID.randomUUID();
         var stack=new ItemStack(PixelStrikeItems.C4.get());
         stack.getOrCreateTag().putUUID(TOKEN,token);
-        if(attackers.isEmpty()) { Guards.issue(stack); return; }
+        if(attackers.isEmpty()) { if(!Guards.issue(stack)) pending=stack; return; }
         Collections.shuffle(attackers);
         for (var p:attackers) {
             if(p.getInventory().getFreeSlot()<0) continue;
             if (p.getInventory().add(stack)) {
                 initialHolder=p.getUUID();
+                arrange(p);
                 return;
             }
         }
@@ -188,6 +206,7 @@ public final class RoundLoot {
         if (Shop.stale(cursor) || temporary(cursor) && !current(cursor)) p.containerMenu.setCarried(ItemStack.EMPTY);
     }
     static void consume() {
+        pending=ItemStack.EMPTY;
         initialHolder=null;
         token=null;
         if(world!=null) for(var p:world.players()) purge(p);
@@ -218,9 +237,9 @@ public final class RoundLoot {
                 io.github.scsowo.pixelstrike.network.ObjectivePackets.Kind.OBJECTIVE,
                 io.github.scsowo.pixelstrike.network.ObjectivePackets.Team.T,null).send(p);
     }
-    private static void dropped(ServerPlayer p) {
+    private static void dropped(String name) {
         for (var teammate:world.players()) if (RoundDemo.attacker(teammate))
-            notifyBomb(teammate,ui("drop",p.getGameProfile().getName()),false);
+            notifyBomb(teammate,ui("drop",name),false);
     }
 
     private static void launch(ServerPlayer p,ItemEntity e) {
@@ -231,7 +250,7 @@ public final class RoundLoot {
             e.setInvulnerable(true);
             e.setUnlimitedLifetime();
             e.getPersistentData().putLong("pixelstrike:safe",p.blockPosition().asLong());
-            dropped(p);
+            dropped(p.getGameProfile().getName());
         } else {
             e.getPersistentData().putBoolean(MANUAL,true);
             e.setNeverPickUp();
@@ -426,17 +445,25 @@ public final class RoundLoot {
         launch(p,item);
     }
 
+    private static boolean blockedKit(ServerPlayer p,ItemStack stack) {
+        if(!stack.is(Items.SHEARS) || !RoundDemo.participant(p)) return false;
+        if(!RoundDemo.soloMode() && RoundDemo.attacker(p)) return true;
+        var inv=p.getInventory();
+        for(int i=0;i<inv.getContainerSize();i++) if(inv.getItem(i).is(Items.SHEARS)) return true;
+        return false;
+    }
     @SubscribeEvent(priority=EventPriority.HIGHEST)
     public static void touch(EntityItemPickupEvent e) {
         if(!(e.getEntity() instanceof ServerPlayer p)) return;
         ItemEntity item=e.getItem();
+        if(blockedKit(p,item.getItem())) {e.setCanceled(true);return;}
         if(RoundDemo.participant(p) && !item.getPersistentData().hasUUID(FLOOR) && !current(item.getItem())) {
             e.setCanceled(true); return;
         }
         if (Shop.stale(item.getItem()) || RoundDemo.paused() && RoundDemo.participant(p)) { e.setCanceled(true); return; }
         if(temporary(item.getItem())) {
             var data=item.getPersistentData();
-            if(data.hasUUID(DROPPER) && data.getUUID(DROPPER).equals(p.getUUID())) {
+            if(picking!=item && data.hasUUID(DROPPER) && data.getUUID(DROPPER).equals(p.getUUID())) {
                 e.setCanceled(true);
                 return;
             }
@@ -449,18 +476,25 @@ public final class RoundLoot {
     public static void picked(PlayerEvent.ItemPickupEvent e) {
         if(e.getEntity() instanceof ServerPlayer p && !e.getStack().isEmpty()) BehaviorLog.event(p,"pickup",BehaviorLog.item(e.getStack()));
         if(e.getEntity() instanceof ServerPlayer p && RoundDemo.participant(p)) arrange(p);
-        if(e.getEntity() instanceof ServerPlayer p && current(e.getStack())) {
-            for (var teammate:world.players()) if (RoundDemo.attacker(teammate))
-                notifyBomb(teammate,teammate==p ? ui("got") :
-                        ui("pickup_team",p.getGameProfile().getName()),teammate==p);
-        }
+        if(e.getEntity() instanceof ServerPlayer p && current(e.getStack()))
+            recovered(p,p.getGameProfile().getName());
+    }
+
+    static void recovered(ServerPlayer holder,String name) {
+        for(var teammate:world.players()) if(RoundDemo.attacker(teammate))
+            notifyBomb(teammate,teammate==holder?ui("got"):ui("pickup_team",name),teammate==holder);
     }
 
     public static void pickup(ServerPlayer p,int id) {
         if(world!=p.serverLevel() || p.isUsingItem() || p.containerMenu!=p.inventoryMenu ||
                 !(world.getEntity(id) instanceof ItemEntity item) || !item.isAlive()
-                || !item.getPersistentData().getBoolean(MANUAL) || !moving.containsKey(item)) return;
-        if (!RoundDemo.canTakeLoot(p,resultEquipment(item.getItem())) || Shop.stale(item.getItem())) return;
+                || !moving.containsKey(item)) return;
+        boolean bomb=current(item.getItem());
+        if(bomb) {
+            if(!RoundDemo.attacker(p) || DemoC4.isActive() || carries(p)) return;
+        } else if(!item.getPersistentData().getBoolean(MANUAL)) return;
+        if (!RoundDemo.canTakeLoot(p,resultEquipment(item.getItem())) || Shop.stale(item.getItem())
+                || blockedKit(p,item.getItem())) return;
         Vec3 eye=p.getEyePosition();
         var box=item.getBoundingBox().inflate(.24);
         var hit=box.clip(eye,eye.add(p.getLookAngle().scale(3.5)));
@@ -477,7 +511,7 @@ public final class RoundLoot {
             item.playerTouch(p);
         } finally {
             picking=null;
-            if(item.isAlive()) item.setNeverPickUp();
+            if(!bomb && item.isAlive()) item.setNeverPickUp();
         }
     }
 
@@ -528,11 +562,15 @@ public final class RoundLoot {
         }
     }
 
-    // Only tracked match guns respond. Block cover stops the impulse.
+    public static boolean physical(ItemStack stack) {
+        return resultEquipment(stack) || temporary(stack);
+    }
+
+    // Only tracked match equipment responds. Block cover stops the impulse.
     public static void impulse(ServerLevel level,Vec3 origin,double radius,double strength) {
         if(world!=level || !(radius>0 && strength>0) || RoundDemo.paused()) return;
         for(var item:moving.keySet()) {
-            if(!item.isAlive() || !gun(item.getItem())) continue;
+            if(!item.isAlive() || !physical(item.getItem())) continue;
             var to=item.position().add(0,.12,0);
             var delta=to.subtract(origin);
             double distance=delta.length();

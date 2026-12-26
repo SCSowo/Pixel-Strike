@@ -74,22 +74,43 @@ public final class KnifeCombat {
         if(!aimed(p,target,stab?2.5:3)) return true;
 
         boolean behind=KnifeRules.behind(target.getX()-p.getX(),target.getZ()-p.getZ(),target.getYRot());
+        p.resetAttackStrengthTicker();
+        apply(p,target,stab,behind,last,now);
+        return true;
+    }
+
+    static boolean backstab(Guards.Guard bot,LivingEntity target) {
+        if(!RoundDemo.botPlay() || DemoC4.isActive() || !bot.isAlive() || !bot.canHit(target)
+                || !target.isAlive() || target.isSpectator() || target.level()!=bot.level()
+                || !RoundLoot.matchKnife(bot.getMainHandItem()) || ObjectiveAction.busy(bot)
+                || !KnifeRules.behind(target.getX()-bot.getX(),target.getZ()-bot.getZ(),target.getYRot())
+                || !RoundUtility.sees(bot,target.getEyePosition()) || !aimed(bot,target,2.5)) return false;
+        long now=bot.level().getGameTime();
+        var last=swings.get(bot.getUUID());
+        if(last!=null && !last.ready(now)) return false;
+        apply(bot,target,true,true,last,now);
+        return true;
+    }
+
+    static boolean knifeDamage(DamageSource source) {return source instanceof KnifeDamage;}
+
+    private static void apply(LivingEntity p,LivingEntity target,boolean stab,boolean behind,
+                              KnifeRules.Swing last,long now) {
         var vest=Shop.armor(target.getUUID());
         var hit=KnifeRules.hit(stab,behind,last!=null && last.combo(now),vest==null?0:vest.points);
         swings.put(p.getUUID(),new KnifeRules.Swing(now,stab));
-        p.resetAttackStrengthTicker();
         if(stab) p.swing(InteractionHand.MAIN_HAND,true);
         if(target.hurt(new KnifeDamage(p),hit.health(target.getMaxHealth()))) {
             if(vest!=null) vest.wear(hit.wear());
             p.level().playSound(null,target.blockPosition(),behind?SoundEvents.PLAYER_ATTACK_CRIT:
                     stab?SoundEvents.PLAYER_ATTACK_STRONG:SoundEvents.PLAYER_ATTACK_WEAK,SoundSource.PLAYERS,1,1);
         }
-        return true;
     }
 
-    private static boolean aimed(ServerPlayer p,LivingEntity target,double reach) {
+    private static boolean aimed(LivingEntity p,LivingEntity target,double reach) {
         var eye=p.getEyePosition();
-        var ray=p.getLookAngle().scale(reach);
+        var look=p instanceof Guards.Guard?net.minecraft.world.phys.Vec3.directionFromRotation(p.getXRot(),p.getYHeadRot()):p.getLookAngle();
+        var ray=look.scale(reach);
         var hit=ProjectileUtil.getEntityHitResult(p,eye,eye.add(ray),p.getBoundingBox().expandTowards(ray).inflate(1),
                 e->e.isPickable() && !e.isSpectator(),reach*reach);
         return hit!=null && hit.getEntity()==target && p.level().clip(new ClipContext(eye,hit.getLocation(),
@@ -99,7 +120,10 @@ public final class KnifeCombat {
     // Preserve player-attack attribution. KnifeRules handles armor and swing timing,
     // including the guards' cosmetic leather vests and simultaneous hits from different players.
     private static final class KnifeDamage extends DamageSource {
-        KnifeDamage(ServerPlayer p) {super(p.damageSources().playerAttack(p).typeHolder(),p);}
+        KnifeDamage(LivingEntity p) {
+            super((p instanceof ServerPlayer player?p.damageSources().playerAttack(player):p.damageSources().mobAttack(p)).typeHolder(),p);
+        }
+        @Override public boolean scalesWithDifficulty() {return false;}
         @Override public boolean is(TagKey<DamageType> tag) {
             return tag==DamageTypeTags.BYPASSES_ARMOR || tag==DamageTypeTags.BYPASSES_COOLDOWN || super.is(tag);
         }

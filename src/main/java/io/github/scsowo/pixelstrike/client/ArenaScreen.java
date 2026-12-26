@@ -1,6 +1,5 @@
 package io.github.scsowo.pixelstrike.client;
 
-import io.github.scsowo.pixelstrike.demo.Arena;
 import io.github.scsowo.pixelstrike.demo.SpawnPoints;
 import io.github.scsowo.pixelstrike.demo.BotRoster;
 import io.github.scsowo.pixelstrike.demo.MatchSeats;
@@ -8,23 +7,21 @@ import io.github.scsowo.pixelstrike.demo.Soundtrack;
 import io.github.scsowo.pixelstrike.network.*;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.*;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.nbt.*;
 import java.util.UUID;
 import static io.github.scsowo.pixelstrike.client.UiStyle.*;
 import net.minecraft.network.chat.Component;
 
-public class ArenaScreen extends Screen {
+public class ArenaScreen extends MenuPage {
     CompoundTag n;
     int slot;
-    private int x,y;
     static Component tr(String k,Object... args) { return Component.translatable("pixelstrike.menu."+k,args); }
     ArenaScreen(CompoundTag tag) { this(tag,tr("title")); }
     ArenaScreen(CompoundTag tag,Component title) {
         super(title);
         n=tag;
         slot=n.getInt("slot");
+        watching=n.getBoolean("active");
         teamPage=tag.getInt("seat")/MatchSeats.PAGE;
     }
     public static void open(CompoundTag n) {
@@ -35,6 +32,7 @@ public class ArenaScreen extends Screen {
             return;
         }
         var manager=ManagementScreen.owner(mc.screen);
+        if(ZonePreview.accept(mc,n) || SpawnPanel.accept(mc,n)) return;
         if("manage".equals(n.getString("msg"))) {
             if(mc.level!=null && mc.player!=null && n.getBoolean("op")
                     && (mc.screen==null || mc.screen instanceof ArenaScreen)) {
@@ -53,31 +51,43 @@ public class ArenaScreen extends Screen {
             if(mc.screen instanceof MapScreen picker) picker.accept(n);
             return;
         }
-        if("spawnPoll".equals(n.getString("msg"))) {
-            SpawnScreen.poll(n);
-            return;
-        }
-        if(n.contains(SpawnPoints.KEY,Tag.TAG_COMPOUND)) {
-            if(mc.screen instanceof SpawnScreen editor && editor.valid(n)) editor.refresh(n);
-            else if(mc.screen instanceof ManagementScreen a && a.openingSpawns
-                    && a.slot==n.getInt("slot") && a.edit()) {
-                a.openingSpawns=false;
-                mc.setScreen(new SpawnScreen(a,n));
+        if(n.contains("aiProfiles",Tag.TAG_COMPOUND)) {
+            if(manager!=null && manager.rules && !manager.mapSettings && manager.edit()
+                    && manager.slot==n.getInt("slot") && n.getBoolean("op") && !n.getBoolean("active")) {
+                if(mc.screen instanceof BotProfileScreen profiles) profiles.accept(n);
+                else if(mc.screen==manager && manager.openingProfiles) {
+                    manager.openingProfiles=false;
+                    mc.setScreen(new BotProfileScreen(manager,n));
+                }
             }
             return;
         }
+        if("spawnPoll".equals(n.getString("msg"))) {
+            SpawnPanel.poll(n);
+            return;
+        }
+        if(n.contains(SpawnPoints.KEY,Tag.TAG_COMPOUND)) {
+            if(mc.screen instanceof ManagementScreen a && a.points!=null && a.points.valid(n))
+                a.points.refresh(n);
+            return;
+        }
         if("poll".equals(n.getString("msg"))) {
-            SpawnScreen.poll(n);
+            SpawnPanel.poll(n);
             boolean lost=manager!=null && !n.getBoolean("op");
             boolean playing=n.getBoolean("active") && ShopScreen.enrolled();
-            if(lost || (manager!=null && n.getBoolean("active") && (mc.screen!=manager || manager.rules))
+            if(lost || (mc.screen instanceof ArenaScreen && manager==null && n.getBoolean("op"))
+                    || (manager!=null && n.getBoolean("active") && (manager.rules || mc.screen instanceof BotNameScreen || mc.screen instanceof PersonalScreen))
                     || (mc.screen instanceof MapScreen picker && !picker.refresh(n))
                     || (mc.screen instanceof BotNameScreen editor && !editor.valid(n))
-                    || (mc.screen instanceof SpawnScreen spawns && !spawns.valid(n))
+                    || (manager!=null && manager.points!=null && !manager.points.valid(n))
                     || (manager!=null && manager.rules && manager.slot!=n.getInt("slot"))) {
                 n.putString("msg","");
-                mc.setScreen(playing?null:lost?new ArenaScreen(n):next(n,manager));
-            } else if(mc.screen instanceof ArenaScreen a && !a.rules) {
+                mc.setScreen(playing?null:next(n,null));
+            } else if(mc.screen instanceof BotProfileScreen profiles) {
+                profiles.poll(n);
+            } else if(mc.screen instanceof ManagementScreen a && a.rules) {
+                a.refresh(n);
+            } else if(mc.screen instanceof ArenaScreen a) {
                 if(!a.n.getBoolean("active") && n.getBoolean("active") && ShopScreen.enrolled()) {
                     mc.setScreen(null); return;
                 }
@@ -90,43 +100,44 @@ public class ArenaScreen extends Screen {
             return;
         }
         if ("close".equals(n.getString("msg"))) {
-            if(mc.screen instanceof ArenaScreen || mc.screen instanceof MapScreen || manager!=null) mc.setScreen(null);
+            if(mc.screen instanceof ArenaScreen || mc.screen instanceof MapScreen || mc.screen instanceof ShopScreen || manager!=null) mc.setScreen(null);
         } else if(mc.level!=null) {
             mc.setScreen(next(n,manager));
         }
     }
     private static ArenaScreen next(CompoundTag n,ManagementScreen manager) {
-        if(manager==null || !n.getBoolean("op")) return new ArenaScreen(n);
-        ArenaScreen next=new ManagementScreen(n);
+        if(!n.getBoolean("op")) return new ArenaScreen(n);
+        ManagementScreen next=new ManagementScreen(n);
+        if(manager==null) return next;
         next.rules=manager.rules && next.edit();
+        next.mapSettings=next.rules && manager.mapSettings;
+        if(next.mapSettings && manager.slot==next.slot) next.selectZone(manager.selectedZone());
         if(next.casual()) next.teamPage=manager.teamPage;
         return next;
     }
     void request(String action,String value) {
         PixelStrikeNetwork.CHANNEL.sendToServer(new ArenaPackets.Request(action,slot,value));
     }
-    private void button(int dx,int dy,int w,Component text,Runnable r) {
-        addRenderableWidget(Button.builder(text,b->r.run()).bounds(x+dx,y+dy,w,17).build());
-    }
-    private void action(int dx,int dy,int w,String key) {
-        button(dx,dy,w,tr(key),()->request(key,""));
-    }
     boolean edit() { return this instanceof ManagementScreen && n.getBoolean("op") && !n.getBoolean("active"); }
     private boolean naming() { return edit() && n.contains("lineups",Tag.TAG_LIST); }
-    boolean rules,openingSpawns;
+    boolean rules,mapSettings;
     private boolean musicOpen;
     private int age;
     private record Hit(int x,int y,int w,int h,Runnable action) {}
     private final java.util.List<Hit> hits=new java.util.ArrayList<>();
-    private static final int W=550,H=268;
     private int viewerPage;
+    private boolean watching;
+    private final RoomMaps roomMaps=new RoomMaps();
     int teamPage;
     boolean casual() {return n.getInt("teamSize")==MatchSeats.CASUAL;}
-    private float scale;
     private double mouseX,mouseY;
-    void page(boolean settings) {
+    int limit(int side) {
+        String key=side==0?"tLimit":"ctLimit";
+        return n.contains(key)?n.getInt(key):casual()?10:5;
+    }
+    void page(boolean settings,boolean map) {
         rules=settings;
-        openingSpawns=false;
+        mapSettings=map;
         hits.clear();
         n.putString("msg","");
         rebuildWidgets();
@@ -139,100 +150,10 @@ public class ArenaScreen extends Screen {
     }
     protected void init() {
         hits.clear();
-        scale=Math.min(1.35f,Math.min((width-12f)/W,(height-12f)/H));
-        if(!rules) return;
-        x=width/2-151;
-        y=height/2-114;
-        button(6,24,90,tr("spawn_back"),()->page(false));
-        action(6,48,32,"prev");
-        action(112,48,32,"next");
-        if(n.contains("maps",Tag.TAG_LIST))
-            button(148,48,148,tr("maps"),()->minecraft.setScreen(new MapScreen(n,this)));
-        else button(148,48,148,tr("done"),()->page(false));
-        if(slot==0) return;
-        if(n.getBoolean("editSpawns")) button(148,24,148,tr("spawns"),this::spawns);
-        var name=new EditBox(font,x+7,y+70,136,15,tr("name"));
-        name.setMaxLength(32);
-        name.setValue(n.getString("name"));
-        addRenderableWidget(name);
-        button(148,69,68,tr("name"),()->request("name",name.getValue()));
-        action(220,69,76,"import");
-        action(6,90,138,"corner");
-        action(148,90,148,"unbound");
-        for(int i=0;i<5;i++) {
-            String key=Arena.KEYS[i];
-            int row=111+i*19;
-            if(i<4) button(150,row,70,tr("set"),()->request("set",key));
-            button(223,row,73,tr("finish"),()->request("finish",key));
-        }
     }
-    public void render(GuiGraphics g,int mx,int my,float partial) {
-        renderBackground(g);
-        if(!rules) { room(g,mx,my);return; }
-        int h=228;
-        g.fillGradient(x,y,x+302,y+h,0xf21a2532,0xf210151f);
-        g.fill(x,y,x+302,y+1,ACCENT);
-        g.drawString(font,tr("rules"),x+8,y+9,0xffffff,false);
-        g.drawString(font,tr("side",n.getString("team")),x+205,y+9,0xb7cadd,false);
-        if(edit()) {
-            g.drawCenteredString(font,tr("slot",slot),x+75,y+53,0xffffff);
-            if (slot==0) g.drawCenteredString(font,tr("manual"),x+151,y+98,0x9cddff);
-            else for(int i=0;i<5;i++) {
-                String k=Arena.KEYS[i];
-                int[] q=n.getIntArray(k);
-                int row=y+116+i*19;
-                g.drawString(font,tr(k),x+7,row,q.length==6?0x9cddff:0xb7cadd,false);
-                if(q.length==6) {
-                    String center=((q[0]+q[1])>>1)+" "+((q[2]+q[3])>>1)+" "+((q[4]+q[5])>>1);
-                    g.drawString(font,font.plainSubstrByWidth(center,94),x+51,row,0xdce5ee,false);
-                    if(mx>=x+5 && mx<x+148 && my>=row-3 && my<row+13)
-                        g.renderTooltip(font,Component.literal(java.util.Arrays.toString(q)),mx,my);
-                }
-            }
-        } else g.drawCenteredString(font,tr("map",slot,n.getString("name")),x+151,y+53,0xe5ecff);
-        String msg=n.getString("msg");
-        if (!msg.isEmpty()) g.drawCenteredString(font,tr(msg),x+151,y+h-12,0xffdf99);
-        else if(edit() && slot>0 && minecraft.player!=null) {
-            var here=minecraft.player.blockPosition();
-            var first=n.contains("corner")?net.minecraft.core.BlockPos.of(n.getLong("corner")):here;
-            var q=Arena.zone(first,here);
-            String dims=(q[1]-q[0]+1)+" × "+(q[3]-q[2]+1)+" × "+(q[5]-q[4]+1);
-            String end=here.toShortString();
-            g.drawCenteredString(font,n.contains("corner") ? first.toShortString()+" → "+end+"    "+dims : end,
-                    x+151,y+h-12,Arena.valid(q,true)?0x9cddff:0xff8989);
-            if(x>118 || width-x-302>118) zonePreview(g,q,x>118?x-116:x+306,y+55);
-        }
-        super.render(g,mx,my,partial);
-        if(edit() && slot>0 && minecraft.player!=null && x<=118 && mx>=x+6 && mx<x+144 && my>=y+90 && my<y+107) {
-            var pos=minecraft.player.blockPosition();
-            zonePreview(g,Arena.zone(n.contains("corner")?net.minecraft.core.BlockPos.of(n.getLong("corner")):pos,pos),x+157,y+98);
-        }
-    }
-    private void zonePreview(GuiGraphics g,int[] candidate,int px,int py) {
-        int minX=candidate[0],maxX=candidate[1],minZ=candidate[4],maxZ=candidate[5];
-        for(String id:Arena.KEYS) {
-            int[] a=n.getIntArray(id);
-            if(a.length!=6) continue;
-            minX=Math.min(minX,a[0]);maxX=Math.max(maxX,a[1]);
-            minZ=Math.min(minZ,a[4]);maxZ=Math.max(maxZ,a[5]);
-        }
-        double scale=100.0/Math.max(1.0+maxX-minX,1.0+maxZ-minZ);
-        g.fill(px,py,px+112,py+112,0xf0111924);
-        for(int i=4;i>=-1;i--) {
-            var a=i<0?candidate:n.getIntArray(Arena.KEYS[i]);
-            if(a.length!=6) continue;
-            int color=switch(i){case 0->T;case 1->CT;case 2,3->0xffffcf74;case 4->0xff637589;default->0xff87f1bd;};
-            int u=px+6+(int)((a[0]-minX)*scale),v=py+6+(int)((a[4]-minZ)*scale);
-            int w=Math.max(2,(int)((a[1]-a[0]+1)*scale)),h=Math.max(2,(int)((a[5]-a[4]+1)*scale));
-            g.fill(u,v,u+w,v+h,0x33000000|(color&0xffffff));
-            g.renderOutline(u,v,w,h,color|0xff000000);
-            if(i>=0 && i<4) g.drawCenteredString(font,Arena.KEYS[i].toUpperCase(java.util.Locale.ROOT),u+w/2,v+h/2-4,color);
-        }
-    }
-    void spawns() {
-        if(!edit() || !n.getBoolean("editSpawns") || openingSpawns) return;
-        openingSpawns=true;
-        request("spawnList","");
+    @Override void renderPage(GuiGraphics g,int mx,int my,float partial) {
+        if(rules) {super.renderPage(g,mx,my,partial);return;}
+        room(g,mx,my);
     }
     boolean hover(int x,int y,int w,int h) {
         return mouseX>=x && mouseX<x+w && mouseY>=y && mouseY<y+h;
@@ -241,57 +162,65 @@ public class ArenaScreen extends Screen {
         hits.add(new Hit(x,y,w,h,action));
     }
     void chip(GuiGraphics g,int x,int y,int w,String key,int color,Runnable fn) {
-        boolean over=hover(x,y,w,19);
         boolean primary=key.equals("start") || key.equals("practice") || key.equals("stop");
-        g.fill(x,y,x+w,y+19,primary?(over?0xffffffff:color):(over?0xff443d60:0xff242e40));
-        g.drawCenteredString(font,key.equals("edit")?GunEditor.text(key):tr(key),x+w/2,y+6,primary?0x101b28:color);
-        hits.add(new Hit(x,y,w,19,fn));
+        var label=key.equals("edit")?GunEditor.text(key):tr(key);
+        buttonLabel(g,x,y,w,label,color,primary,fn);
+    }
+    void buttonLabel(GuiGraphics g,int x,int y,int w,Component label,int color,boolean primary,Runnable fn) {
+        boolean over=fn!=null && hover(x,y,w,20);
+        g.fill(x,y,x+w,y+20,primary?(over?WHITE:color):(over?0xff443d60:0xff242e40));
+        float size=Math.min(1,(w-4f)/Math.max(1,font.width(label)));
+        g.pose().pushPose();
+        g.pose().translate(x+w/2.0,y+10,0);
+        g.pose().scale(size,size,1);
+        g.drawCenteredString(font,label,0,-4,primary?0x101b28:color);
+        g.pose().popPose();
+        if(fn!=null) hit(x,y,w,20,fn);
     }
     private void row(GuiGraphics g,int x,int y,int number,UUID id,String name,boolean over) {
         boolean self=minecraft.player.getUUID().equals(id);
-        g.fill(x,y,x+170,y+25,self?SELECTED:over?0xff302e48:id==null?0xff141d2b:0xff1e293a);
-        if(self || over) g.fill(x,y,x+2,y+25,ACCENT);
-        g.drawString(font,(number<10?"0":"")+number,x+6,y+9,0x8292a8,false);
+        g.fill(x,y,x+170,y+30,self?SELECTED:over?0xff302e48:id==null?0xff141d2b:0xff1e293a);
+        if(self || over) g.fill(x,y,x+2,y+30,ACCENT);
+        g.drawString(font,(number<10?"0":"")+number,x+6,y+11,0x8292a8,false);
         if(id==null) return;
-        MatchView.face(g,minecraft,id,x+24,y+4,17);
-        g.drawString(font,font.plainSubstrByWidth(name,self?95:118),x+47,y+9,WHITE,false);
-        if(self) g.drawString(font,tr("me"),x+147,y+9,ACCENT,false);
+        MatchView.face(g,minecraft,id,x+24,y+6,17);
+        g.drawString(font,MapScreen.shorten(font,name,self?111-font.width(tr("me")):117),x+47,y+11,WHITE,false);
+        if(self) g.drawString(font,tr("me"),x+164-font.width(tr("me")),y+11,ACCENT,false);
     }
 
     private void seat(GuiGraphics g,int i,int x,int y) {
         var id=n.hasUUID("u"+i)?n.getUUID("u"+i):null;
         boolean bot=id!=null && n.getBoolean("bot"+i);
         boolean free=id==null && !n.getBoolean("active");
-        boolean over=free && !edit() && hover(x,y,170,25);
+        int seatWidth=edit()?111:170;
+        boolean over=free && hover(x,y,seatWidth,30);
         row(g,x,y,MatchSeats.number(i),id,bot?"":n.getString("p"+i),over);
         if(bot) {
             int level=n.getInt(n.contains("skill"+i)?"skill"+i:"skill");
             String label=BotRoster.label(n.getString("p"+i),n.getInt("number"+i));
             if(edit()) {
-                if(hover(x+44,y+1,64,23)) g.fill(x+44,y+1,x+108,y+24,0xff443d60);
-                hits.add(new Hit(x+44,y+1,64,23,()->request("skill",id.toString().replace("-",""))));
-                if(naming()) chip(g,x+110,y+3,33,"edit",ACCENT,()->minecraft.setScreen(new BotNameScreen(this,n,i,false)));
-                chip(g,x+146,y+3,20,"minus",T,()->request("bot","-"+i));
+                if(hover(x+44,y+3,64,23)) g.fill(x+44,y+3,x+108,y+26,0xff443d60);
+                hits.add(new Hit(x+44,y+3,64,23,()->request("skill",id.toString().replace("-",""))));
+                if(naming()) chip(g,x+110,y+5,33,"edit",ACCENT,()->minecraft.setScreen(new BotNameScreen(this,n,i,false)));
+                chip(g,x+146,y+5,20,"minus",T,()->request("bot","-"+i));
             }
-            int limit=edit()?60:118;
-            g.drawString(font,font.plainSubstrByWidth(label,limit),x+47,y+3,WHITE,false);
-            g.drawString(font,tr("skill"+level).getString()+(edit()?" >":""),x+47,y+14,edit()?ACCENT:MUTED,false);
+            int limit=edit()?60:117;
+            if(!edit()) g.drawString(font,"AI",x+150,y+17,MUTED,false);
+            g.drawString(font,font.plainSubstrByWidth(label,limit),x+47,y+5,WHITE,false);
+            g.drawString(font,tr("skill"+level).getString()+(edit()?" >":""),x+47,y+17,edit()?ACCENT:MUTED,false);
             if(!musicOpen && font.width(label)>limit && hover(x+44,y,limit+4,25))
                 g.renderTooltip(font,Component.literal(label),(int)mouseX,(int)mouseY);
         } else if(free) {
-            if(edit()) {
-                chip(g,x+46,y+3,120,"add",ACCENT,()->request("bot","+"+i));
-                return;
-            }
-            g.drawCenteredString(font,over?tr("take"):Component.literal("+"),x+85,y+9,over?ACCENT:0x647c97);
-            hits.add(new Hit(x,y,170,25,()->PixelStrikeNetwork.CHANNEL.sendToServer(new ArenaPackets.Request("seat",i,""))));
+            if(edit()) chip(g,x+113,y+5,53,"add",ACCENT,()->request("bot","+"+i));
+            g.drawCenteredString(font,Component.literal("+  ").append(tr("take")),x+seatWidth/2+6,y+11,over?ACCENT:MUTED);
+            hit(x,y,seatWidth,30,()->PixelStrikeNetwork.CHANNEL.sendToServer(new ArenaPackets.Request("seat",i,"")));
         }
     }
 
     void header(GuiGraphics g,int x,String label,int color) {
-        g.fill(x,45,x+170,65,(color&0xffffff)|0x23000000);
-        g.fill(x,45,x+2,65,color);
-        g.drawString(font,label,x+8,51,color,false);
+        g.fill(x,48,x+170,68,(color&0xffffff)|0x23000000);
+        g.fill(x,48,x+2,68,color);
+        g.drawString(font,label,x+8,54,color,false);
     }
 
     private void spectators(GuiGraphics g,int x) {
@@ -299,31 +228,33 @@ public class ArenaScreen extends Screen {
         var ids=n.getList("benchIds",Tag.TAG_INT_ARRAY);
         int last=Math.max(0,(names.size()-1)/5);
         viewerPage=Math.min(viewerPage,last);
-        header(g,x,tr("bench",names.size()).getString(),MUTED);
-        if(viewerPage>0) chip(g,x+126,45,20,"prev",ACCENT,()->viewerPage--);
-        if(viewerPage<last) chip(g,x+149,45,20,"next",ACCENT,()->viewerPage++);
-        for(int i=0;i<5;i++) {
+        if(last>0) {
+            if(viewerPage>0) chip(g,x,FOOTER,32,"prev",ACCENT,()->viewerPage--);
+            g.drawCenteredString(font,(viewerPage+1)+" / "+(last+1),x+85,FOOTER+6,MUTED);
+            if(viewerPage<last) chip(g,x+138,FOOTER,32,"next",ACCENT,()->viewerPage++);
+        }
+        for(int i=0;i<5 && viewerPage*5+i<names.size();i++) {
             int j=viewerPage*5+i;
             UUID id=null;
-            String name=j<names.size()?names.getString(j):"";
+            String name=names.getString(j);
             if(j<ids.size() && ids.getIntArray(j).length==4) id=NbtUtils.loadUUID(ids.get(j));
             else if(!name.isEmpty()) {
                 var info=minecraft.getConnection().getPlayerInfo(name);
                 id=info==null?net.minecraft.core.UUIDUtil.createOfflinePlayerUUID(name):info.getProfile().getId();
             }
-            row(g,x,69+28*i,j+1,id,name,false);
+            row(g,x,76+36*i,j+1,id,name,false);
         }
     }
 
-    private void musicPicker(GuiGraphics g) {
-        int x=279,y=225,w=102;
+    private void musicPicker(GuiGraphics g,int x,int w) {
+        int y=FOOTER;
         var current=Soundtrack.read(n);
-        g.fill(x,y,x+w,y+19,musicOpen?SELECTED:hover(x,y,w,19)?0xff443d60:0xff242e40);
-        disc(g,current,x+5,y+1);
-        g.drawCenteredString(font,tr("musicKit"),x+54,y+6,ACCENT);
+        g.fill(x,y,x+w,y+20,musicOpen?SELECTED:hover(x,y,w,20)?0xff443d60:0xff242e40);
+        if(w>=91) disc(g,current,x+5,y+1);
+        g.drawCenteredString(font,tr("musicKit"),x+w/2+(w>=91?3:-4),y+6,ACCENT);
         g.drawString(font,musicOpen?"−":"+",x+w-14,y+6,ACCENT,false);
         if(!musicOpen) {
-            hits.add(new Hit(x,y,w,19,()->musicOpen=true));
+            hit(x,y,w,20,()->musicOpen=true);
             return;
         }
 
@@ -331,6 +262,7 @@ public class ArenaScreen extends Screen {
         hits.clear();
         var kits=Soundtrack.choices(n);
         int width=250,first=y-5-kits.size()*24;
+        x=Math.min(x,W-12-width);
         // Seat text and player heads render above a fill at the room's depth.
         g.pose().pushPose();
         g.pose().translate(0,0,220);
@@ -353,18 +285,16 @@ public class ArenaScreen extends Screen {
 
     private void room(GuiGraphics g,int mx,int my) {
         hits.clear();
-        var pose=g.pose();
-        pose.pushPose();
-        float ox=(width-W*scale)/2,oy=(height-H*scale)/2;
-        pose.translate(ox,oy,0);
-        pose.scale(scale,scale,1);
-        mouseX=(mx-ox)/scale; mouseY=(my-oy)/scale;
+        mouseX=mx;mouseY=my;
         boolean active=n.getBoolean("active");
-        g.fillGradient(0,0,W,H,0xfa172132,0xfa0c111c);
-        g.fill(0,0,W,1,ACCENT);
+        String local=io.github.scsowo.pixelstrike.PixelStrike.BUILD;
+        String remote=n.getString("serverBuild");
+        boolean mismatch=!remote.isBlank() && !remote.equals(local);
+        String msg=n.getString("msg");
         UiStyle.logo(g,12,7,28);
         g.drawString(font,"PIXEL STRIKE",46,10,WHITE,false);
         g.drawString(font,this instanceof ManagementScreen?title:tr(active?"live":"room"),46,23,ACCENT,false);
+        g.fill(12,40,538,41,0xff36485f);
         g.fill(140,10,141,33,0xff36485f);
         g.drawString(font,tr("slot",slot),153,10,MUTED,false);
         if(n.contains("teamSize"))
@@ -379,60 +309,111 @@ public class ArenaScreen extends Screen {
         } else teamPage=0;
         for(int k=0;k<2;k++) {
             int x=12+178*k,side=n.getBoolean("swapped")?1-k:k;
-            int first=teamPage*MatchSeats.PAGE+side*MatchSeats.COMPETITIVE;
+            int first=(limit(side)>5?teamPage:0)*MatchSeats.PAGE+side*MatchSeats.COMPETITIVE;
             int color=side==0?T:CT;
             header(g,x,(k==0?ReviewStats.Team.A:ReviewStats.Team.B).label(),color);
             if(naming()) for(int i=first;i<first+MatchSeats.COMPETITIVE;i++) if(n.getBoolean("bot"+i)) {
                 int anchor=i;
-                chip(g,x+54,45,64,"botPool",ACCENT,
+                chip(g,x+54,48,64,"botPool",ACCENT,
                         ()->minecraft.setScreen(new BotNameScreen(this,n,anchor,true)));
                 break;
             }
-            String total=n.getInt(side==0?"nt":"nc")+" / "+(casual()?MatchSeats.CASUAL:MatchSeats.COMPETITIVE);
-            g.drawString(font,total,x+164-font.width(total),51,color,false);
-            for(int i=0;i<MatchSeats.COMPETITIVE;i++) seat(g,first+i,x,69+28*i);
+            String total=n.getInt(side==0?"nt":"nc")+" / "+limit(side);
+            g.drawString(font,total,x+164-font.width(total),54,color,false);
+            for(int i=0;i<MatchSeats.COMPETITIVE && MatchSeats.number(first+i)<=limit(side);i++) seat(g,first+i,x,76+36*i);
         }
-        g.fill(12,215,W-12,216,0xff30394b);
+        g.fill(12,256,W-12,257,0xff30394b);
         controls(g,active);
-        String msg=n.getString("msg");
-        if(!msg.isEmpty()) g.drawCenteredString(font,tr(msg),W/2,254,0xffd895);
-
-        String local=io.github.scsowo.pixelstrike.PixelStrike.BUILD;
-        String remote=n.getString("serverBuild");
-        boolean mismatch=!remote.isBlank() && !remote.equals(local);
-        g.drawString(font,"CLIENT  "+font.plainSubstrByWidth(local,80),12,254,0x8fa7bc,false);
-        String server="SERVER  "+font.plainSubstrByWidth(remote.isBlank()?"—":remote,80);
-        g.drawString(font,server,W-12-font.width(server),254,mismatch?0xffc367:0x8fa7bc,false);
-        pose.popPose();
-    }
-    void controls(GuiGraphics g,boolean active) {
-        if(n.contains("maps",Tag.TAG_LIST))
-            chip(g,457,12,81,"maps",ACCENT,()->minecraft.setScreen(new MapScreen(n,this)));
-        spectators(g,368);
-        if(!active) {
-            if(!"-".equals(n.getString("team"))) chip(g,12,225,81,"leave",T,()->request("leave",""));
-            chip(g,101,225,81,"loadout",ACCENT,()->PersonalScreen.load("CT".equals(n.getString("team"))?30:0,""));
-            if(n.getBoolean("records")) chip(g,190,225,81,"review",ACCENT,()->request("records",""));
-            if(n.getBoolean("roomRecords")) {
-                g.fill(389,225,538,244,hover(389,225,149,19)?0xff443d60:0xff242e40);
-                g.drawCenteredString(font,tr("room").getString()+" / "+tr("review").getString(),463,231,ACCENT);
-                hit(389,225,149,19,()->request("roomRecords",""));
-            } else if(!n.getBoolean("records") && MatchView.reviewable()) chip(g,190,225,81,"review",ACCENT,()->MatchView.review(this));
-        } else if(ShopScreen.enrolled()) chip(g,12,225,95,"shop",ACCENT,()->request("shop",""));
-        if(n.contains("nevada")) musicPicker(g);
-    }
-    @Override public boolean keyPressed(int key,int scan,int modifiers) {
-        if(!rules && !ArenaKeys.MANAGE.isUnbound() && ArenaKeys.MANAGE.matches(key,scan)) {
-            if(this instanceof ManagementScreen) onClose();
-            else if(n.getBoolean("op")) request("manage","");
-            return true;
+        if(!msg.isEmpty()) g.drawCenteredString(font,tr(msg),W/2,291,0xffd895);
+        if(mismatch) {
+            g.drawString(font,"CLIENT  "+font.plainSubstrByWidth(local,80),12,291,MUTED,false);
+            String server="SERVER  "+font.plainSubstrByWidth(remote,80);
+            g.drawString(font,server,W-12-font.width(server),291,0xffc367,false);
         }
-        return super.keyPressed(key,scan,modifiers);
+    }
+
+    static final int FOOTER=264;
+
+    private void tab(GuiGraphics g,int x,Component label,boolean bench) {
+        boolean selected=watching==bench;
+        boolean over=hover(x,48,83,20);
+        g.fill(x,48,x+83,68,selected?SELECTED:over?0xff304059:0xff1e293a);
+        if(selected) g.fill(x,66,x+83,68,ACCENT);
+        g.drawCenteredString(font,MapScreen.shorten(font,label.getString(),79),x+41,54,selected?WHITE:MUTED);
+        hit(x,48,83,20,()->watching=bench);
+    }
+
+    private record Control(String key,int color,Runnable click) {}
+    static void voteSurrender(int revision,String action) {
+        PixelStrikeNetwork.CHANNEL.sendToServer(new ArenaPackets.Request("surrender",revision,action));
+        if(Minecraft.getInstance().screen instanceof ArenaScreen room) room.onClose();
+    }
+    private void surrender(GuiGraphics g) {
+        int id=n.getInt("surrenderId");
+        if(!n.contains("surrenderTime")) {
+            buttonLabel(g,368,FOOTER,170,tr("surrenderStart"),WARNING,false,()->voteSurrender(id,"start"));
+            return;
+        }
+        var tally=tr("surrender").copy().append("  "+n.getInt("surrenderYes")+"/"+n.getInt("surrenderNeed")
+                +"  "+n.getInt("surrenderTime")+"s");
+        g.drawCenteredString(font,MapScreen.shorten(font,tally.getString(),166),275,FOOTER+6,WHITE);
+        if(n.getBoolean("surrenderVoted")) buttonLabel(g,368,FOOTER,170,tr("surrenderVoted"),MUTED,false,null);
+        else {
+            buttonLabel(g,368,FOOTER,83,tr("surrenderYes"),WARNING,false,()->voteSurrender(id,"yes"));
+            buttonLabel(g,455,FOOTER,83,tr("surrenderNo"),ACCENT,false,()->voteSurrender(id,"no"));
+        }
+    }
+    private void controls(GuiGraphics g,boolean active) {
+        if(active && n.contains("surrenderId")) surrender(g);
+        if(active && this instanceof ManagementScreen) chip(g,368,12,170,"stop",WARNING,()->request("stop",""));
+        else if(edit()) chip(g,368,12,170,"rules",ACCENT,()->page(true,false));
+        else if(n.contains("voteNeed")) {
+            int time=n.getInt("voteTime");
+            var goal=RoomMaps.goal(n);
+            g.drawString(font,MapScreen.shorten(font,goal.getString(),124),368,18,ACCENT,false);
+            if(n.contains("voteTime")) {
+                String clock="00:"+(time<10?"0":"")+time;
+                g.drawString(font,clock,538-font.width(clock),18,time<=5?WARNING:WHITE,false);
+            }
+        } else if(!active) {
+            var state="-".equals(n.getString("team"))?tr("title"):n.getInt("nt")==0 || n.getInt("nc")==0?tr("need"):
+                    Component.translatableWithFallback("pixelstrike.room.wait","等待开赛");
+            g.drawCenteredString(font,MapScreen.shorten(font,state.getString(),170),453,18,MUTED);
+        }
+        tab(g,368,tr("maps"),false);
+        tab(g,455,tr("bench",n.getList("bench",Tag.TAG_STRING).size()),true);
+        if(watching) spectators(g,368);
+        else roomMaps.render(g,this,font);
+        var actions=new java.util.ArrayList<Control>();
+        if(!active) {
+            if(!"-".equals(n.getString("team"))) actions.add(new Control("leave",T,()->request("leave","")));
+            actions.add(new Control("loadout",ACCENT,()->PersonalScreen.load("CT".equals(n.getString("team"))?30:0,"")));
+            if(n.getBoolean("records")) actions.add(new Control("review",ACCENT,()->request("records","")));
+            else if(MatchView.reviewable()) actions.add(new Control("review",ACCENT,()->MatchView.review(this)));
+        } else if(ShopScreen.enrolled()) {
+            boolean available=ShopScreen.canOpen();
+            actions.add(new Control("shop",available?ACCENT:MUTED,available?()->request("shop",""):null));
+        }
+        if(n.contains("nevada")) actions.add(new Control("musicKit",ACCENT,null));
+        if(edit() && !watching) {
+            String action=n.getInt("nt")+n.getInt("nc")==0?"practice":"start";
+            chip(g,368,FOOTER,170,action,ACCENT,()->request(action,""));
+        }
+        // Pack only actions available to this viewer. Render the open popup last.
+        int musicX=0,musicWidth=0;
+        int span=n.contains("surrenderTime")?174:352;
+        for(int i=0;i<actions.size();i++) {
+            var action=actions.get(i);
+            int x=12+i*span/actions.size(),w=12+(i+1)*span/actions.size()-4-x;
+            if(action.key.equals("musicKit")) {musicX=x;musicWidth=w;}
+            else chip(g,x,FOOTER,w,action.key,action.color,action.click);
+        }
+        if(musicWidth>0) musicPicker(g,musicX,musicWidth);
     }
     @Override public boolean mouseClicked(double mx,double my,int button) {
         if(rules) return super.mouseClicked(mx,my,button);
         if(button==0) {
-            mouseX=(mx-(width-W*scale)/2)/scale; mouseY=(my-(height-H*scale)/2)/scale;
+            mouseX=localX(mx); mouseY=localY(my);
             for(var hit:hits) if(hover(hit.x,hit.y,hit.w,hit.h)) {
                 hit.action.run();
                 hits.clear();
@@ -444,7 +425,7 @@ public class ArenaScreen extends Screen {
     }
     @Override public void onClose() {
         if(musicOpen) {musicOpen=false;hits.clear();return;}
-        if(rules) page(false); else super.onClose();
+        if(rules) page(mapSettings,false); else super.onClose();
     }
     public boolean isPauseScreen() { return false; }
 }

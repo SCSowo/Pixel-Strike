@@ -14,6 +14,17 @@ final class TaczRoundEvents {
     }
     static void register() {
         try {
+            var type=event("common.GunReloadEvent");
+            var entity=type.getMethod("getEntity");
+            MinecraftForge.EVENT_BUS.addListener(EventPriority.LOWEST,false,type,e -> {
+                try {
+                    if(entity.invoke(e) instanceof ServerPlayer p && RoundDemo.botPlay()
+                            && RoundDemo.participant(p) && RoundDemo.inPlay(p))
+                        Guards.reload(p,RoundDemo.attacker(p));
+                } catch(ReflectiveOperationException ex) {PixelStrike.LOGGER.warn("Reload sound hook failed",ex);}
+            });
+        } catch(ReflectiveOperationException | LinkageError ex) {PixelStrike.LOGGER.warn("No TaCZ reload event",ex);}
+        try {
             var type=event("server.AmmoHitBlockEvent");
             var ammo=type.getMethod("getAmmo");
             var hit=type.getMethod("getHitResult");
@@ -27,7 +38,7 @@ final class TaczRoundEvents {
                     var pos=contact.getBlockPos();
                     var player=shot.getOwner() instanceof ServerPlayer p?p:null;
                     if(player==null ? Guards.id(shot.getOwner())==null : !RoundDemo.protectedAt(player,pos)) return;
-                    boolean playing=player==null?RoundDemo.botPlay():RoundDemo.inPlay(player);
+                    boolean playing=player==null?RoundDemo.botCombat():RoundDemo.inPlay(player);
                     var block=(BlockState)state.invoke(e);
                     if(!GlassRound.glass(block) || !RoundDemo.arenaGlass(level,pos)) return;
                     if(!playing || GlassRound.protectedGlass(block)) {
@@ -55,7 +66,7 @@ final class TaczRoundEvents {
                     var src=attacker.invoke(e);
                     if(!(src instanceof net.minecraft.world.entity.LivingEntity a)) return;
                     boolean human=a instanceof ServerPlayer player && RoundDemo.participant(player) && RoundDemo.inPlay(player);
-                    if(!human && !(a instanceof Guards.Guard && RoundDemo.botPlay())) return;
+                    if(!human && !(a instanceof Guards.Guard && RoundDemo.botCombat())) return;
                     boolean team=human?RoundDemo.attacker((ServerPlayer)a):((Guards.Guard)a).t;
                     if(bullet.invoke(e) instanceof Projectile shot && victim instanceof net.minecraft.world.entity.LivingEntity targetEntity)
                         RoundUtility.impact(shot,targetEntity.getBoundingBox().getCenter());
@@ -66,7 +77,7 @@ final class TaczRoundEvents {
                         DamageReport.shot((net.minecraft.world.entity.Entity)bullet.invoke(e),a,p,gun.invoke(e).toString(),critical);
                         if(a!=p && team==RoundDemo.attacker(p)) base*=.5f;
                         set.invoke(e,Shop.mitigate(p,base,critical));
-                    } else if(victim instanceof Guards.Guard g && g.t!=team && RoundDemo.botPlay()) {
+                    } else if(victim instanceof Guards.Guard g && g.t!=team && RoundDemo.botCombat()) {
                         DamageReport.shot((net.minecraft.world.entity.Entity)bullet.invoke(e),a,g,gun.invoke(e).toString(),critical);
                         set.invoke(e,Shop.mitigateBot(g.key,base,critical));
                     }

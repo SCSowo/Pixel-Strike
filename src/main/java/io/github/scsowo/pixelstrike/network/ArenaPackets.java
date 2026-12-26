@@ -19,17 +19,36 @@ public final class ArenaPackets {
         }
     }
     public record Menu(CompoundTag data) {}
-    public record Watch(int target) {}
+    public record Watch(int target,CompoundTag frame) {
+        public Watch(int target) { this(target,null); }
+    }
     public record Music(String track) {}
     public record Store(CompoundTag data) {}
     public record Radar(CompoundTag data) {}
 
+    // Protocol 16 clients that predate partial snapshots ignore this overlay. Only
+    // opt in the replying connection, never another player logging in with its UUID.
+    private static final Map<net.minecraft.server.network.ServerGamePacketListenerImpl,Integer> compact=new WeakHashMap<>();
+    public static void offerCompact(ServerPlayer p) {
+        var tag=new CompoundTag();
+        tag.putString("overlay","compact1");
+        send(p,new Radar(tag));
+    }
+    public static boolean compact(ServerPlayer p) {return compact.containsKey(p.connection);}
+    static boolean localSparks(ServerPlayer p) {return (compact.getOrDefault(p.connection,0)&1)!=0;}
+    public static boolean radarDeltas(ServerPlayer p) {return (compact.getOrDefault(p.connection,0)&2)!=0;}
+    public static boolean utilityDeltas(ServerPlayer p) {return (compact.getOrDefault(p.connection,0)&4)!=0;}
+    public static void forget(ServerPlayer p) {compact.remove(p.connection);}
+
     public static void register() {
         var c=PixelStrikeNetwork.CHANNEL;
-        c.registerMessage(13,Watch.class,(m,b)->b.writeInt(m.target),b->new Watch(b.readInt()),(m,s)->{
+        c.registerMessage(13,Watch.class,(m,b)->{
+            b.writeInt(m.target);
+            if(m.frame!=null) b.writeNbt(m.frame);
+        },b->new Watch(b.readInt(),b.isReadable()?b.readNbt():null),(m,s)->{
             var ctx=s.get();
             ctx.enqueueWork(()->DistExecutor.unsafeRunWhenOn(Dist.CLIENT,()->()->
-                    io.github.scsowo.pixelstrike.client.WatchView.accept(m.target)));
+                    io.github.scsowo.pixelstrike.client.WatchView.accept(m.target,m.frame)));
             ctx.setPacketHandled(true);
         },Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         c.registerMessage(12,Music.class,(m,b)->b.writeUtf(m.track,24),b->new Music(b.readUtf(24)),(m,s)->{
@@ -78,9 +97,10 @@ public final class ArenaPackets {
     }
     private static int valueLimit(String action) {
         return switch(action) {
-            case "loadout","buy","refund","starter","startAllow","startBlock","botAllow","botBlock" -> GunCatalog.MAX_KEY;
+            case "loadout","buy","buyDrop","refund","starter","startAllow","startBlock","botAllow","botBlock" -> GunCatalog.MAX_KEY;
             case "botName" -> 32+BotRoster.NAME_LIMIT;
             case "botPro" -> 32+BotRoster.TEAM_LIMIT;
+            case "aiSave","aiUse","aiDelete","aiOverwrite" -> 15+BotRoster.TEAM_LIMIT;
             default -> 32;
         };
     }
@@ -111,18 +131,30 @@ public final class ArenaPackets {
         open(p,"poll");
     }
     private static int open(ServerPlayer p,String msg,boolean showSpawns) {
+        return open(p,msg,showSpawns,false);
+    }
+    private static int open(ServerPlayer p,String msg,boolean showSpawns,boolean showProfiles) {
         Arena a=Arena.get(p.serverLevel());
         var n=a.current().copy();
+        n.remove("corner");
+        var corner=a.corner(p);
+        if(editSpawns(p,a) && corner!=null) {
+            n.putLong("corner",corner.first().asLong());
+            n.putString("cornerKey",corner.zone());
+        } else if(corner!=null) a.cancelCorner(p);
         if(editSpawns(p,a)) n.putBoolean("editSpawns",true);
         if(showSpawns && n.getBoolean("editSpawns")) n.put(SpawnPoints.KEY,n.getCompound(SpawnPoints.KEY));
         else n.remove(SpawnPoints.KEY);
-        n.putBoolean("records",!MatchArchive.results(p).isEmpty());
-        if(!RoundDemo.running()) n.putBoolean("roomRecords",MatchArchive.hasRoom(p));
+        n.putBoolean("records",!RoundDemo.running());
         n.putString("serverBuild",io.github.scsowo.pixelstrike.PixelStrike.BUILD);
         n.putInt("slot",a.selected);
         n.putBoolean("op",p.hasPermissions(2));
         n.putBoolean("active",RoundDemo.running());
-        if(!showSpawns) n.put("maps",a.playable());
+        RoundDemo.describeSurrender(p,n);
+        if(!showSpawns) {
+            n.put("maps",a.playable());
+            StartVote.describe(p,n);
+        }
         if(!RoundDemo.participant(p)) MusicKit.selected(p).write(n);
         n.putString("msg",msg);
         n.putString("team",RoundDemo.team(p));
@@ -131,6 +163,8 @@ public final class ArenaPackets {
 
         n.putBoolean("swapped",RoundDemo.switched());
         n.putInt("teamSize",RoundDemo.teamSize());
+        n.putInt("tLimit",RoundDemo.limit(true));
+        n.putInt("ctLimit",RoundDemo.limit(false));
         for(int i=0;i<RoundDemo.teamSize()*2;i++) {
             var id=RoundDemo.seat(i);
             if(id==null) continue;
@@ -156,6 +190,9 @@ public final class ArenaPackets {
                 teams.add(team);
             });
             n.put("lineups",teams);
+            var profiles=BotProfiles.get(p.serverLevel());
+            n.putInt("profileRevision",profiles.revision());
+            if(showProfiles) n.put("aiProfiles",profiles.save(new CompoundTag()));
         }
         var waiting=new net.minecraft.nbt.ListTag();
         var viewers=new net.minecraft.nbt.ListTag();
@@ -170,11 +207,12 @@ public final class ArenaPackets {
     }
     private static void handle(ServerPlayer p,Request m) {
         if (p.isRemoved()) return;
+        if (m.action.equals("compact1")) { compact.put(p.connection,m.slot & 7); return; }
         if (m.action.equals("watch")) { RoundDemo.cycle(p,m.slot); return; }
         if (m.action.equals("throw")) { UtilityItem.release(p,m.slot,m.value); return; }
         if (m.action.equals("refund")) { Shop.refund(p,m.slot,m.value); return; }
-        if (m.action.equals("shop") || m.action.equals("buy")) {
-            Shop.request(p,m.action.equals("shop"),m.slot,m.value);
+        if (m.action.equals("shop") || m.action.equals("buy") || m.action.equals("buyDrop")) {
+            Shop.request(p,m.action.equals("shop"),m.action.equals("buyDrop"),m.slot,m.value);
             return;
         }
         if (m.action.equals("open")) { open(p,""); return; }
@@ -183,6 +221,11 @@ public final class ArenaPackets {
             return;
         }
         if(m.action.equals("poll")) {poll(p,m); return;}
+        if(m.action.equals("surrender")) {
+            RoundDemo.surrender(p,m.slot,m.value);
+            open(p,"poll");
+            return;
+        }
         if(m.action.equals("mapRadar")) {RadarPreviews.request(p,m.slot,m.value);return;}
         if(m.action.equals("music")) {
             var kit=Soundtrack.named(m.value);
@@ -202,15 +245,21 @@ public final class ArenaPackets {
             open(p,""); return;
         }
         switch(m.action) {
-            case "starter","startPool","startAllow","startBlock","startReset" -> { Shop.starter(p,m.action,m.slot,m.value); return; }
-            case "botPool","botAllow","botBlock","botAuto" -> { Shop.botPool(p,m.action,m.slot,m.value); return; }
+            case "starter","startPool","startAllow","startBlock","startReset","startManual" -> { Shop.starter(p,m.action,m.slot,m.value); return; }
+            case "botPool","botAllow","botBlock","botAuto","botManual" -> { Shop.botPool(p,m.action,m.slot,m.value); return; }
             case "loadout" -> { Shop.loadout(p,m.slot,m.value); return; }
             case "knives","knifeAdd","knifeRemove" -> { KnifeLoadout.request(p,m.action,m.slot,m.value); return; }
-            case "records","roomRecords" -> {
+            case "records","roomRecords","historyPage" -> {
                 var tag=new CompoundTag();
                 tag.putString("msg","records");
-                tag.put("games",m.action.equals("roomRecords")?MatchArchive.room(p):MatchArchive.review(p));
+                var archive=ServerMatches.get(p.serverLevel().getServer());
+                archive.page(tag,m.action.equals("historyPage")?m.slot:0,p.getUUID());
+                tag.putBoolean("last",m.value.equals("last"));
                 send(p,new Menu(tag)); return;
+            }
+            case "voteStart" -> {
+                open(p,StartVote.cast(p,m.slot,m.value));
+                return;
             }
             case "seat" -> {
                 if(!RoundDemo.move(p,m.slot)) {open(p,"refresh");return;}
@@ -224,7 +273,26 @@ public final class ArenaPackets {
         Arena a=Arena.get(world);
         if (m.slot!=a.selected) { open(p,"refresh"); return; }
         var n=a.current().copy();
+        n.remove("corner");
         switch(m.action) {
+            case "aiProfiles" -> {open(p,"",false,true);return;}
+            case "aiSave","aiOverwrite","aiUse","aiDelete" -> {
+                boolean done=RoundDemo.editProfile(p,m.action,m.value);
+                open(p,done?"saved":"",false,true);
+                return;
+            }
+            case "editSlot" -> {
+                if(m.value.matches("[0-8]")) a.editSlot(Integer.parseInt(m.value));
+                open(p,"");return;
+            }
+            case "teamLimit" -> {
+                if(m.value.matches("(t|ct):([1-9]|10)")) {
+                    int value=Integer.parseInt(m.value.substring(m.value.indexOf(':')+1));
+                    boolean t=m.value.startsWith("t:");
+                    RoundDemo.limits(t?value:RoundDemo.limit(true),t?RoundDemo.limit(false):value);
+                }
+                open(p,"");return;
+            }
             case "teamSize" -> {
                 if(m.value.equals("5") || m.value.equals("10")) RoundDemo.teamSize(Integer.parseInt(m.value));
                 open(p,"");return;
@@ -240,8 +308,8 @@ public final class ArenaPackets {
             }
             case "selectMap" -> { open(p,a.selectPlayable(m.value)?"":"refresh"); return; }
             case "prev","next" -> {
-                a.selected=Math.floorMod(a.selected+(m.action.equals("next")?1:-1),Arena.SLOTS+1);
-                a.setDirty(); open(p,""); return;
+                a.editSlot(Math.floorMod(a.selected+(m.action.equals("next")?1:-1),Arena.SLOTS+1));
+                open(p,""); return;
             }
             case "start","practice" -> {
                 boolean empty=RoundDemo.count(true)+RoundDemo.count(false)==0;
@@ -255,9 +323,24 @@ public final class ArenaPackets {
         if (a.selected==0) return;
         switch(m.action) {
             case "spawnList" -> { open(p,"",true); return; }
-            case "spawnAdd","spawnUpdate","spawnRemove" -> {
+            case "wandFirst" -> {
+                var point=Arena.wandPoint(p);
+                var corner=a.corner(p);
+                if(point!=null && Arrays.asList(Arena.KEYS).contains(m.value)
+                        && (corner==null || corner.zone().equals(m.value)))
+                    a.startCorner(p,m.value,point);
+                open(p,"poll");return;
+            }
+            case "spawnAdd","spawnUpdate","spawnRemove","wandSpawn","wandUpdate" -> {
                 var here=new SpawnPoints.Spawn(p.position(),p.getYRot(),p.getXRot());
-                String result=SpawnPoints.edit(world,n,m.action,m.value,here);
+                boolean wand=m.action.equals("wandSpawn") || m.action.equals("wandUpdate");
+                if(wand) {
+                    var point=Arena.wandPoint(p);
+                    if(point==null) {open(p,"spawn_invalid",true);return;}
+                    here=new SpawnPoints.Spawn(net.minecraft.world.phys.Vec3.atBottomCenterOf(point),p.getYRot(),0);
+                }
+                String operation=wand?(m.action.equals("wandUpdate")?"spawnUpdate":"spawnAdd"):m.action;
+                String result=SpawnPoints.edit(world,n,operation,m.value,here);
                 if(result.equals("saved")) a.store(n);
                 open(p,result,true);
                 return;
@@ -274,22 +357,38 @@ public final class ArenaPackets {
                     n.putIntArray(Arena.KEYS[i],q);
                 }
             }
-            case "corner" -> n.putLong("corner",p.blockPosition().asLong());
+            case "corner" -> {
+                if(!m.value.isEmpty() && !Arrays.asList(Arena.KEYS).contains(m.value)) return;
+                a.startCorner(p,m.value);
+                open(p,m.value.isEmpty()?"saved":"zoneWalk");return;
+            }
+            case "cancelCorner" -> {a.cancelCorner(p);open(p,"");return;}
             case "unbound" -> n.remove("bounds");
-            case "set","finish" -> {
+            case "set","finish","wandFinish","wandQuick" -> {
                 if (!Arrays.asList(Arena.KEYS).contains(m.value)) return;
                 var here=p.blockPosition();
                 boolean bounds=m.value.equals("bounds");
                 int[] q;
-                if(m.action.equals("finish")) {
-                    if(!n.contains("corner")) { open(p,"first"); return; }
-                    q=Arena.zone(net.minecraft.core.BlockPos.of(n.getLong("corner")),here);
-                    n.remove("corner");
+                if(!m.action.equals("set") && !m.action.equals("wandQuick")) {
+                    if(m.action.equals("wandFinish")) {
+                        here=Arena.wandPoint(p);
+                        if(here==null) {open(p,"first");return;}
+                    }
+                    var corner=a.corner(p);
+                    if(corner==null || !corner.zone().isEmpty() && !m.value.equals(corner.zone())) {
+                        open(p,"first");return;
+                    }
+                    q=Arena.zone(corner.first(),here);
                 } else {
                     if(bounds) return;
+                    if(m.action.equals("wandQuick")) {
+                        here=Arena.wandPoint(p);
+                        if(here==null || a.corner(p)!=null) {open(p,"refresh");return;}
+                    }
                     q=Arena.zone(here.offset(-3,-1,-3),here.offset(3,3,3));
                 }
                 if(!Arena.valid(q,bounds)) { open(p,"large"); return; }
+                a.cancelCorner(p);
                 n.putIntArray(m.value,q);
                 if(m.value.equals("ct") || m.value.equals("t")) n.putFloat(m.value+"Yaw",p.getYRot());
             }

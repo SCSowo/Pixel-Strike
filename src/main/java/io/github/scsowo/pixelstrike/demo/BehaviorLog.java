@@ -123,7 +123,8 @@ public final class BehaviorLog {
     static void result(RoundClock clock,ServerLevel w) {
         if(active && file!=null) {
             var j=new JsonObject();j.addProperty("type","result");j.addProperty("round",round);
-            j.addProperty("tick",w.getGameTime()-origin);j.addProperty("value",clock.result.name());
+            j.addProperty("tick",w.getGameTime()-origin);
+            j.addProperty("value",clock.surrenderedBy()==0?clock.result.name():"SURRENDER");
             file.offer(j.toString());
         }
         active=false;

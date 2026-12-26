@@ -27,8 +27,10 @@ final class Wallet {
         credit(receipt.paid);
         return true;
     }
-    int cash=800;
+    int cash;
     private int losses=1;
+    Wallet() {this(false);}
+    Wallet(boolean overtime) {cash=overtime?10_000:800;}
     int lossLevel() {return losses;}
     void credit(int amount) { cash=Math.max(0,Math.min(16000,cash+amount)); }
     static int reward(String key) {
@@ -47,10 +49,12 @@ final class Wallet {
         credit(amount);
         losses=win ? Math.max(0,losses-1) : Math.min(4,losses+1);
     }
+    private static final int LIVE_BUY=400;
+    static final int BUY_TICKS=RoundClock.PREP+LIVE_BUY;
     static int window(RoundClock clock) {
         return switch(clock.phase) {
-            case READY -> clock.remaining+400;
-            case LIVE -> Math.max(0,clock.remaining-RoundClock.PLAY+400);
+            case READY -> clock.remaining+LIVE_BUY;
+            case LIVE -> Math.max(0,clock.remaining-RoundClock.PLAY+LIVE_BUY);
             default -> 0;
         };
     }

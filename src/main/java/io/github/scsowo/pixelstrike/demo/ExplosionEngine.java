@@ -77,6 +77,7 @@ public final class ExplosionEngine {
         RoundUtility.blast(center);
         damagePlayers(level, center, log, wave);
         Guards.blast(level,wave);
+        RoundBodies.impulse(level,center,Math.min(18,wave.radius),1.1);
         int queued = queueBreak(level, center);
         log.add("[PixelStrike] 待破坏方块 " + queued + " 个，快照共 " + BlockSnapshot.size() + " 个");
     }
@@ -383,43 +384,6 @@ public final class ExplosionEngine {
     }
 
     // ---------------------------------------------------------------- 视觉
-
-    /** 蓝白球面粒子：爆炸扩张 + 电火花。 */
-    public static void spawnBall(ServerLevel level, Vec3 center, double radius) {
-        if (radius <= 0.1) {
-            return;
-        }
-        int points = Math.max(40, (int) (radius * radius * 3.0));
-        for (int i = 0; i < points; i++) {
-            double u = RANDOM.nextDouble();
-            double v = RANDOM.nextDouble();
-            double theta = 2.0 * Math.PI * u;
-            double phi = Math.acos(2.0 * v - 1.0);
-            double sinPhi = Math.sin(phi);
-
-            double x = center.x + sinPhi * Math.cos(theta) * radius;
-            double y = center.y + Math.cos(phi) * radius;
-            double z = center.z + sinPhi * Math.sin(theta) * radius;
-
-            level.sendParticles(ParticleTypes.END_ROD, x, y, z, 1, 0.0, 0.0, 0.0, 0.02);
-        }
-
-        // 球面上再撒一层电火花
-        int sparks = Math.max(20, points / 4);
-        for (int i = 0; i < sparks; i++) {
-            double u = RANDOM.nextDouble();
-            double v = RANDOM.nextDouble();
-            double theta = 2.0 * Math.PI * u;
-            double phi = Math.acos(2.0 * v - 1.0);
-            double sinPhi = Math.sin(phi);
-
-            double x = center.x + sinPhi * Math.cos(theta) * radius;
-            double y = center.y + Math.cos(phi) * radius;
-            double z = center.z + sinPhi * Math.sin(theta) * radius;
-
-            level.sendParticles(ParticleTypes.ELECTRIC_SPARK, x, y, z, 1, 0.0, 0.0, 0.0, 0.1);
-        }
-    }
 
     /** 科技感警告环：蓝火 + 电火花。 */
     public static void spawnRing(ServerLevel level, Vec3 center, double radius) {
