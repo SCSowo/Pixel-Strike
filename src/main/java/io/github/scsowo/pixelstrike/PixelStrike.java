@@ -44,6 +44,7 @@ public final class PixelStrike {
 
         modEventBus.addListener(this::commonSetup);
         io.github.scsowo.pixelstrike.demo.Guards.register(modEventBus);
+        io.github.scsowo.pixelstrike.demo.C4Sound.register(modEventBus);
         PixelStrikeItems.ITEMS.register(modEventBus);
         PixelStrikeNetwork.register();
         MinecraftForge.EVENT_BUS.register(this);

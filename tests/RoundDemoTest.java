@@ -76,7 +76,17 @@ public class RoundDemoTest {
             assert shown==ObjectiveTime.seconds(ticks) && shown==1+(ticks-1)/20;
         }
         assert ObjectiveTime.seconds(0)==0;
-        assert ObjectiveTime.interval(201)==20 && ObjectiveTime.interval(200)==10;
+        assert !ObjectiveTime.pulse(0) && !ObjectiveTime.pulse(-1);
+        assert !ObjectiveTime.urgent(201) && ObjectiveTime.urgent(200) && ObjectiveTime.pulse(200);
+        assert !ObjectiveTime.urgent(0);
+        int previous=800;
+        for(int left=799;left>0;left--) if(ObjectiveTime.pulse(left)) {
+            assert previous-left==ObjectiveTime.interval(previous);
+            previous=left;
+        }
+        assert previous==3;
+        assert ObjectiveTime.interval(481)==20 && ObjectiveTime.interval(480)==15;
+        assert ObjectiveTime.interval(300)==10 && ObjectiveTime.interval(200)==8;
         assert ObjectiveTime.interval(100)==5 && ObjectiveTime.interval(60)==3;
         assert HoldClock.time(8375).equals("00:08.375");
         assert HoldClock.time(1).equals("00:00.001");

@@ -63,7 +63,7 @@ public final class Defuse {
         RoundDemo.attempt(player);
         clock.start(player.getOffhandItem().is(Items.SHEARS)
                 || player.getInventory().items.stream().anyMatch(stack -> stack.is(Items.SHEARS)));
-        C4Sound.defuse(level,0,clock.duration());
+        C4Sound.defuse(level);
         player.setSprinting(false);
         sync();
     }
@@ -89,7 +89,6 @@ public final class Defuse {
                 if (!done) sync();
                 return done;
             }
-            C4Sound.defuse(level,clock.progress(),clock.duration());
             owner.setSprinting(false);
         }
         if (DemoC4.ticksLeft() % 10 == 0) sync();

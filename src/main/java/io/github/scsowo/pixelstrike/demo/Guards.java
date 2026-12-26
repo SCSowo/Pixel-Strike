@@ -300,13 +300,19 @@ public final class Guards {
     static void issue(ItemStack pack) {
         for(var g:live.values()) if(g.t) {g.pack=pack; return;}
     }
+    static void heardPlant(net.minecraft.server.level.ServerLevel level,Vec3 pos) {
+        if(!RoundDemo.botPlay()) return;
+        for(var g:live.values()) if(!g.t && g.isAlive() && g.level()==level && g.distanceToSqr(pos)<24*24)
+            g.alert(pos,30);
+    }
+
     // A tap sounds identical to a committed defuse. Only nearby attackers hear it.
     static void heardTap(net.minecraft.server.level.ServerLevel level) {
         if(!RoundDemo.botPlay()) return;
         var bomb=DemoC4.center();
         Guard nearest=null;
         for(var g:live.values()) {
-            if(!g.t || !g.isAlive() || g.level()!=level || g.distanceToSqr(bomb)>400) continue;
+            if(!g.t || !g.isAlive() || g.level()!=level || g.distanceToSqr(bomb)>=C4Sound.TAP_RANGE*C4Sound.TAP_RANGE) continue;
             g.alert(bomb,30);
             if(nearest==null || g.distanceToSqr(bomb)<nearest.distanceToSqr(bomb)) nearest=g;
         }
@@ -325,7 +331,7 @@ public final class Guards {
                     || DemoC4.ticksLeft()<need
                     || !BotTactics.defuseSafe(g.seesEnemy((net.minecraft.server.level.ServerLevel)g.level()),DemoC4.ticksLeft(),need)) {g.progress=0;continue;}
             if(g.waitForPeek()) continue;
-            C4Sound.defuse((net.minecraft.server.level.ServerLevel)g.level(),g.progress,duration);
+            if(g.progress==0) C4Sound.defuse((net.minecraft.server.level.ServerLevel)g.level());
             if(g.progress==0 && !tapConsidered) {
                 tapConsidered=true;
                 boolean recent=g.lastEnemy!=null && g.tickCount-g.lastEnemyHidden<100
@@ -1277,7 +1283,7 @@ public final class Guards {
                         && scavenge()) return;
                 if(atTargetSite()) {
                     hold("plant");
-                    C4Sound.plant(w,position(),progress);
+                    if(progress==0) C4Sound.plant(w,position());
                     if(++progress>=C4Item.PLANT_TICKS) DemoC4.plant(w,key,position().add(0,.5,0),DemoC4.DEFAULT_SECONDS);
                 } else {progress=0;travel("plant-route",goal,1.4);}
                 return;

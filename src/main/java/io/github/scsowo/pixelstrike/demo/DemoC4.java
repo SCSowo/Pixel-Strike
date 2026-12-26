@@ -148,11 +148,7 @@ public final class DemoC4 {
             }
         }
 
-        if (ticksLeft > 0 && ticksLeft % ObjectiveTime.interval(ticksLeft)==0) {
-            level.playSound(null, center.x, center.y, center.z,
-                    SoundEvents.NOTE_BLOCK_HAT.value(), SoundSource.BLOCKS,
-                    2.0f, pitchFor(ticksLeft));
-        }
+        C4Sound.fuse(level,center,ticksLeft);
 
         if (ticksLeft <= 0) {
             detonate();
@@ -189,13 +185,6 @@ public final class DemoC4 {
         for (String line : log) {
             PixelStrike.LOGGER.info(line);
         }
-    }
-
-    /** 剩余越少，滴答越密。 */
-    /** 剩余越少，音调越高。 */
-    private static float pitchFor(int left) {
-        float progress = 1.0f - (float) left / totalTicks;
-        return 0.9f + progress * 0.9f;
     }
 
     public static String status() {
