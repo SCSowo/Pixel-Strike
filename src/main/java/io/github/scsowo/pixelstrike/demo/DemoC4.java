@@ -26,6 +26,15 @@ public final class DemoC4 {
     private static int ticksLeft;
     private static boolean active;
     private static C4Wave wave;
+    private static final java.util.Map<ServerPlayer,DamagePreview> previews=new java.util.WeakHashMap<>();
+
+    private static void clearPreviews() {
+        if(level!=null) for(var p:level.players()) {
+            var preview=previews.get(p);
+            if(preview!=null && preview.value()>0) PixelStrikeNetwork.sendDamage(p,0);
+        }
+        previews.clear();
+    }
 
     /** 爆炸球扩张动画剩余 tick */
     private static int animTicks;
@@ -59,6 +68,7 @@ public final class DemoC4 {
     public static void reset() {
         stopFinalTone();
         Defuse.end();
+        previews.clear();
         RoundDemo.reset();
         level = null;
         center = null;
@@ -83,11 +93,7 @@ public final class DemoC4 {
         active = false;
         wave = null;
         ticksLeft = 0;
-        if (level != null) {
-            for (ServerPlayer player : level.players()) {
-                PixelStrikeNetwork.sendDamage(player, 0.0f);
-            }
-        }
+        clearPreviews();
     }
 
     public static boolean isActive() {
@@ -150,7 +156,9 @@ public final class DemoC4 {
         wave.advance(level, 12000);
         if (ticksLeft > 0 && (ticksLeft % 2 == 0 || ticksLeft == 1)) {
             for (ServerPlayer player : level.players()) {
-                PixelStrikeNetwork.sendDamage(player, wave.estimate(player));
+                var preview=previews.computeIfAbsent(player,p->new DamagePreview());
+                if(preview.update(wave.estimate(player),level.getGameTime()))
+                    PixelStrikeNetwork.sendDamage(player,preview.value());
             }
         }
 
@@ -184,9 +192,7 @@ public final class DemoC4 {
                 SoundEvents.CONDUIT_ACTIVATE, SoundSource.BLOCKS, 4.0f, 0.8f);
 
         // 爆炸后清掉血条预览
-        for (ServerPlayer player : level.players()) {
-            PixelStrikeNetwork.sendDamage(player, 0.0f);
-        }
+        clearPreviews();
 
         RoundDemo.finished(level,false);
         for (String line : log) {
