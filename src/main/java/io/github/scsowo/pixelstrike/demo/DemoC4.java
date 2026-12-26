@@ -52,7 +52,12 @@ public final class DemoC4 {
         animTicks = 0;
     }
 
+    private static void stopFinalTone() {
+        if(active && level!=null && ticksLeft<=ObjectiveTime.FINAL_TICKS) C4Sound.stopFinal(level);
+    }
+
     public static void reset() {
+        stopFinalTone();
         Defuse.end();
         RoundDemo.reset();
         level = null;
@@ -74,6 +79,7 @@ public final class DemoC4 {
     }
 
     private static void deactivate() {
+        stopFinalTone();
         active = false;
         wave = null;
         ticksLeft = 0;
@@ -156,6 +162,7 @@ public final class DemoC4 {
     }
 
     private static void detonate() {
+        stopFinalTone();
         PixelStrike.LOGGER.info("C4 detonation afterDecision={}",RoundDemo.resultPhase());
         Defuse.end();
         active = false;

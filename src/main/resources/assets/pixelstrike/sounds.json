@@ -13,5 +13,10 @@
     "sounds": [
       "pixelstrike:c4/tap"
     ]
+  },
+  "c4.final": {
+    "sounds": [
+      "pixelstrike:c4/final"
+    ]
   }
 }

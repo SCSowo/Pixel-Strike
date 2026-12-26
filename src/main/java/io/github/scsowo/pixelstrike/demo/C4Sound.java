@@ -21,6 +21,7 @@ public final class C4Sound {
     private static final Supplier<SoundEvent> TICK=event("c4.tick");
     private static final Supplier<SoundEvent> URGENT=event("c4.urgent");
     private static final Supplier<SoundEvent> TAP=event("c4.tap");
+    private static final Supplier<SoundEvent> FINAL=event("c4.final");
     static final int TAP_RANGE=32;
 
     private static Supplier<SoundEvent> event(String name) {
@@ -65,8 +66,13 @@ public final class C4Sound {
 
     static void fuse(ServerLevel level,Vec3 pos,int left) {
         if(!ObjectiveTime.pulse(left)) return;
-        var beep=ObjectiveTime.urgent(left)?URGENT:TICK;
+        var beep=left==ObjectiveTime.FINAL_TICKS?FINAL:ObjectiveTime.urgent(left)?URGENT:TICK;
         level.playSound(null,pos.x,pos.y,pos.z,beep.get(),SoundSource.BLOCKS,3f,1f);
+    }
+
+    static void stopFinal(ServerLevel level) {
+        var stop=new net.minecraft.network.protocol.game.ClientboundStopSoundPacket(FINAL.get().getLocation(),SoundSource.BLOCKS);
+        for(var player:level.players()) player.connection.send(stop);
     }
 
     static void disarmed(ServerLevel level,Vec3 pos) {
