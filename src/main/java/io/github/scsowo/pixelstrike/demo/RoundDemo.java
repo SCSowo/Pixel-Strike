@@ -1212,7 +1212,6 @@ public final class RoundDemo {
     private static boolean restoreStep() {
         if(!restoring) {
             RoundBodies.clear();
-            DemoC4.endAnimation();
             Defuse.clearModel();
             ExplosionEngine.clearFlyingDisplays(level);
             GlassRound.restore(level);
@@ -1222,7 +1221,6 @@ public final class RoundDemo {
     }
 
     private static void restore() {
-        DemoC4.endAnimation();
         Defuse.clearModel();
         ExplosionEngine.clearFlyingDisplays(level);
         BlockSnapshot.restore(level);
