@@ -79,10 +79,12 @@ public final class ObjectiveView {
             g.drawCenteredString(mc.font,hint,x,y,0xffffff);
         } else if (!panel && !holding && !waitForRelease && !MatchView.held(mc)) {
             var item=RadarView.target(mc);
-            if(item==null || !io.github.scsowo.pixelstrike.demo.RoundLoot.gun(item.getItem())) return;
-            var hint=Component.translatable("pixelstrike.hint.swap",
-                    mc.options.keyUse.getTranslatedKeyMessage().copy().withStyle(s->s.withColor(0x9cddff)),
-                    item.getItem().getHoverName().copy().withStyle(s->s.withColor(0xffdc84)));
+            if(item==null || !io.github.scsowo.pixelstrike.demo.RoundLoot.physical(item.getItem())) return;
+            var key=mc.options.keyUse.getTranslatedKeyMessage().copy().withStyle(s->s.withColor(0x9cddff));
+            var name=item.getItem().getHoverName().copy().withStyle(s->s.withColor(0xffdc84));
+            var hint=io.github.scsowo.pixelstrike.demo.RoundLoot.gun(item.getItem())
+                    ?Component.translatable("pixelstrike.hint.swap",key,name)
+                    :Component.literal("[").append(key).append("] ").append(name);
             int y=g.guiHeight()/2+16;
             int half=Math.min(mc.font.width(hint)/2+5,x-2);
             g.fill(x-half,y-3,x+half,y+11,0xb0121821);

@@ -6,9 +6,10 @@ import java.util.*;
 public class MatchHeaderTest {
     static class Probe extends ReviewPanelTest.Probe {
         final Map<Integer,String> labels=new HashMap<>();
-        int live,dead,barWidth,timerColor;
+        int live,dead,barWidth,timerColor,fuseWidth;
         public void fill(int x,int y,int x2,int y2,int color) {
             assert x>=-134 && x2<=134 && x<x2;
+            if(y==5 && color==0xff78283a) {assert x==-x2;fuseWidth=x2-x;}
             if(y==37) {
                 if(color==UiStyle.CT || color==UiStyle.T) live++;
                 else dead++;
@@ -38,8 +39,13 @@ public class MatchHeaderTest {
             assert p.labels.get(49).equals(attacks?"7":"9");
             assert p.labels.get(-91).equals("Team A") && p.labels.get(91).equals("Team B");
             assert p.labels.get(attacks?-99:99).equals("tab.alive[1, 2]");
-            assert p.labels.get(0).equals("C4 8") && p.timerColor==UiStyle.WARNING;
-            assert p.live==3 && p.dead==1 && p.barWidth==67;
+            assert p.labels.get(6).equals("0:08") && p.timerColor==UiStyle.WARNING;
+            assert p.live==3 && p.dead==1 && p.barWidth==0 && p.fuseWidth==16;
+        }
+        for(int ticks=0;ticks<=800;ticks++) {
+            var p=new Probe();
+            MatchHeader.draw(p,snap,0,true,null,ticks/800f);
+            assert p.fuseWidth==2*Math.round(33*(ticks/800f));
         }
         var paused=new Probe();
         var info=new net.minecraft.nbt.CompoundTag();
@@ -49,7 +55,7 @@ public class MatchHeaderTest {
         info.putString("missingPlayer","Player_1");
         var waiting=MatchHeader.Pause.read(info);
         MatchHeader.draw(paused,snap,0,true,waiting,.25f);
-        assert paused.labels.get(0).equals("C4 8") && paused.barWidth==134;
+        assert paused.labels.get(6).equals("0:08") && paused.barWidth==134 && paused.fuseWidth==16;
         assert paused.labels.get(-110).startsWith("shop.pause") && paused.labels.get(-8).equals("Player_1");
         assert paused.labels.get(111).equals("1:00") && paused.live==3 && paused.dead==1;
         info.remove("missingPlayer");

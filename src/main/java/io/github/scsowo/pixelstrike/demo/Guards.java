@@ -1159,6 +1159,7 @@ public final class Guards {
                     pack=dropped.getItem().copy();
                     dropped.discard();dropped=null;
                     pickups++;
+                    RoundLoot.recovered(null,getName().getString());
                     PixelStrike.LOGGER.info("AI recovered {} at={}",key,blockPosition());
                 } else if(!t) {
                     for(var mate:live.values()) if(!mate.t && mate.isAlive()) {

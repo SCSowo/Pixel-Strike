@@ -54,15 +54,23 @@ final class MatchHeader {
         boolean planted=board.planted();
         int seconds=board.seconds();
         int tint=planted && seconds<=10?WARNING:planted?T:WHITE;
-        String timer=planted?"C4 "+seconds:ObjectiveTime.display(seconds);
+        String timer=ObjectiveTime.display(seconds);
         if(planted) {
-            ui.fill(mid-33,5,mid+33,43,0xff48202d);
-            if(pause==null && progress>0) {
-                ui.fill(mid-half,43,mid+half,46,0xff382733);
-                ui.fill(mid-half,43,mid-half+Math.round(2f*half*Math.min(1f,progress)),46,tint);
+            int width=Math.round(33*Math.max(0,Math.min(1,progress)));
+            ui.fill(mid-33,5,mid+33,43,0xff231824);
+            if(width>0) {
+                ui.fill(mid-width,5,mid+width,43,0xff78283a);
+                ui.fill(mid-width,5,mid+width,7,0xffff6e70);
             }
+            // Small timer pack with two terminals and a lit display.
+            int x=mid-23;
+            ui.fill(x-4,11,x+4,22,0xffffe5dd);
+            ui.fill(x-3,9,x-1,11,0xffffe5dd);
+            ui.fill(x+1,9,x+3,11,0xffffe5dd);
+            ui.fill(x-3,13,x+3,16,0xff461520);
+            ui.fill(x-2,18,x+2,20,0xffaa263d);
         }
-        ui.text(timer,mid,10,64,1.45f,true,tint);
+        ui.text(timer,planted?mid+6:mid,10,planted?48:64,1.45f,true,tint);
         if(pause!=null) pause.draw(ui,mid);
         int round=board.t()+board.ct()+(board.result()?0:1);
         ui.text(ui.tr("tab.round",round),mid,28,64,.9f,true,MUTED);

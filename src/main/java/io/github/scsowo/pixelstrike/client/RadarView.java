@@ -40,9 +40,10 @@ public final class RadarView {
                 || Arena.inside(map.getIntArray("bounds"),pos,true);
     }
 
-    public static boolean groundGun(net.minecraft.world.entity.item.ItemEntity item) {
-        return world!=null && world==item.level() && world.getGameTime()-received<30
-                && loot.contains(item.getId()) && io.github.scsowo.pixelstrike.demo.RoundLoot.gun(item.getItem());
+    public static boolean groundEquipment(net.minecraft.world.entity.item.ItemEntity item) {
+        return world!=null && world==item.level() && (ShopScreen.paused() || world.getGameTime()-received<30)
+                && (io.github.scsowo.pixelstrike.demo.RoundLoot.temporary(item.getItem())
+                || loot.contains(item.getId()) && io.github.scsowo.pixelstrike.demo.RoundLoot.physical(item.getItem()));
     }
     private static final Set<Integer> loot=new HashSet<>();
     private static final Map<Integer,Dot> dots=new HashMap<>();
@@ -85,6 +86,8 @@ public final class RadarView {
         map=n;
         loot.clear();
         for (int id:n.getIntArray("loot")) loot.add(id);
+        if(n.contains("pickupC4")) loot.add(n.getInt("pickupC4"));
+        if(n.contains("carrierId")) dots.values().removeIf(d->d.kind==2);
         if(n.getBoolean("broadcast")) dots.clear();
         else dots.values().removeIf(d -> d.kind==0);
         if(!n.getBoolean("planted")) dots.remove(PLANTED_C4);
@@ -110,6 +113,9 @@ public final class RadarView {
             var e=world.getEntity(candidate);
             if(!(e instanceof net.minecraft.world.entity.item.ItemEntity item) || !e.isAlive()) continue;
             if(map.getBoolean("equipmentOnly") && !io.github.scsowo.pixelstrike.demo.RoundLoot.resultEquipment(item.getItem())) continue;
+            if(!io.github.scsowo.pixelstrike.demo.RoundLoot.gun(item.getItem())
+                    && mc.player.getInventory().getFreeSlot()<0
+                    && mc.player.getInventory().getSlotWithRemainingSpace(item.getItem())<0) continue;
             var hit=e.getBoundingBox().inflate(.24).clip(eye,end);
             if(hit.isPresent() && eye.distanceToSqr(hit.get())<best) {
                 best=eye.distanceToSqr(hit.get());
@@ -241,12 +247,13 @@ public final class RadarView {
                 view.span(),view.span(),size,size);
         g.enableScissor(x,y,x+w,y+w);
         drawZones(g,map,view,x,y,large,selfX,selfY);
+        int carrier=map.getInt("carrierId");
         for(var entry:dots.entrySet()) {
             if(entry.getKey()==focus.getId() || entry.getKey()==PLANTED_C4) continue;
             Dot d=entry.getValue();
             int u=x+view.x(d.x),v=y+view.y(d.z);
             int alpha=d.alpha(mc.getFrameTime());
-            int col=d.kind==2 ? 0xffca42 : ((d.kind==0)==map.getBoolean("attack") ? 0xff9bbf : 0x9cddff);
+            int col=d.kind==2 || entry.getKey()==carrier ? 0xffca42 : ((d.kind==0)==map.getBoolean("attack") ? 0xff9bbf : 0x9cddff);
             if(!large && (u<x+4 || u>x+w-4 || v<y+4 || v>y+w-4)) {
                 var edge=view.edge(u-x,v-y,selfX-x,selfY-y,4);
                 int ex=x+edge.x(),ey=y+edge.y();
@@ -258,6 +265,7 @@ public final class RadarView {
                 pose.popPose();
                 continue;
             }
+            if(entry.getKey()==carrier) continue;
             int r=d.kind==2 ? 3 : 2;
             if(!large && d.kind==2 && Math.abs(selfX-u)<8 && Math.abs(selfY-v)<8) {
                 g.renderOutline(u-6,v-6,13,13,alpha<<24|col);
@@ -269,6 +277,19 @@ public final class RadarView {
         }
         // Draw the planted objective above other dots, then the focus arrow above its stem.
         boolean arrow=dots.containsKey(focus.getId());
+        Dot holder=dots.get(carrier);
+        if(holder!=null && carrier!=0) {
+            int px=carrier==focus.getId()?selfX-x:view.x(holder.x);
+            int py=carrier==focus.getId()?selfY-y:view.y(holder.z);
+            if(large || px>=4 && py>=4 && px<w-4 && py<w-4) {
+                var icon=arrow?view.plantedIcon(px,py,selfX-x,selfY-y):new RadarWindow.Icon(px,py);
+                int u=x+icon.x(),v=y+icon.y();
+                if(icon.y()!=py) g.fill(u,Math.min(v,y+py),u+1,Math.max(v,y+py),0xffffca42);
+                g.fill(u-4,v-4,u+4,v+4,0xff101920);
+                g.fill(u-3,v-3,u+3,v+3,0xffffca42);
+                g.fill(u-1,v-1,u+1,v+1,0xff412307);
+            }
+        }
         Dot c4=dots.get(PLANTED_C4);
         if(c4!=null) {
             int px=view.x(c4.x),py=view.y(c4.z);

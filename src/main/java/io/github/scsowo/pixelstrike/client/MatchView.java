@@ -144,7 +144,7 @@ public final class MatchView {
         g.pose().pushPose();
         g.pose().translate(g.guiWidth()/2,e.getY()-12,0);
         g.pose().scale(scale,scale,1);
-        MatchHeader.draw(new ReviewPainter(g,mc),board,0,!info.getBoolean("swapped"),pause,bar.getProgress());
+        MatchHeader.draw(new ReviewPainter(g,mc),board,0,!info.getBoolean("swapped"),pause,pause!=null?info.getFloat("fuseFraction"):bar.getProgress());
         if(pause==null && !board.planted()) {
             int half=BoardLayout.HEADER_HALF;
             g.fill(-half,43,half,45,0xff343e50);

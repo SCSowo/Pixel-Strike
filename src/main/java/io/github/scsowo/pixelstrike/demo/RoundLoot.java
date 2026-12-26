@@ -151,7 +151,7 @@ public final class RoundLoot {
         item.setUnlimitedLifetime();
         item.getPersistentData().putUUID(FLOOR,floorRound);
         item.getPersistentData().putLong("pixelstrike:safe",g.blockPosition().asLong());
-        world.addFreshEntity(item);
+        if(world.addFreshEntity(item)) dropped(g.getName().getString());
     }
     static void start(ServerLevel level) {
         consume();
@@ -218,9 +218,9 @@ public final class RoundLoot {
                 io.github.scsowo.pixelstrike.network.ObjectivePackets.Kind.OBJECTIVE,
                 io.github.scsowo.pixelstrike.network.ObjectivePackets.Team.T,null).send(p);
     }
-    private static void dropped(ServerPlayer p) {
+    private static void dropped(String name) {
         for (var teammate:world.players()) if (RoundDemo.attacker(teammate))
-            notifyBomb(teammate,ui("drop",p.getGameProfile().getName()),false);
+            notifyBomb(teammate,ui("drop",name),false);
     }
 
     private static void launch(ServerPlayer p,ItemEntity e) {
@@ -231,7 +231,7 @@ public final class RoundLoot {
             e.setInvulnerable(true);
             e.setUnlimitedLifetime();
             e.getPersistentData().putLong("pixelstrike:safe",p.blockPosition().asLong());
-            dropped(p);
+            dropped(p.getGameProfile().getName());
         } else {
             e.getPersistentData().putBoolean(MANUAL,true);
             e.setNeverPickUp();
@@ -436,7 +436,7 @@ public final class RoundLoot {
         if (Shop.stale(item.getItem()) || RoundDemo.paused() && RoundDemo.participant(p)) { e.setCanceled(true); return; }
         if(temporary(item.getItem())) {
             var data=item.getPersistentData();
-            if(data.hasUUID(DROPPER) && data.getUUID(DROPPER).equals(p.getUUID())) {
+            if(picking!=item && data.hasUUID(DROPPER) && data.getUUID(DROPPER).equals(p.getUUID())) {
                 e.setCanceled(true);
                 return;
             }
@@ -449,17 +449,23 @@ public final class RoundLoot {
     public static void picked(PlayerEvent.ItemPickupEvent e) {
         if(e.getEntity() instanceof ServerPlayer p && !e.getStack().isEmpty()) BehaviorLog.event(p,"pickup",BehaviorLog.item(e.getStack()));
         if(e.getEntity() instanceof ServerPlayer p && RoundDemo.participant(p)) arrange(p);
-        if(e.getEntity() instanceof ServerPlayer p && current(e.getStack())) {
-            for (var teammate:world.players()) if (RoundDemo.attacker(teammate))
-                notifyBomb(teammate,teammate==p ? ui("got") :
-                        ui("pickup_team",p.getGameProfile().getName()),teammate==p);
-        }
+        if(e.getEntity() instanceof ServerPlayer p && current(e.getStack()))
+            recovered(p,p.getGameProfile().getName());
+    }
+
+    static void recovered(ServerPlayer holder,String name) {
+        for(var teammate:world.players()) if(RoundDemo.attacker(teammate))
+            notifyBomb(teammate,teammate==holder?ui("got"):ui("pickup_team",name),teammate==holder);
     }
 
     public static void pickup(ServerPlayer p,int id) {
         if(world!=p.serverLevel() || p.isUsingItem() || p.containerMenu!=p.inventoryMenu ||
                 !(world.getEntity(id) instanceof ItemEntity item) || !item.isAlive()
-                || !item.getPersistentData().getBoolean(MANUAL) || !moving.containsKey(item)) return;
+                || !moving.containsKey(item)) return;
+        boolean bomb=current(item.getItem());
+        if(bomb) {
+            if(!RoundDemo.attacker(p) || DemoC4.isActive() || carries(p)) return;
+        } else if(!item.getPersistentData().getBoolean(MANUAL)) return;
         if (!RoundDemo.canTakeLoot(p,resultEquipment(item.getItem())) || Shop.stale(item.getItem())) return;
         Vec3 eye=p.getEyePosition();
         var box=item.getBoundingBox().inflate(.24);
@@ -477,7 +483,7 @@ public final class RoundLoot {
             item.playerTouch(p);
         } finally {
             picking=null;
-            if(item.isAlive()) item.setNeverPickUp();
+            if(!bomb && item.isAlive()) item.setNeverPickUp();
         }
     }
 
@@ -528,11 +534,15 @@ public final class RoundLoot {
         }
     }
 
-    // Only tracked match guns respond. Block cover stops the impulse.
+    public static boolean physical(ItemStack stack) {
+        return resultEquipment(stack) || temporary(stack);
+    }
+
+    // Only tracked match equipment responds. Block cover stops the impulse.
     public static void impulse(ServerLevel level,Vec3 origin,double radius,double strength) {
         if(world!=level || !(radius>0 && strength>0) || RoundDemo.paused()) return;
         for(var item:moving.keySet()) {
-            if(!item.isAlive() || !gun(item.getItem())) continue;
+            if(!item.isAlive() || !physical(item.getItem())) continue;
             var to=item.position().add(0,.12,0);
             var delta=to.subtract(origin);
             double distance=delta.length();

@@ -336,6 +336,7 @@ public final class RoundDemo {
     static CompoundTag boardInfo(ServerPlayer viewer) {
         var info=new CompoundTag();
         MatchArchive.putMap(info,arena);
+        if(DemoC4.isActive()) info.putFloat("fuseFraction",(float)DemoC4.ticksLeft()/DemoC4.totalTicks());
         if(paused()) {
             info.putInt("pauseTicks",pause.left());
             info.putInt("pauseTotal",pause.waiting()?MatchPause.LIMIT:MatchPause.RESUME);
@@ -427,7 +428,7 @@ public final class RoundDemo {
         if(clock.phase==PLANTED) data.putInt("fuseSeconds",ObjectiveTime.seconds(DemoC4.totalTicks()));
         var dots=new net.minecraft.nbt.ListTag();
         // Keep lobby order even when TAB re-sorts by damage or a player is eliminated.
-        int tPosition=0,ctPosition=0;
+        int tPosition=0,ctPosition=0,carrier=0;
         for(int i=0;i<seats.length;i++) {
             UUID id=seats[i];
             if(id==null || !spawns.containsKey(id)) continue;
@@ -443,10 +444,11 @@ public final class RoundDemo {
             row.putString("gun",gun);
             Shop.putIcon(row,"",gun,KnifeLoadout.icon(hand));
             row.putBoolean("carrier",e instanceof Guards.Guard g?RoundLoot.current(g.pack):RoundLoot.carries((ServerPlayer)e));
+            if(row.getBoolean("carrier")) carrier=e.getId();
             Shop.balance(id,row);
             broadcastGear(row,e);
         }
-        TeamRadar.broadcast(arena,audience,dots,clock.tScore+clock.ctScore);
+        TeamRadar.broadcast(arena,audience,dots,clock.tScore+clock.ctScore,carrier);
         for(var p:audience) {
             var packet=data.copy();
             packet.put("board",boardInfo(p));

@@ -32,11 +32,12 @@ final class TeamRadar {
     }
 
     // Only RoundDemo's non-participant audience may receive the full set of dots.
-    static void broadcast(CompoundTag arena,List<ServerPlayer> audience,ListTag dots,int round) {
+    static void broadcast(CompoundTag arena,List<ServerPlayer> audience,ListTag dots,int round,int carrier) {
         var data=arena.copy();
         data.remove("corner");
         capture(data,round);
         data.putBoolean("broadcast",true);
+        if(carrier!=0) data.putInt("carrierId",carrier);
         data.putIntArray("loot",RoundLoot.manualIds());
         data.putBoolean("locked",true);
         data.putBoolean("planted",DemoC4.isActive());
@@ -61,8 +62,10 @@ final class TeamRadar {
             if (solo && t) continue;
             var viewers=alive.stream().filter(p->solo || teams.get(p.getUUID())==t).toList();
             var dots=new ListTag();
+            int carrier=0;
             for (var other:alive) {
                 boolean ally=solo || teams.get(other.getUUID())==t;
+                if(ally && (t || solo) && RoundLoot.carries(other)) carrier=other.getId();
                 if (ally || (!other.isInvisible() && viewers.stream().anyMatch(v ->
                         sees(v,other.getEyePosition()) || sees(v,other.position().add(0,0.95,0)))))
                     add(dots,other.getId(),other.position(),ally ? 0 : 1);
@@ -70,6 +73,7 @@ final class TeamRadar {
             for(var id:Guards.ids) if(Guards.alive(id)) {
                 var bot=Guards.body(id);
                 boolean ally=teams.get(id)==t;
+                if(t && ally && bot instanceof Guards.Guard g && RoundLoot.current(g.pack)) carrier=g.getId();
                 if(ally || viewers.stream().anyMatch(v->sees(v,bot.getEyePosition())))
                     add(dots,bot.getId(),bot.position(),ally?0:1);
             }
@@ -83,6 +87,11 @@ final class TeamRadar {
             data.remove("corner");
             capture(data,round);
             data.putBoolean("attack",t);
+            if(carrier!=0 && !planted) data.putInt("carrierId",carrier);
+            if((t || solo) && !planted && !RoundDemo.resultPhase()) {
+                var pack=RoundLoot.onFloor();
+                if(pack!=null) data.putInt("pickupC4",pack.getId());
+            }
             data.putBoolean("planted",planted);
             data.putBoolean("stacking",TeamStack.active());
             data.put("dots",dots);

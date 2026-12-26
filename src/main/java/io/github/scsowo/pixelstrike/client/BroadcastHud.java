@@ -42,10 +42,9 @@ final class BroadcastHud {
             card(g,mc,row,n,hp,focused,left, left?6:width-WIDTH-6,top+index*BoardLayout.CARD_STEP);
         }
 
-        int fuse=data.getInt("fuseSeconds");
         var info=boardInfo();
         var pause=MatchHeader.Pause.read(info);
-        MatchHeader.draw(ui,board,mid,aAttacks,pause,fuse>0?(float)board.seconds()/fuse:-1);
+        MatchHeader.draw(ui,board,mid,aAttacks,pause,info.getFloat("fuseFraction"));
         String map=info.contains("slot")?ReviewPanel.mapName(ui,info):data.getString("map");
         if(pause==null && !map.isBlank()) {
             int y=board.planted()?46:43;
