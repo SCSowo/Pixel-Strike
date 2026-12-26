@@ -84,9 +84,9 @@ public class RoundDemoTest {
             assert previous-left==ObjectiveTime.interval(previous);
             previous=left;
         }
-        assert previous==ObjectiveTime.FINAL_TICKS && previous==18;
-        assert ObjectiveTime.pulse(21) && ObjectiveTime.pulse(18);
-        for(int left=17;left>=0;left--) assert !ObjectiveTime.pulse(left);
+        assert previous==ObjectiveTime.FINAL_TICKS && previous==30;
+        assert ObjectiveTime.pulse(33) && ObjectiveTime.pulse(30);
+        for(int left=29;left>=0;left--) assert !ObjectiveTime.pulse(left);
         assert ObjectiveTime.interval(481)==20 && ObjectiveTime.interval(480)==15;
         assert ObjectiveTime.interval(300)==10 && ObjectiveTime.interval(200)==8;
         assert ObjectiveTime.interval(100)==5 && ObjectiveTime.interval(60)==3;
