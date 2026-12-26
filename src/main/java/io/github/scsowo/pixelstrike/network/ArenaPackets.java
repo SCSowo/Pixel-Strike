@@ -37,6 +37,7 @@ public final class ArenaPackets {
     public static boolean compact(ServerPlayer p) {return compact.containsKey(p.connection);}
     static boolean localSparks(ServerPlayer p) {return (compact.getOrDefault(p.connection,0)&1)!=0;}
     public static boolean radarDeltas(ServerPlayer p) {return (compact.getOrDefault(p.connection,0)&2)!=0;}
+    public static boolean utilityDeltas(ServerPlayer p) {return (compact.getOrDefault(p.connection,0)&4)!=0;}
     public static void forget(ServerPlayer p) {compact.remove(p.connection);}
 
     public static void register() {
@@ -206,7 +207,7 @@ public final class ArenaPackets {
     }
     private static void handle(ServerPlayer p,Request m) {
         if (p.isRemoved()) return;
-        if (m.action.equals("compact1")) { compact.put(p.connection,m.slot & 3); return; }
+        if (m.action.equals("compact1")) { compact.put(p.connection,m.slot & 7); return; }
         if (m.action.equals("watch")) { RoundDemo.cycle(p,m.slot); return; }
         if (m.action.equals("throw")) { UtilityItem.release(p,m.slot,m.value); return; }
         if (m.action.equals("refund")) { Shop.refund(p,m.slot,m.value); return; }

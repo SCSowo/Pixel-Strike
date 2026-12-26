@@ -130,7 +130,8 @@ public final class RoundUtility {
             if(pos.distanceToSqr(eye)>30*30 || bot.getLookAngle().dot(pos.subtract(eye).normalize())<.35
                     || !sees(bot,pos) || !clearLine(bot,eye,pos)) continue;
             var hit=f.preview();
-            if(hit==null || hit.end().distanceToSqr(eye)>=18*18 || !clearLine(bot,eye,hit.end()) || obscured(eye,hit.end())) continue;
+            if(hit==null || hit.end().distanceToSqr(eye)>=Flashbang.RANGE*Flashbang.RANGE
+                    || !clearLine(bot,eye,hit.end()) || obscured(eye,hit.end())) continue;
             if(best==null || hit.ticks()<best.ticks) best=new FlashThreat(hit.end(),hit.ticks());
         }
         return best;
@@ -211,6 +212,7 @@ public final class RoundUtility {
     }
 
     static List<LivingEntity> targets(ServerLevel level) {
+        if(!RoundDemo.botCombat()) return List.of();
         var targets=new ArrayList<LivingEntity>();
         for(var p:level.players()) if(RoundDemo.participant(p) && RoundDemo.inPlay(p)
                 && p.isAlive() && !p.isSpectator()) targets.add(p);
@@ -252,7 +254,7 @@ public final class RoundUtility {
 
     static void detonate(ServerLevel level,LivingEntity owner,Kind kind,Vec3 at) {
         dirty=true;
-        RoundLoot.impulse(level,at,kind.radius,kind.force);
+        if(RoundDemo.botCombat()) RoundLoot.impulse(level,at,kind.radius,kind.force);
         switch(kind) {
             case SMOKE -> {
                 // A level throw can land beyond the normal 16-block sound radius.
@@ -273,27 +275,43 @@ public final class RoundUtility {
                 sound(level,at,SoundEvents.GLASS_BREAK,.9f);
             }
             case FLASH,HE -> {
-                if(kind==Kind.FLASH && owner instanceof Guards.Guard bot) bot.flashBurst(at);
+                if(kind==Kind.FLASH && RoundDemo.botCombat() && owner instanceof Guards.Guard bot) bot.flashBurst(at);
                 boolean he=kind==Kind.HE;
-                if(he) blast(at);
-                sound(level,at,he?SoundEvents.GENERIC_EXPLODE:SoundEvents.FIREWORK_ROCKET_BLAST,he?1f:1.6f);
-                level.sendParticles(he?ParticleTypes.EXPLOSION:ParticleTypes.FLASH,at.x,at.y,at.z,1,0,0,0,0);
+                if(he) {
+                    blast(at);
+                    // One client-side emitter and a single burst, independent of the damage radius.
+                    level.playSound(null,at.x,at.y,at.z,SoundEvents.GENERIC_EXPLODE,SoundSource.PLAYERS,2.2f,.86f);
+                    level.sendParticles(ParticleTypes.EXPLOSION_EMITTER,at.x,at.y,at.z,1,0,0,0,0);
+                    level.sendParticles(ParticleTypes.CRIT,at.x,at.y+.15,at.z,32,.16,.12,.16,.72);
+                } else {
+                    sound(level,at,SoundEvents.FIREWORK_ROCKET_BLAST,1.6f);
+                    level.sendParticles(ParticleTypes.FLASH,at.x,at.y,at.z,1,0,0,0,0);
+                }
                 for(var target:targets(level)) {
                     // A teammate may have entered the blast area after the AI committed to a throw.
-                    if(!he && owner instanceof Guards.Guard bot && !bot.canHit(target)) continue;
-                    var point=he?target.getBoundingBox().getCenter():target.getEyePosition();
-                    double distance=point.distanceTo(at),range=he?7:18;
-                    if(distance>=range || clip(level,at,point,owner).getType()!=HitResult.Type.MISS) continue;
-                    if(he) hurt(level,owner,target,(float)(16*(1-distance/range)),kind,at);
-                    else if(!obscured(at,point)) {
-                        double dot=target.getLookAngle().dot(at.subtract(point).normalize());
-                        int ticks=(int)((1-distance/range)*(12+48*Math.max(0,dot)));
+                    if(he) {
+                        var point=target.getBoundingBox().getCenter();
+                        double distance=point.distanceTo(at);
+                        if(distance<7 && clip(level,at,point,owner).getType()==HitResult.Type.MISS)
+                            hurt(level,owner,target,(float)(16*(1-distance/7)),kind,at);
+                    } else {
+                        int ticks=flashDuration(level,owner,target,at);
                         if(ticks>0) blind.merge(target.getUUID(),time+ticks,Math::max);
                     }
                 }
-                if(he) RoundBodies.impulse(level,at,7,.72);
+                if(he && RoundDemo.botCombat()) RoundBodies.impulse(level,at,7,.72);
             }
         }
+    }
+
+    static int flashDuration(ServerLevel level,LivingEntity owner,LivingEntity target,Vec3 at) {
+        if(owner instanceof Guards.Guard bot && !bot.canHit(target)) return 0;
+        var eye=target.getEyePosition();
+        double distance=eye.distanceTo(at);
+        if(distance>=Flashbang.RANGE || clip(level,at,eye,owner).getType()!=HitResult.Type.MISS
+                || obscured(at,eye)) return 0;
+        double dot=distance<1e-4?1:target.getLookAngle().dot(at.subtract(eye).normalize());
+        return Flashbang.duration(distance,dot);
     }
 
     static void blast(Vec3 at) {
@@ -301,7 +319,7 @@ public final class RoundUtility {
     }
 
     @SubscribeEvent public static void projectile(EntityJoinLevelEvent event) {
-        if(event.getLevel().isClientSide || smoke.isEmpty() || !RoundDemo.botPlay()
+        if(event.getLevel().isClientSide || smoke.isEmpty() || !RoundDemo.botCombat()
                 || !(event.getEntity() instanceof Projectile shot) || shots.size()>=128) return;
         if(shot instanceof AbstractArrow || BuiltInRegistries.ENTITY_TYPE.getKey(shot.getType()).getNamespace().equals("tacz")) {
             if(shot.getOwner() instanceof ServerPlayer p && RoundDemo.participant(p) && RoundDemo.inPlay(p)
@@ -322,7 +340,9 @@ public final class RoundUtility {
 
     static void tick(ServerLevel level) {
         if(RoundDemo.paused()) return;
-        if(!RoundDemo.botPlay()) {clear(level);return;}
+        // A decided round still has a playable interval. Keep the original fuses,
+        // smoke ages and fire deadlines, without opening a new throw window.
+        if(!RoundDemo.botPlay() && RoundDemo.resultTicks()<=0) {clear(level);return;}
         time++;
         blind.values().removeIf(end->time>=end);
         if(smoke.removeIf(SmokeCloud::tick)) dirty=true;
@@ -360,30 +380,26 @@ public final class RoundUtility {
         dirty=sent=false;
     }
 
+    static void forget(ServerPlayer p) {audience.forget(p.connection);}
+
     private static void sync(ServerLevel level,boolean any) {
         boolean moving=!flying.isEmpty();
-        boolean shared=moving || !smoke.isEmpty() || !fire.isEmpty();
-        var packets=new HashMap<Integer,ArenaPackets.Radar>();
+        boolean terrain=!smoke.isEmpty() || !fire.isEmpty();
+        boolean shared=moving || terrain;
+        if(!terrain) audience.deltas.clear();
+        var packets=new IdentityHashMap<CompoundTag,Map<Integer,ArenaPackets.Radar>>();
         CompoundTag base=null;
         for(var p:level.players()) {
             if(!RoundDemo.participant(p) && !RoundDemo.watchingArena(p)) {
-                audience.forget(p.connection);
+                forget(p);
                 continue;
             }
             int flash=Math.max(0,blind.getOrDefault(p.getCamera().getUUID(),0)-time);
             if(!audience.due(p.connection,time,ArenaPackets.compact(p),shared,moving,dirty,flash)) continue;
-            var packet=packets.get(flash);
-            if(packet==null) {
-                if(base==null) base=snapshot();
-                var data=base;
-                if(flash>0) {
-                    data=new CompoundTag();
-                    for(String key:base.getAllKeys()) data.put(key,base.get(key));
-                    data.putInt("flash",flash);
-                }
-                packet=new ArenaPackets.Radar(data);
-                packets.put(flash,packet);
-            }
+            if(base==null) base=snapshot();
+            var frame=audience.deltas.next(p.connection,base,time,terrain && ArenaPackets.utilityDeltas(p));
+            var packet=packets.computeIfAbsent(frame,k->new HashMap<>())
+                    .computeIfAbsent(flash,f->new ArenaPackets.Radar(UtilityDelta.withFlash(frame,f)));
             ArenaPackets.send(p,packet);
         }
         dirty=false;

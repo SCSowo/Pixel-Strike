@@ -1,5 +1,6 @@
 package io.github.scsowo.pixelstrike.demo;
 
+import java.util.function.BiPredicate;
 import java.util.function.Predicate;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -26,6 +27,47 @@ final class BotContact {
     static boolean crosses(Vec3 eye,Vec3 aim,AABB box) {
         var expanded=box.inflate(.08);
         return expanded.contains(eye) || expanded.clip(eye,aim).isPresent();
+    }
+
+    /** A jump peek needs a fresh contact and a real stride along its own route. */
+    static final class JumpPeek {
+        private int freshUntil,deadline,lastTick;
+        private Vec3 previous;
+
+        void cue(int now,boolean shotOrSight) {
+            freshUntil=shotOrSight?now+24:0;
+            previous=null;
+        }
+
+        boolean fresh(int now) {return now<freshUntil;}
+
+        void start(int now,Vec3 origin) {
+            previous=origin;
+            lastTick=now;
+            deadline=now+8;
+        }
+
+        Vec3 stride(int now,Vec3 pos,Vec3 goal) {
+            if(previous==null || now!=lastTick+1 || now>deadline || !fresh(now)) return null;
+            lastTick=now;
+            var step=pos.subtract(previous).multiply(1,0,1);
+            previous=pos;
+            if(step.lengthSqr()<.0036) return null;
+            // Spend the opportunity on the first actual step, even if the lane is unsuitable.
+            previous=null;
+            var forward=goal.subtract(pos).multiply(1,0,1).normalize();
+            return step.lengthSqr()<=.25 && step.dot(forward)>.04?step:null;
+        }
+
+        static boolean gainsSight(Vec3 eye,Vec3 target,Vec3 step,AABB body,Predicate<AABB> clear,
+                                  BiPredicate<Vec3,Vec3> visible) {
+            // Require a wall even after walking forward. Smoke alone cannot justify a jump.
+            if(visible.test(eye,target)) return false;
+            var lead=step.scale(3);
+            var ahead=eye.add(lead);
+            return clear.test(body.expandTowards(lead.x,1.3,lead.z))
+                    && !visible.test(ahead,target) && visible.test(ahead.add(0,1.1,0),target);
+        }
     }
 
     static double hearing(double radius,int walls,boolean otherFloor) {

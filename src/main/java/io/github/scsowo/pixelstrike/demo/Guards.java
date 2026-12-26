@@ -379,6 +379,7 @@ public final class Guards {
             if(radius>=20) g.loudUntil=g.tickCount+30;
             g.clue=clue;
             g.until=expires;
+            g.jumpPeek.cue(g.tickCount,kind!=null);
             g.heard++;
             if(kind!=null) {g.heardGun=kind;g.heardGunUntil=g.tickCount+120;}
             if(team && radius>=40 && g.alternateSite!=null && Arena.inside(g.alternateSite,pos,false)) call=true;
@@ -558,6 +559,7 @@ public final class Guards {
         private BotTactics.GunKind heardGun=BotTactics.GunKind.OTHER;
         private int heardGunUntil;
         private BotTactics.Maneuver maneuver=BotTactics.Maneuver.NONE;
+        private final BotContact.JumpPeek jumpPeek=new BotContact.JumpPeek();
         private int maneuverUntil, nextManeuver, maneuverSide;
         private Vec3 maneuverAt;
         private UUID lastEnemy;
@@ -856,7 +858,10 @@ public final class Guards {
             }
             if(peek==null || now>=swingEnd) return false;
             if(now<swingAt) hold("pair-ready");
-            else if(distanceToSqr(peek)>.7 && !RoundUtility.burning(peek)) travel("peek",peek,1.42);
+            else if(distanceToSqr(peek)>.7 && !RoundUtility.burning(peek)) {
+                travel("peek",peek,1.42);
+                if(skill!=3 && maneuver==BotTactics.Maneuver.JUMP && peek==maneuverAt) tryJumpPeek();
+            }
             else hold("trade");
             lookAtLane(reported);
             return true;
@@ -1025,6 +1030,7 @@ public final class Guards {
             alertAt=at;
             alertUntil=Math.max(alertUntil,tickCount+ticks);
             clue=at;
+            jumpPeek.cue(tickCount,false);
             until=Math.max(until,tickCount+ticks);
         }
 
@@ -1034,6 +1040,18 @@ public final class Guards {
 
         private int turnPitch(int normal) {
             return tickCount<alertUntil?Math.max(normal,35):normal;
+        }
+
+        private void tryJumpPeek() {
+            if(clue!=reported || tickCount>=until || getNavigation().isDone()
+                    || !onGround() || horizontalCollision || onClimbable() || isInWater()) return;
+            var step=jumpPeek.stride(tickCount,position(),peek);
+            if(step==null) return;
+            var target=reported.add(0,1.48,0);
+            if(RoundUtility.sees(this,target) && BotContact.JumpPeek.gainsSight(getEyePosition(),target,step,
+                    getBoundingBox(),box->level().noCollision(this,box),
+                    (from,to)->RoundUtility.clearLine(this,from,to) && !RoundUtility.obscured(from,to)))
+                getJumpControl().jump();
         }
 
         /** Pick a shoulder peek, jump swing or wide swing based on the last heard gun kind. */
@@ -1055,6 +1073,8 @@ public final class Guards {
             nextManeuver=tickCount+40;
             var choice=BotTactics.maneuver(kind,aggression(),getRandom().nextInt(100));
             if(choice==BotTactics.Maneuver.NONE) return false;
+            if(skill!=3 && choice==BotTactics.Maneuver.JUMP && !jumpPeek.fresh(tickCount))
+                choice=BotTactics.Maneuver.SHOULDER;
             var forward=clue.subtract(position()).multiply(1,0,1);
             if(forward.lengthSqr()<.1) forward=Vec3.directionFromRotation(0,getYRot());
             forward=forward.normalize();
@@ -1081,7 +1101,15 @@ public final class Guards {
             reported=clue;
             swingAt=now;
             swingEnd=now+duration;
-            if(choice==BotTactics.Maneuver.JUMP && onGround()) getJumpControl().jump();
+            if(choice==BotTactics.Maneuver.JUMP) {
+                if(skill==3) {
+                    if(onGround()) getJumpControl().jump();
+                } else {
+                    jumpPeek.start(tickCount,position());
+                    travel("peek",peek,1.42);
+                    lookAtLane(reported);
+                }
+            }
             return true;
         }
 
@@ -1280,6 +1308,9 @@ public final class Guards {
                     && !isInWater() && !onClimbable() && !ObjectiveAction.busy(this)
                     && !RoundUtility.burning(position()) && getPose()==Pose.STANDING;
         }
+        private boolean holdingPost() {
+            return destination==null && getNavigation().isDone() && getDeltaMovement().horizontalDistanceSqr()<.004;
+        }
         private void tryBoost(Vec3 target,boolean planted,String mode) {
             if(t!=planted || tickCount<boostCheck || !RoundDemo.botPlay() || !readyToBoost()) return;
             boostCheck=tickCount+35;
@@ -1289,8 +1320,9 @@ public final class Guards {
                 if(mate==this || mate.t!=t || mate.level()!=level() || !mode.equals(mate.task)
                         || mate.atBomb!=planted || !planted && siteB!=mate.siteB
                         || !mate.readyToBoost() || distanceToSqr(mate)>25 || Math.abs(getY()-mate.getY())>.15
+                        || mate.skill!=3 && (!holdingPost() || !mate.holdingPost())
                         || !hasLineOfSight(mate)) continue;
-                boost=mate.boost=new BotBoost(this,mate,angle);
+                boost=mate.boost=new BotBoost(this,mate,angle,mate.skill==3);
                 setPose(Pose.CROUCHING);
                 break;
             }
@@ -1307,7 +1339,7 @@ public final class Guards {
             if(boost!=null && (t!=planted || supporting || distanceToSqr(target)>18*18)) endBoost();
             if(boost!=null) {
                 hold("boost");
-                if(this==boost.top) boost.approach();
+                if(this==boost.top && !boost.approach()) {endBoost();return;}
                 lookAtLane(boost.lane);
                 return;
             }
@@ -1891,6 +1923,7 @@ public final class Guards {
                         && RoundUtility.now()>=swingEnd) pair(lastVisible,false);
                 seen++;
                 clue=p.position();until=tickCount+120;
+                jumpPeek.cue(tickCount,true);
             } else {
                 if(focus!=null && lastVisible!=null) {
                     previousSeen=seen;

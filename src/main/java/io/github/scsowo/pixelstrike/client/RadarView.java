@@ -74,12 +74,12 @@ public final class RadarView {
     }
     public static void accept(CompoundTag n) {
         if(n.getString("overlay").equals("compact1")) {
-            PixelStrikeNetwork.CHANNEL.sendToServer(new ArenaPackets.Request("compact1",3,""));
+            PixelStrikeNetwork.CHANNEL.sendToServer(new ArenaPackets.Request("compact1",7,""));
             return;
         }
         if(n.getString("overlay").equals("corpses")) {BodyView.accept(n);return;}
         if(n.getString("overlay").equals("hands")) {ObjectiveHands.accept(n);return;}
-        if(n.getString("overlay").equals("utility")) {TacticalReplay.utility(n);UtilityView.accept(n);return;}
+        if(n.getString("overlay").equals("utility")) {UtilityView.accept(n);return;}
         if(n.contains("overlay")) {MatchView.overlay(n);return;}
         var mc=Minecraft.getInstance();
         if(n.isEmpty() || mc.level==null || mc.player==null) {clear();UtilityView.clear();return;}

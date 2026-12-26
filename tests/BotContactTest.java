@@ -4,7 +4,48 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 public class BotContactTest {
+    private static void jumpPeek() {
+        var jump=new BotContact.JumpPeek();
+        var at=Vec3.ZERO;
+        var step=new Vec3(.15,0,0);
+        var goal=step.scale(20);
+        assert !jump.fresh(0);
+        jump.cue(1,true);
+        jump.start(1,at);
+        jump.cue(2,false); // A footstep replaced the earlier shot.
+        assert !jump.fresh(2) && jump.stride(2,step,goal)==null;
+        jump.cue(3,true);
+        assert jump.fresh(26) && !jump.fresh(27);
+        jump.start(26,at);
+        assert jump.stride(27,step,goal)==null;
+        jump.cue(30,true);
+        jump.start(30,at);
+        assert jump.stride(31,at,goal)==null;
+        assert jump.stride(32,step,goal).equals(step);
+        assert jump.stride(33,step.scale(2),goal)==null; // Only one launch.
+        jump.start(34,at);
+        assert jump.stride(35,step.reverse(),goal)==null;
+        jump.start(36,at);
+        assert jump.stride(38,step,goal)==null; // Path was interrupted.
+        jump.start(39,at);
+        for(int i=40;i<=47;i++) assert jump.stride(i,at,goal)==null;
+        assert jump.stride(48,step,goal)==null;
+
+        var body=new AABB(-.3,0,-.3,.3,1.8,.3);
+        var eye=new Vec3(0,1.62,0);
+        var target=new Vec3(0,1.48,10);
+        var wall=new AABB(-2,0,2,2,2,3);
+        var ceiling=new AABB(.5,2.8,-1,2,3,1);
+        assert BotContact.JumpPeek.gainsSight(eye,target,step,body,b->true,(a,b)->wall.clip(a,b).isEmpty());
+        assert !BotContact.JumpPeek.gainsSight(eye,target,step,body,b->true,(a,b)->true);
+        assert !BotContact.JumpPeek.gainsSight(eye,target,step,body,b->true,(a,b)->false);
+        assert !BotContact.JumpPeek.gainsSight(eye,target,step,body,b->true,(a,b)->a.x>.2);
+        assert !BotContact.JumpPeek.gainsSight(eye,target,step,body,b->!b.intersects(ceiling),
+                (a,b)->wall.clip(a,b).isEmpty());
+    }
+
     public static void main(String[] args) {
+        jumpPeek();
         var eye=new Vec3(0,1.62,0);
         var foe=eye.add(0,0,9);
         var box=new AABB(-.3,0,8.7,.3,1.8,9.3);

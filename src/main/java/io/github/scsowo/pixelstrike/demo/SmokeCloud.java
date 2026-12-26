@@ -10,7 +10,7 @@ import java.util.function.Predicate;
 /** One connected volume. The server supplies the reachable cells and transient
  * openings. Both visibility sampling and the client use this density function. */
 public final class SmokeCloud {
-    public static final int R=6, SIZE=2*R+1, LIFE=360;
+    public static final int R=6, SIZE=2*R+1, LIFE=360, FADE_TICKS=60;
     private static final double RADIUS=5.55;
     // Enclose the lower skirt as well as the original upper dome.
     private static final double REACH=8;
@@ -21,7 +21,11 @@ public final class SmokeCloud {
     private final BitSet filled;
     private final byte[] detour;
     private final List<Cut> cuts=new ArrayList<>();
+    private Cut latestBlast;
     private int age;
+    private double growth,radius,coreSqr,outerSqr,fade,outer,minY,maxY;
+    private int[] cutMask;
+    private int indexedCuts;
 
     private SmokeCloud(BlockPos origin,BitSet filled,byte[] detour) {
         this.origin=origin;
@@ -29,11 +33,21 @@ public final class SmokeCloud {
         this.traceCenter=center.add(0,-1,0);
         this.filled=filled;
         this.detour=detour;
+        setAge(0);
     }
 
     private static int index(int x,int y,int z) {
         return ((y+R)*SIZE+z+R)*SIZE+x+R;
     }
+
+    /** Offset from the origin block. Unreachable cells stay empty at every age. */
+    public boolean filled(int dx,int dy,int dz) {
+        return dx>=-R && dx<=R && dy>=-R && dy<=R && dz>=-R && dz<=R && filled.get(index(dx,dy,dz));
+    }
+
+    public boolean hasCuts() {return !cuts.isEmpty();}
+    /** load() shares this immutable mask only if both the origin and reachable cells match. */
+    public boolean sharesTerrain(SmokeCloud other) {return other!=null && filled==other.filled;}
 
     // A grenade can rest inside the unoccupied part of a pane, stair or slab.
     // Move only into adjacent air with an unobstructed path from the actual impact.
@@ -72,11 +86,11 @@ public final class SmokeCloud {
         for(int depth=0;depth<=14 && !queue.isEmpty();depth++) {
             for(int n=queue.size();n>0;n--) {
                 var p=queue.remove();
-                filled.set(index(p.getX()-start.getX(),p.getY()-start.getY(),p.getZ()-start.getZ()));
+                int px=p.getX()-start.getX(),py=p.getY()-start.getY(),pz=p.getZ()-start.getZ();
+                filled.set(index(px,py,pz));
                 if(depth==14) continue;
                 for(var dir:directions) {
-                    var q=p.relative(dir);
-                    int x=q.getX()-start.getX(),y=q.getY()-start.getY(),z=q.getZ()-start.getZ();
+                    int x=px+dir.getStepX(),y=py+dir.getStepY(),z=pz+dir.getStepZ();
                     if(Math.abs(y)>R || Math.abs(x)>R || Math.abs(z)>R) continue;
                     // Flow down and along steps, never back up through the underside of a floor.
                     if(y<=0 && dir==Direction.UP) continue;
@@ -86,6 +100,7 @@ public final class SmokeCloud {
                     int cell=index(x,y,z);
                     if(seen.get(cell)) continue;
                     seen.set(cell);
+                    var q=p.relative(dir);
                     if(!open.test(q)) continue;
                     if(y<0) detour[cell]=(byte)(depth+1+y-Math.abs(x)-Math.abs(z));
                     queue.add(q);
@@ -95,9 +110,28 @@ public final class SmokeCloud {
         return new SmokeCloud(start,filled,detour);
     }
 
+    private void setAge(int ticks) {
+        age=ticks;
+        growth=clamp(age/24.0);
+        radius=1+(RADIUS-1)*growth;
+        coreSqr=(radius-1.6)*(radius-1.6);
+        // |billow| <= 1 + .65 + .28. Round the maximum displacement outwards.
+        outer=radius+.78*growth+.001;
+        outerSqr=outer*outer;
+        double height=outer/Math.sqrt(1.65);
+        maxY=center.y+.7+height;
+        minY=Math.max(origin.getY()-R,center.y+.7-height-Math.max(0,age-7)*.105);
+        double remaining=clamp((LIFE-age)/(double)FADE_TICKS);
+        fade=remaining*remaining;
+    }
+
     public boolean tick() {
-        age++;
-        cuts.removeIf(c->age>=c.end);
+        setAge(age+1);
+        for(int i=cuts.size()-1;i>=0;i--) {
+            var cut=cuts.get(i);
+            if(age>=cut.end) removeCut(i);
+            else cut.update(age);
+        }
         return age>=LIFE;
     }
 
@@ -113,7 +147,24 @@ public final class SmokeCloud {
         return center.distanceToSqr(point)<31 && cellAt(point.x,point.y,point.z)>=0;
     }
 
-    private record Cut(Vec3 a,Vec3 delta,double lengthSqr,int end,boolean blast) {
+    private static final class Cut {
+        final Vec3 a,delta;
+        final double lengthSqr;
+        final int end;
+        final boolean blast;
+        double radiusSqr,feather;
+        Cut(Vec3 a,Vec3 delta,int end,boolean blast) {
+            this.a=a;
+            this.delta=delta;
+            this.lengthSqr=delta.lengthSqr();
+            this.end=end;
+            this.blast=blast;
+        }
+        void update(int age) {
+            double r=blast?RADIUS*clamp((end-age)/28.0):.55*clamp((end-age)/8.0);
+            radiusSqr=r*r;
+            feather=.1+.32*r;
+        }
         double distanceSqr(double x,double y,double z) {
             x-=a.x; y-=a.y; z-=a.z;
             double t=lengthSqr==0?0:clamp((x*delta.x+y*delta.y+z*delta.z)/lengthSqr);
@@ -149,15 +200,67 @@ public final class SmokeCloud {
         if(cuts.size()>=20) {
             int i=0;
             while(i<cuts.size() && cuts.get(i).blast) i++;
-            cuts.remove(i==cuts.size()?0:i);
+            removeCut(i==cuts.size()?0:i);
         }
-        var delta=b.subtract(a);
-        cuts.add(new Cut(a,delta,delta.lengthSqr(),end,blast));
+        var cut=new Cut(a,b.subtract(a),end,blast);
+        cut.update(age);
+        cuts.add(cut);
+        if(blast) latestBlast=cut;
+    }
+
+    // Delete the same bit from each mask instead of recalculating every surviving
+    // trajectory when automatic fire replaces the oldest opening.
+    private void removeCut(int i) {
+        if(cuts.remove(i)==latestBlast) latestBlast=null;
+        if(i>=indexedCuts) return;
+        indexedCuts--;
+        int lower=(1<<i)-1;
+        for(int j=0;j<cutMask.length;j++) {
+            int mask=cutMask[j];
+            cutMask[j]=(mask&lower)|((mask>>>1)&~lower);
+        }
+    }
+
+    // One bit per opening, in application order. Index a conservative maximum radius
+    // including the feather and the cell half-diagonal, so shrinking never needs a rebuild.
+    private void indexCuts() {
+        if(cutMask==null) cutMask=new int[CELLS];
+        for(int i=indexedCuts;i<cuts.size();i++) {
+            var cut=cuts.get(i);
+            double r=cut.blast?RADIUS:.55;
+            double reach=Math.sqrt(r*r+.1+.32*r)+.867;
+            var a=cut.a.subtract(center);
+            var b=a.add(cut.delta);
+            int x0=Math.max(-R,(int)Math.ceil(Math.min(a.x,b.x)-reach));
+            int y0=Math.max(-R,(int)Math.ceil(Math.min(a.y,b.y)-reach));
+            int z0=Math.max(-R,(int)Math.ceil(Math.min(a.z,b.z)-reach));
+            int x1=Math.min(R,(int)Math.floor(Math.max(a.x,b.x)+reach));
+            int y1=Math.min(R,(int)Math.floor(Math.max(a.y,b.y)+reach));
+            int z1=Math.min(R,(int)Math.floor(Math.max(a.z,b.z)+reach));
+            for(int y=y0;y<=y1;y++) for(int z=z0;z<=z1;z++) for(int x=x0;x<=x1;x++) {
+                int cell=index(x,y,z);
+                if(filled.get(cell) && cut.distanceSqr(center.x+x,center.y+y,center.z+z)<=reach*reach)
+                    cutMask[cell]|=1<<i;
+            }
+        }
+        indexedCuts=cuts.size();
+    }
+
+    private double applyCuts(int cell,double x,double y,double z,double value) {
+        if(indexedCuts!=cuts.size()) indexCuts();
+        for(int mask=cutMask[cell];mask!=0;mask&=mask-1) {
+            var cut=cuts.get(Integer.numberOfTrailingZeros(mask));
+            double gap=cut.distanceSqr(x,y,z)-cut.radiusSqr;
+            if(gap<=0) return 0;
+            if(gap<cut.feather) value*=gap/cut.feather;
+        }
+        return value;
     }
 
     public double density(double x,double y,double z) {
         int cell=cellAt(x,y,z);
-        if(cell<0) return 0;
+        if(cell<0 || fade==0) return 0;
+        if(latestBlast!=null && latestBlast.distanceSqr(x,y,z)<=latestBlast.radiusSqr) return 0;
         double dx=x-center.x,dy=y-center.y-.7,dz=z-center.z;
         double horizontal=dx*dx+dz*dz;
         double drop=origin.getY()-y;
@@ -166,50 +269,70 @@ public final class SmokeCloud {
             // Trail the initial bloom. The leading edge reaches an exposed lip first,
             // then curls downwards. Keep the seam at the grenade's floor continuous.
             double travel=age-3*detour[cell];
-            if(travel<=0) return 0;
+            if(travel<=0 || drop>=R) return 0;
+            // The lower skirt cannot rise faster than .105 per tick or more than .74 of its drop.
+            double high=dy+Math.min(drop*.74,Math.max(0,travel-7)*.105);
+            if(horizontal+1.65*high*high>outerSqr) return 0;
             double wave=Math.sin(dx*1.45+dz*.8+age*.055)*Math.cos(dz*1.7-dx*.6-age*.04);
             double fall=Math.max(0,travel-7-2*Math.sqrt(horizontal))*.105;
             dy+=Math.min(drop*(.68+.06*wave),fall);
             skirt=clamp((R-drop)*(1.15+.45*wave))*clamp(travel/6);
         }
         double d=horizontal+1.65*dy*dy;
-        double growth=clamp(age/24.0),radius=1+(RADIUS-1)*growth;
+        if(d>outerSqr) return 0;
+        double radius=this.radius;
         // Distort the outer shell only. Keep the core opaque and let the same
         // moving boundary govern radar, guard vision and the rendered slices.
-        if(d>(radius-1.6)*(radius-1.6)) {
+        if(d>coreSqr) {
             double t=age*.032;
             double billow=Math.sin(1.6*dx+1.3*dy+t)*Math.cos(1.2*dz-1.5*dy-t)
                     +.65*Math.cos(2.3*dz+1.1*dx+t)*Math.sin(2.5*dy-1.2*dx-t)
                     +.28*Math.sin(dx*4.5+dy*4+dz*3+t);
             radius+=.4*growth*billow;
         }
-        double value=clamp((radius*radius-d)/(radius*1.65))*clamp((LIFE-age)/48.0)*skirt;
-        if(value<=0) return 0;
-        for(var c:cuts) {
-            double r=c.blast?RADIUS*clamp((c.end-age)/28.0):.55*clamp((c.end-age)/8.0);
-            value*=clamp((c.distanceSqr(x,y,z)-r*r)/(.1+.32*r));
-            if(value==0) break;
-        }
-        return value;
+        double value=clamp((radius*radius-d)/(radius*1.65))*fade*skirt;
+        return value>0 && !cuts.isEmpty()?applyCuts(cell,x,y,z,value):value;
+    }
+
+    private static boolean outside(double a,double b,double extent) {
+        return a>extent && b>extent || a< -extent && b< -extent;
     }
 
     double opticalDepth(Vec3 from,Vec3 to) {
-        var delta=to.subtract(from);
-        double length=delta.length();
+        if(fade==0 || outside(from.x-center.x,to.x-center.x,outer)
+                || outside(from.z-center.z,to.z-center.z,outer)
+                || from.y>maxY && to.y>maxY || from.y<minY && to.y<minY) return 0;
+        double dx=to.x-from.x,dy=to.y-from.y,dz=to.z-from.z;
+        double length=Math.sqrt(dx*dx+dy*dy+dz*dz);
         if(length<.001) return 0;
-        var dir=delta.scale(1/length);
-        var offset=traceCenter.subtract(from);
-        double along=offset.dot(dir);
-        if(offset.lengthSqr()-along*along>REACH*REACH) return 0;
+        double inv=1/length;
+        dx*=inv;dy*=inv;dz*=inv;
+        double x=traceCenter.x-from.x,y=traceCenter.y-from.y,z=traceCenter.z-from.z;
+        double along=x*dx+y*dy+z*dz;
+        if(x*x+y*y+z*z-along*along>REACH*REACH) return 0;
+        double t=Math.max(0,along-REACH)+.125,end=Math.min(length,along+REACH);
+        // Clip to the horizontal envelope, retaining the original quarter-block sample phase.
+        double horizontal=dx*dx+dz*dz;
+        if(horizontal>.000001) {
+            double cross=x*dz-z*dx;
+            double reach=outerSqr*horizontal-cross*cross;
+            if(reach<0) return 0;
+            double half=Math.sqrt(reach),middle=x*dx+z*dz;
+            double enter=(middle-half)/horizontal;
+            end=Math.min(end,(middle+half)/horizontal);
+            if(enter>=end) return 0;
+            while(t<enter) t+=.25;
+        }
         double sum=0;
-        for(double t=Math.max(0,along-REACH)+.125;t<Math.min(length,along+REACH);t+=.25) {
-            sum+=.25*density(from.x+dir.x*t,from.y+dir.y*t,from.z+dir.z*t);
+        for(;t<end;t+=.25) {
+            sum+=.25*density(from.x+dx*t,from.y+dy*t,from.z+dz*t);
             if(sum>=1.3) break;
         }
         return sum;
     }
 
     public int age() {return age;}
+    public double fade() {return fade;}
 
     CompoundTag save() {
         var tag=new CompoundTag();
@@ -241,7 +364,7 @@ public final class SmokeCloud {
         else if(cells.get(index(0,0,0)))
             cloud=flood(origin,p->cells.get(index(p.getX()-origin.getX(),p.getY()-origin.getY(),p.getZ()-origin.getZ())));
         else cloud=new SmokeCloud(origin,new BitSet(),new byte[0]);
-        cloud.age=tag.getInt("age");
+        cloud.setAge(tag.getInt("age"));
         var list=tag.getList("cuts",Tag.TAG_INT_ARRAY);
         for(int i=0;i<Math.min(20,list.size());i++) {
             var v=list.getIntArray(i);

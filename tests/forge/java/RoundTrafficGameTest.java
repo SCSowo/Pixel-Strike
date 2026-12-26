@@ -152,7 +152,9 @@ public final class RoundTrafficGameTest {
                 for(var c:clients) {
                     TeamRadar.forget(c.player);
                     ArenaPackets.forget(c.player);
-                    if(compact) handle.invoke(null,c.player,new ArenaPackets.Request("compact1",delta?3:1,""));
+                    boolean utility=delta && moving && teams().get(c.player.getUUID());
+                    if(compact) handle.invoke(null,c.player,new ArenaPackets.Request("compact1",utility?7:delta?3:1,""));
+                    h.assertTrue(ArenaPackets.utilityDeltas(c.player)==utility,"utility capability leaked");
                     Shop.forget(c.player);
                     c.reset();
                     c.record=!compact;
