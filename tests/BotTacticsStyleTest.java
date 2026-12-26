@@ -22,7 +22,29 @@ public class BotTacticsStyleTest {
         assert BotTactics.escapeLead(BotTactics.Personality.BALANCED)
                 > BotTactics.escapeLead(BotTactics.Personality.AGGRESSIVE);
 
-        // a visible enemy blocks defusing unless the timer is already past the point of no return
+        // Losing sight for one more tick cannot turn a full wait into instant fire.
+        for(int skill=0;skill<3;skill++) {
+            int prior=0;
+            for(int gap=1;gap<=91;gap++) {
+                int now=BotTactics.reaction(skill,10,gap,1);
+                assert now>=3 && now>=prior && (prior==0 || now-prior<=1);
+                prior=now;
+            }
+            assert prior==24-8*skill;
+            assert BotTactics.reaction(skill,100,1,1)>=3;
+            assert BotTactics.reaction(skill,0,0,.5)>prior;
+        }
+        assert BotTactics.threat(100,1,true)<BotTactics.threat(81,1,false);
+        assert BotTactics.threat(100,1,true)>BotTactics.threat(9,1,false);
+        // Dust II B: 13 seconds left, no kit, within eye reach.
+        assert BotTactics.canFinish(260,false,0,3.5);
+        assert BotTactics.canFinish(201,false,0,4.5);
+        assert !BotTactics.canFinish(201,false,0,5.1);
+        double stalled=BotTactics.defuseCost(5,false,true,false,false);
+        assert stalled<Double.MAX_VALUE && stalled>BotTactics.defuseCost(6,false,false,false,false);
+        assert BotTactics.defuseCost(3,false,true,true,false)==BotTactics.defuseCost(3,false,false,true,false);
+
+        // A visible enemy always blocks defusing.
         assert BotTactics.defuseSafe(false, 800, 200);
         assert BotTactics.defuseSafe(false, 100, 200);
         assert !BotTactics.defuseSafe(true, 400, 200);

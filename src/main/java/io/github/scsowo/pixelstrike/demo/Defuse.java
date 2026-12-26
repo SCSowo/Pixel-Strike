@@ -38,14 +38,14 @@ public final class Defuse {
     private static boolean valid(ServerPlayer player) {
         return player.serverLevel() == level && player.isAlive() && !player.isRemoved()
                 && !player.isSpectator() && !player.isPassenger() && RoundDemo.canDefuse(player)
-                && player.getEyePosition().distanceToSqr(modelCenter(DemoC4.center())) <= 4.5*4.5;
+                && player.getEyePosition().distanceToSqr(modelCenter(DemoC4.center())) <= BotTactics.DEFUSE_REACH*BotTactics.DEFUSE_REACH;
     }
 
     private static boolean aimed(ServerPlayer player) {
         var eye = player.getEyePosition();
         var box = bounds(DemoC4.center());
         if (box.contains(eye)) return true;
-        var hit = box.clip(eye,eye.add(player.getLookAngle().scale(4.5)));
+        var hit = box.clip(eye,eye.add(player.getLookAngle().scale(BotTactics.DEFUSE_REACH)));
         if (hit.isEmpty()) return false;
         return level.clip(new ClipContext(eye,hit.get(),ClipContext.Block.COLLIDER,
                 ClipContext.Fluid.NONE,player)).getType() == HitResult.Type.MISS;

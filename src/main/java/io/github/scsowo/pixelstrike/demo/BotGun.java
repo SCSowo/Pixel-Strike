@@ -37,9 +37,24 @@ final class BotGun {
         try { if(!failed) draw(); }
         catch(ReflectiveOperationException | RuntimeException e) {fail(e);}
     }
-    int fire(LivingEntity target,int skill) {
+    private LivingEntity tracked;
+    private Vec3 aim;
+    private int trackedAt, burst, lastShot;
+
+    Vec3 track(LivingEntity target,int skill) {
+        if(skill==3) return target.getEyePosition();
+        var point=target.position().add(0,target.getBbHeight()*.65,0);
+        if(target!=tracked || bot.tickCount-trackedAt>1) {
+            tracked=target;
+            aim=point;
+        } else aim=aim.lerp(point,.42+.16*skill);
+        trackedAt=bot.tickCount;
+        return aim;
+    }
+
+    int fire(Vec3 point,int skill) {
         if(failed || bot.getMainHandItem().isEmpty()) return 20;
-        var v=(skill==3?target.getEyePosition():target.position().add(0,target.getBbHeight()*.65,0)).subtract(bot.getEyePosition());
+        var v=point.subtract(bot.getEyePosition());
         double spread=bot.mind==null?(skill==3?0:4.0-1.2*skill):bot.mind.spread(skill);
         return fireVector(v,spread,skill,skill!=3);
     }
@@ -54,7 +69,9 @@ final class BotGun {
 
     private int fireVector(Vec3 v,double spread,int skill,boolean waitAim) {
         var rng=bot.getRandom();
-        float pitch=(float)(-Math.toDegrees(Math.atan2(v.y,v.horizontalDistance()))+rng.nextGaussian()*spread);
+        if(bot.tickCount-lastShot>=10) burst=0;
+        double climb=waitAim?Math.min(4,burst)*(.34-.1*skill):0;
+        float pitch=(float)(-Math.toDegrees(Math.atan2(v.y,v.horizontalDistance()))-climb+rng.nextGaussian()*spread);
         float yaw=(float)(Math.toDegrees(Math.atan2(-v.x,v.z))+rng.nextGaussian()*spread);
         // Wait for LookControl to finish acquiring the target, including vertical aim.
         if(waitAim && !BotAngles.aligned(bot.getYHeadRot(),bot.getXRot(),yaw,pitch)) return 1;
@@ -67,7 +84,15 @@ final class BotGun {
                 PixelStrike.LOGGER.debug("AI {} gun state {}",bot.getName().getString(),result);
             last=result;
             switch(result) {
-                case "SUCCESS" -> {bot.shots++; Guards.sound(bot,bot.t,52);return skill==3?1:(bot.shots%5==0?12:6)-skill*2;}
+                case "SUCCESS" -> {
+                    lastShot=bot.tickCount;
+                    burst++;
+                    bot.shots++;
+                    Guards.sound(bot,bot.t,52);
+                    if(skill==3) return 1;
+                    if(burst>=5) {burst=0;return 12-skill*2;}
+                    return 6-skill*2;
+                }
                 case "NEED_BOLT" -> bolt.invoke(bot);
                 case "NOT_DRAW" -> draw();
                 case "NO_AMMO" -> {

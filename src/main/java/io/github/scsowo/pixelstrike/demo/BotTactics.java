@@ -66,10 +66,26 @@ final class BotTactics {
         return from.add(ahead.scale(2)).add(-ahead.z*side*2,0,ahead.x*side*2);
     }
 
+    static final double DEFUSE_REACH=4.5;
+
+    static int reaction(int skill,int previous,int hidden,double facing) {
+        int base=24-8*skill;
+        double retained=Math.min(previous,base-3)*Math.max(0,1-hidden/90.0);
+        return base-(int)Math.round(retained)+(int)Math.round(5*(1-facing));
+    }
+
+    static double defuseCost(double distance,boolean kit,boolean stalled,boolean inReach,boolean exposed) {
+        return distance+(kit?0:12)+(stalled && !inReach?24:0)+(exposed?40:0);
+    }
+
+    static double threat(double distanceSq,double facing,boolean locked) {
+        return Math.sqrt(distanceSq)*(locked?.72:1)+5*(1-facing);
+    }
+
     static boolean canFinish(int ticks,boolean kit,int progress,double distance) {
         int needed=(kit?HoldClock.KIT_DURATION:HoldClock.DURATION)-progress;
         // The C4 clock decrements before testing completion. Give a nearby CT the full window.
-        return ticks>needed+Math.max(0,distance-2.45)*2;
+        return ticks>needed+Math.max(0,distance-DEFUSE_REACH)*2;
     }
 
     static boolean save(int ticks,boolean kit,double distance,int allies,int enemies,int value) {
