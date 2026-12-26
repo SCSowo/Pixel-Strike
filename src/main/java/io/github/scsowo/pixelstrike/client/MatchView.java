@@ -42,6 +42,11 @@ public final class MatchView {
         PlayerFaceRenderer.draw(g,info==null?DefaultPlayerSkin.getDefaultSkin(id):info.getSkinLocation(),x,y,size);
     }
     private static final Map<UUID,Long> recentVictims=new HashMap<>();
+    static void clock(io.github.scsowo.pixelstrike.demo.HudClock tick) {
+        if(tv==null || ShopScreen.enrolled() || !tick.apply(tv.boardInfo(),null)) return;
+        tv.timers.sync(tv.boardInfo(),MatchHeader.now());
+        tvTime=net.minecraft.Util.getMillis();
+    }
     static void overlay(CompoundTag tag) {
         long now=net.minecraft.Util.getMillis();
         if(tag.getString("overlay").equals("tv")) {tv=new BroadcastHud(tag,tv);tvTime=now;}

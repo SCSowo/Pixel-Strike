@@ -89,6 +89,13 @@ public final class RadarView {
         }
         if (map!=null && n.getInt("replayRound")!=map.getInt("replayRound")) dots.clear();
         received=world.getGameTime();
+        if(n.contains("clock")) {
+            var clock=io.github.scsowo.pixelstrike.demo.HudClock.read(n);
+            if(clock!=null) {
+                if(n.getBoolean("broadcast")) MatchView.clock(clock);
+                else ShopScreen.clock(clock);
+            }
+        }
         map=n;
         loot.clear();
         for (int id:n.getIntArray("loot")) loot.add(id);

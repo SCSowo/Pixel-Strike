@@ -60,6 +60,12 @@ public final class ShopScreen extends MenuPage {
         return enrolled() && (state.contains("inBuyZone")?state.getBoolean("inBuyZone"):state.getInt("ticks")>0);
     }
     static boolean canThrow() { return enrolled() && state.getBoolean("canThrow"); }
+    static void clock(io.github.scsowo.pixelstrike.demo.HudClock tick) {
+        if(!enrolled() || !tick.apply(boardInfo(),state)) return;
+        double now=MatchHeader.now();
+        timers.sync(boardInfo(),now);
+        purchase.sync(state.getInt("ticks"),state.getInt("buyTotal"),paused(),now);
+    }
     public static void accept(CompoundTag tag) {
         var mc=Minecraft.getInstance();
         if(!enrolled() || tag.isEmpty() || !tag.getString("team").equals(state.getString("team"))) deltaUntil=0;

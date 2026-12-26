@@ -379,6 +379,8 @@ public final class RoundDemo {
     }
 
     public static void reconnect(ServerPlayer p) {
+        Shop.forget(p);
+        broadcasts.remove(p.connection);
         if(!participant(p) || !out.contains(p.getUUID())) exitWatch(p);
         else { watching.remove(p.getUUID()); changed=true; }
         if(!participant(p)) restoreMode(p);
@@ -461,6 +463,15 @@ public final class RoundDemo {
         return !solo && !id.equals(p.getUUID()) && !out.contains(id) && teams.containsKey(id)
                 && teams.get(id).equals(teams.get(p.getUUID()));
     }
+    static void radarClock(CompoundTag radar,boolean tv) {
+        // At most 8/10 ticks between samples. HudCountdown stops extrapolating at 14.
+        if(level.getGameTime()%(tv?10:8)!=0) return;
+        boolean planted=DemoC4.isActive() && clock.phase!=RESULT;
+        new HudClock(planted?DemoC4.ticksLeft():clock.remaining,timerTotal(planted),
+                paused()?pause.left():0,paused()?(pause.waiting()?MatchPause.LIMIT:MatchPause.RESUME):0,
+                tv?0:Wallet.window(clock)).write(radar);
+    }
+
     static CompoundTag boardInfo(ServerPlayer viewer) {
         var info=new CompoundTag();
         MatchArchive.putMap(info,arena);
@@ -533,11 +544,13 @@ public final class RoundDemo {
     }
 
     private static final Set<UUID> viewers=new HashSet<>();
+    private static final Map<net.minecraft.server.network.ServerGamePacketListenerImpl,HudSnapshot> broadcasts=new WeakHashMap<>();
     static boolean watchingArena(ServerPlayer p) {
         return running() && !solo && !enrolled(p) && p.serverLevel()==level
                 && Arena.inside(arena.getIntArray("bounds"),p.blockPosition(),true);
     }
     private static void endBroadcast(ServerPlayer p) {
+        broadcasts.remove(p.connection);
         MatchBoard.EMPTY.send(p);
         ArenaPackets.send(p,new ArenaPackets.Radar(new CompoundTag()));
     }
@@ -583,8 +596,11 @@ public final class RoundDemo {
         }
         TeamRadar.broadcast(arena,audience,dots,clock.tScore+clock.ctScore,carrier);
         for(var p:audience) {
+            var info=boardInfo(p);
+            if(!broadcasts.computeIfAbsent(p.connection,k->new HudSnapshot()).due(
+                    data,info,level.getGameTime(),ArenaPackets.compact(p),true)) continue;
             var packet=data.copy();
-            packet.put("board",boardInfo(p));
+            packet.put("board",info);
             ArenaPackets.send(p,new ArenaPackets.Radar(packet));
         }
     }
@@ -1384,6 +1400,7 @@ public final class RoundDemo {
             if(p!=null) endBroadcast(p);
         }
         viewers.clear();
+        broadcasts.clear();
         BehaviorLog.finish();
         releaseViews();
         pause=new MatchPause(); halfPositions.clear();

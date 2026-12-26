@@ -857,7 +857,8 @@ public final class Shop {
         return counts;
     }
     // Key by connection, not UUID: reconnects must receive a fresh HUD snapshot.
-    private static final Map<ServerPlayer,CompoundTag> lastSent=new java.util.WeakHashMap<>();
+    private static final Map<net.minecraft.server.network.ServerGamePacketListenerImpl,HudSnapshot> lastSent=new java.util.WeakHashMap<>();
+    static void forget(ServerPlayer p) {lastSent.remove(p.connection);}
     static void syncAll(ServerLevel level) {
         for (var p:level.players()) if (RoundDemo.participant(p)) sync(p,false);
     }
@@ -923,11 +924,9 @@ public final class Shop {
     }
 
     private static void sendState(ServerPlayer p,CompoundTag tag,boolean open) {
-        if(open) lastSent.remove(p);
-        else {
-            if(tag.equals(lastSent.get(p))) return;
-            lastSent.put(p,tag);
-        }
+        if(open) forget(p);
+        else if(!lastSent.computeIfAbsent(p.connection,k->new HudSnapshot()).due(
+                tag,tag.getCompound("board"),p.level().getGameTime(),ArenaPackets.compact(p),false)) return;
         ArenaPackets.send(p,new ArenaPackets.Store(tag));
     }
 }
