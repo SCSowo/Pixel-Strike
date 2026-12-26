@@ -419,8 +419,10 @@ public final class RoundDemo {
             if(DemoC4.isActive()) Defuse.sync();
             if(clock.phase==READY) music(Cue.READY);
         }
-        if (changed || pause.left()%10==0) {
-            Shop.syncAll(level);
+        if(changed || pause.left()%10==0) Shop.syncAll(level);
+        // The round score and clock are frozen. Keep outlines alive (60 tick
+        // expiry) without resending all rows on each pause timer update.
+        if(changed || pause.left()%40==0) {
             changed=true;
             syncBoard();
         }

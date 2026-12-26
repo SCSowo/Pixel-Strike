@@ -75,7 +75,7 @@ final class TeamRadar {
     static void broadcast(CompoundTag arena,List<ServerPlayer> audience,ListTag dots,int round,int carrier) {
         var data=geometry(arena);
         capture(data,round);
-        RoundDemo.radarClock(data,true);
+        if(audience.stream().anyMatch(ArenaPackets::compact)) RoundDemo.radarClock(data,true);
         data.putBoolean("broadcast",true);
         data.put("deaths",markers(false,true));
         if(carrier!=0) data.putInt("carrierId",carrier);
@@ -93,6 +93,7 @@ final class TeamRadar {
         if(audience.isEmpty()) return;
         var pack=!planted?RoundLoot.onFloor():null;
         var loot=RoundLoot.manualIds();
+        boolean clocks=audience.stream().anyMatch(ArenaPackets::compact);
         for (boolean t:new boolean[]{false,true}) {
             if (solo && t || !solo && audience.stream().noneMatch(p->teams.get(p.getUUID())==t)) continue;
             var viewers=alive.stream().filter(p->solo || teams.get(p.getUUID())==t).toList();
@@ -118,7 +119,7 @@ final class TeamRadar {
                 add(dots,-1,DemoC4.center(),2);
             var data=geometry(arena);
             capture(data,round);
-            RoundDemo.radarClock(data,false);
+            if(clocks) RoundDemo.radarClock(data,false);
             data.putBoolean("attack",t);
             data.put("deaths",markers(t,false));
             if(carrier!=0 && !planted) data.putInt("carrierId",carrier);
