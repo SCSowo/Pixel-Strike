@@ -30,6 +30,7 @@ final class C4Sound {
     }
 
     static void defuse(ServerLevel level,int elapsed,int duration) {
+        if(elapsed==0) Guards.heardTap(level);
         if(elapsed==0 || elapsed==duration*3/4)
             play(level,DemoC4.center(),SoundEvents.SHEEP_SHEAR,1.25f,elapsed==0?.9f:1.25f);
         else if(elapsed==duration/4 || elapsed==duration/2)

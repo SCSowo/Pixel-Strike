@@ -314,8 +314,7 @@ public final class Shop {
         var a=armor.get(id);
         return a==null?amount:a.absorb(amount,head);
     }
-    private static ItemStack order(UUID id,boolean t,String key,boolean free) {
-        var w=accounts.get(id);
+    private static ItemStack order(Wallet w,boolean t,String key,boolean free) {
         for(var p:products) if(p.key.equals(key) && (p.team.isEmpty() || p.team.equals(t?"T":"CT"))) {
             if(!free && w.cash<p.price) return ItemStack.EMPTY;
             var item=p.item.copy();
@@ -337,27 +336,49 @@ public final class Shop {
         var gun=findGun(gunKey(stack));
         return gun!=null && allowed.contains(gun.key) && pool.accepts(gun.team,gun.group);
     }
-    private static ItemStack buyFromPool(UUID id,boolean t,Pool pool) {
+    private static ItemStack buyFromPool(Wallet w,boolean t,Pool pool) {
         var allowed=catalogData.pool(pool);
         var options=products.stream().filter(g->pool.accepts(g.team,g.group)
-                && allowed.contains(g.key) && g.price<=accounts.get(id).cash).toList();
+                && allowed.contains(g.key) && g.price<=w.cash).toList();
         if(options.isEmpty()) return ItemStack.EMPTY;
         var chosen=options.get(java.util.concurrent.ThreadLocalRandom.current().nextInt(options.size()));
-        return order(id,t,chosen.key,pool.pistol && chosen.key.equals(t?"glock_17":"m1911"));
+        return order(w,t,chosen.key,pool.pistol && chosen.key.equals(t?"glock_17":"m1911"));
     }
     static BotLoadout equipBot(UUID id,boolean t) {
-        var w=accounts.get(id);
-        int start=w.cash;
+        return equipBot(id,t,BotTactics.Buy.FULL);
+    }
+
+    static BotTactics.Buy teamBuy(Map<UUID,Boolean> teams,boolean t,boolean pistol,boolean decisive) {
+        int count=0,ready=0,total=0;
+        for(var entry:teams.entrySet()) {
+            if(entry.getValue()!=t) continue;
+            var wallet=accounts.get(entry.getKey());
+            if(wallet==null) continue;
+            var saved=bots.get(entry.getKey());
+            if(wallet.cash>=(t?3900:4400) || saved!=null && weaponValue(saved.primary())>=2000) ready++;
+            total+=wallet.cash;
+            count++;
+        }
+        return BotTactics.buy(count,ready,total/Math.max(1,count),pistol,decisive);
+    }
+
+    static BotLoadout equipBot(UUID id,boolean t,BotTactics.Buy plan) {
+        var account=accounts.get(id);
+        int start=account.cash;
+        // All purchases, including manual pools, share a spending ceiling.
+        var w=new Wallet();
+        int budget=BotTactics.budget(plan,start,account.lossLevel(),t);
+        w.cash=budget;
         var old=bots.get(id);
         var a=armor.computeIfAbsent(id,k->new KitRules.Armor());
         var primary=old==null?ItemStack.EMPTY:old.primary;
-        var pistol=old==null?order(id,t,t?"glock_17":"m1911",true):old.pistol;
+        var pistol=old==null?order(w,t,t?"glock_17":"m1911",true):old.pistol;
         int role=Guards.number(id)%5;
         var job=Guards.role(id);
         var main=Pool.of(t,false);
         var secondary=Pool.of(t,true);
         if(primary.isEmpty() && !catalogData.pool(main).isEmpty()) {
-            primary=buyFromPool(id,t,main);
+            primary=buyFromPool(w,t,main);
         } else if(primary.isEmpty()) {
             // Hidden job preference only: economy, gun pools and the team still decide.
             String[] choices=switch(job) {
@@ -368,33 +389,34 @@ public final class Shop {
                         role==2?"p90":"hk_mp5a5","ump45"};
             };
             for(String key:choices) {
-                primary=order(id,t,key,false);
+                primary=order(w,t,key,false);
                 if(!primary.isEmpty()) break;
             }
         }
         if(!catalogData.pool(secondary).isEmpty()) {
             // Keep the free starter as a fallback, never hand out a paid pistol for free.
             if(old==null || !catalogData.pool(secondary).contains(gunKey(pistol))) {
-                var choice=buyFromPool(id,t,secondary);
+                var choice=buyFromPool(w,t,secondary);
                 if(!choice.isEmpty()) pistol=choice;
             }
         } else if(primary.isEmpty() && role%2==0 && (old==null || w.cash>=700)) {
-            var upgrade=order(id,t,role==2?"cz75":"deagle",false);
+            var upgrade=order(w,t,role==2?"cz75":"deagle",false);
             if(!upgrade.isEmpty()) pistol=upgrade;
         }
         for(boolean full:new boolean[]{true,false}) {
             int price=a.price(full);
             if(price>0 && w.cash>=price) {w.credit(-price); a.equip(full);break;}
         }
-        boolean kit=!t && (old!=null && old.kit || !order(id,false,"kit",false).isEmpty());
+        boolean kit=!t && (old!=null && old.kit || !order(w,false,"kit",false).isEmpty());
         var utilities=old==null?EnumSet.noneOf(Kind.class):old.utilities;
         BotUtility.buy(w,utilities,Guards.number(id));
         MatchSupply.refill(primary,half);
         MatchSupply.refill(pistol,half);
         var result=new BotLoadout(primary,pistol,kit,utilities);
+        account.credit(w.cash-budget);
         bots.put(id,result);
-        PixelStrike.LOGGER.info("AI buy #{} team={} cash={} -> {} gun={} armor={} helmet={} kit={} utilities={}",Guards.number(id),t?"T":"CT",start,w.cash,
-                result.weapon().hasTag()?result.weapon().getTag().getString("GunId"):"none",a.points,a.helmet,kit,utilities);
+        PixelStrike.LOGGER.info("AI buy #{} team={} cash={} -> {} gun={} armor={} helmet={} kit={} utilities={} plan={} budget={}",Guards.number(id),t?"T":"CT",start,account.cash,
+                result.weapon().hasTag()?result.weapon().getTag().getString("GunId"):"none",a.points,a.helmet,kit,utilities,plan,budget);
         return result;
     }
     // Filter at the source. Death cameras retain their owner's team, even in spectator mode.

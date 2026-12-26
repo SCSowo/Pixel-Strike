@@ -4,6 +4,55 @@ import net.minecraft.world.phys.Vec3;
 
 /** Round decisions use public outcomes and friendly equipment only. */
 final class BotTactics {
+    enum Buy { PISTOL, ECO, HALF, FULL, FORCE }
+
+    static Buy buy(int members,int ready,int average,boolean pistol,boolean decisive) {
+        if(pistol) return Buy.PISTOL;
+        if(decisive) return Buy.FORCE;
+        if(members==0 || ready*2>=members) return Buy.FULL;
+        return average<2600?Buy.ECO:Buy.HALF;
+    }
+
+    static int budget(Buy plan,int cash,int losses,boolean attacker) {
+        if(plan!=Buy.ECO && plan!=Buy.HALF) return cash;
+        int reserve=Math.max(0,(attacker?3900:4400)-(1400+500*losses));
+        return Math.min(plan==Buy.ECO?500:1900,Math.max(0,cash-reserve));
+    }
+
+    // One first contact per opponent per round, shared by observers on the same side.
+    static final class Contacts {
+        private final java.util.Set<java.util.UUID> seen=new java.util.HashSet<>();
+        private int balance;
+        private double trend;
+        private int fastRounds;
+        private boolean rushed;
+        void earlyContact() { rushed=true; }
+        boolean expectRush() {return fastRounds>=2;}
+        void see(java.util.UUID opponent,boolean b) {
+            if(seen.add(opponent)) balance+=b?1:-1;
+        }
+        void round(boolean reset) {
+            trend=reset?0:trend*.65+Integer.signum(balance);
+            fastRounds=reset?0:Math.max(0,Math.min(3,fastRounds+(rushed?1:-1)));
+            rushed=false;
+            seen.clear();
+            balance=0;
+        }
+        boolean chooseB(boolean attacking,int roll) {
+            int bias=(int)Math.round(Math.min(30,Math.abs(trend)*12)*Math.signum(trend));
+            return roll<50+(attacking?-bias:bias);
+        }
+    }
+
+    static boolean fake(int ticks,int duration,int ct,int t,boolean recent,int roll) {
+        return ct>=1 && ct<=2 && t>=1 && t<=2 && ticks>duration+70
+                && roll<(recent?65:25);
+    }
+
+    static boolean waitAfterTap(int ticks,int duration,int enemies,int remainingWait) {
+        return enemies>0 && remainingWait>0 && ticks>duration+remainingWait+20;
+    }
+
     enum Side { NONE,A,B }
     enum Route { DIRECT,SPLIT,FAKE,LURK,DEFAULT }
     enum Style { FAST,CONTROL,BALANCED }

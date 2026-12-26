@@ -744,7 +744,11 @@ public final class RoundDemo {
         });
         if (swap || clock.tScore+clock.ctScore==0) Shop.beginHalf(level,spawns.keySet());
         if(clock.tScore+clock.ctScore==0) Guards.map(level,arena,Arena.get(level).selected);
-        Guards.plan(level,arena,swap || clock.tScore+clock.ctScore==0);
+        boolean pistol=swap || clock.tScore+clock.ctScore==0;
+        boolean decisive=solo || clock.tScore+clock.ctScore==RoundClock.HALF-1
+                || clock.tScore>=RoundClock.TARGET-1 || clock.ctScore>=RoundClock.TARGET-1;
+        Guards.plan(level,arena,pistol);
+        Guards.planBuy(teams,pistol,decisive);
         Guards.assignRoles(teams);
         for(var id:Guards.ids) Guards.spawn(level,id,teams.get(id),spawns.get(id),arena,names.get(id));
         RoundLoot.start(level);
@@ -868,13 +872,16 @@ public final class RoundDemo {
     }
 
     static boolean afterWin() {return !paused() && clock.phase==RESULT && clock.plantWindow(solo);}
+    static int survivors(boolean attackers) {
+        int n=0;
+        for(var e:teams.entrySet()) if(e.getValue()==attackers && !out.contains(e.getKey())) n++;
+        return n;
+    }
+
     static boolean shouldSave(boolean kit,double distance,int value) {
         if(clock.phase!=PLANTED || solo || clock.tScore>=RoundClock.TARGET-1
                 || clock.tScore+clock.ctScore==RoundClock.HALF-1) return false;
-        int ct=0,t=0;
-        for(var e:teams.entrySet()) if(!out.contains(e.getKey())) {
-            if(e.getValue()) t++; else ct++;
-        }
+        int ct=survivors(false),t=survivors(true);
         return ct==1 && BotTactics.save(DemoC4.ticksLeft(),kit,distance,ct,t,value);
     }
     static int resultTicks() {return clock.phase==RESULT?clock.remaining:0;}
