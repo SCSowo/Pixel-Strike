@@ -232,9 +232,12 @@ public final class Shop {
         if(products.isEmpty() || catalogData!=GunCatalog.get(level)) catalog(level);
     }
     static void beginHalf(ServerLevel level,Set<UUID> ids) {
+        beginHalf(level,ids,false);
+    }
+    static void beginHalf(ServerLevel level,Set<UUID> ids,boolean overtime) {
         clear(level);
         half=UUID.randomUUID();
-        for (var id:ids) accounts.put(id,new Wallet());
+        for (var id:ids) accounts.put(id,new Wallet(overtime));
         catalog(level);
     }
     private static void catalog(ServerLevel level) {

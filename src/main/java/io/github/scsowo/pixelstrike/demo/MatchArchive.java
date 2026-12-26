@@ -117,10 +117,25 @@ public final class MatchArchive {
     }
 
     static void snapshot(ServerLevel level,CompoundTag arena,List<MatchBoard.Row> rows,RoundClock clock) {
-        if(saved || (!clock.finished() && first!=null)) return;
+        var game=capture(arena,rows,clock);
+        if(game==null) return;
+        ServerMatches.get(level.getServer()).append(game);
+        for(int i=0;i<rows.size();i++) {
+            var p=level.getPlayerByUUID(rows.get(i).id());
+            if(!(p instanceof ServerPlayer player)) continue;
+            var mine=game.copy();
+            mine.putInt("self",i);
+            addResult(profile(player),player.getUUID(),mine);
+        }
+    }
+
+    static CompoundTag capture(CompoundTag arena,List<MatchBoard.Row> rows,RoundClock clock) {
+        // Only the regulation half is stored separately. The round-27 swap must not
+        // replace it. Every subsequent split is available in the cumulative round rows.
+        if(saved || !clock.finished() && (first!=null || clock.tScore+clock.ctScore!=RoundClock.HALF)) return null;
         var current=new CompoundTag();
         for(var r:rows) current.putIntArray(r.id().toString(),new int[]{r.kills(),r.deaths(),r.assists(),r.damage(),r.awards()});
-        if(!clock.finished()) {first=current;return;}
+        if(!clock.finished()) {first=current;return null;}
         saved=true;
         var game=new CompoundTag();
         putMap(game,arena);
@@ -129,10 +144,12 @@ public final class MatchArchive {
         game.putString("history",history);
         game.putInt("ct",clock.ctScore);
         game.putInt("t",clock.tScore);
-        if(clock.surrenderedBy()!=0) {
-            game.putInt("surrenderedBy",clock.surrenderedBy());
+        // A legacy 13-12 match was final in round 25. Do not infer overtime from old scores.
+        boolean overtime=clock.overtime();
+        if(overtime) game.putBoolean("overtime",true);
+        if(clock.surrenderedBy()!=0) game.putInt("surrenderedBy",clock.surrenderedBy());
+        if(overtime || clock.surrenderedBy()!=0)
             game.putBoolean("swapped",clock.switched());
-        }
         var list=new ListTag();
         for(var r:rows) {
             var n=new CompoundTag();
@@ -148,13 +165,6 @@ public final class MatchArchive {
         game.put("rows",list);
         game.putLong("matchId",start);
         game.putInt("self",-1);
-        ServerMatches.get(level.getServer()).append(game);
-        for(int i=0;i<rows.size();i++) {
-            var p=level.getPlayerByUUID(rows.get(i).id());
-            if(!(p instanceof ServerPlayer player)) continue;
-            var mine=game.copy();
-            mine.putInt("self",i);
-            addResult(profile(player),player.getUUID(),mine);
-        }
+        return game;
     }
 }

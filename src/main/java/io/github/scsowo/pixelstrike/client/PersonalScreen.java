@@ -90,9 +90,9 @@ final class PersonalScreen extends Screen {
             if(button!=0) return false;
             if(rx<600 || rx>=628 || ry<69 || ry>=87) return review.click(rx,ry);
             long id=data.getList("games",Tag.TAG_COMPOUND).getCompound(review.selected()).getLong("matchId");
-            int round=review.selectedRound();
-            if(!TacticalReplay.available(id,round)) return false;
-            minecraft.setScreen(new TacticalReplay(this,id,round));
+            var range=review.replayRounds();
+            if(!TacticalReplay.available(id,range)) return false;
+            minecraft.setScreen(new TacticalReplay(this,id,range));
             return true;
         }
         if(button!=0 || click==null) {pendingRemoval=null;return false;}
@@ -130,8 +130,7 @@ final class PersonalScreen extends Screen {
             g.fill(0,0,ReviewPanel.W,1,UiStyle.ACCENT);
             click=null;
             long id=data.getList("games",Tag.TAG_COMPOUND).getCompound(review.selected()).getLong("matchId");
-            int round=review.selectedRound();
-            if(TacticalReplay.available(id,round)) {
+            if(TacticalReplay.available(id,review.replayRounds())) {
                 u=localX(mx);v=localY(my);
                 g.fill(600,69,628,87,u>=600 && u<628 && v>=69 && v<87?0xff454365:0xff312e48);
                 for(int i=0;i<8;i++) g.fill(610+i,73+i/2,611+i,82-i/2,UiStyle.ACCENT);

@@ -27,8 +27,10 @@ final class Wallet {
         credit(receipt.paid);
         return true;
     }
-    int cash=800;
+    int cash;
     private int losses=1;
+    Wallet() {this(false);}
+    Wallet(boolean overtime) {cash=overtime?10_000:800;}
     int lossLevel() {return losses;}
     void credit(int amount) { cash=Math.max(0,Math.min(16000,cash+amount)); }
     static int reward(String key) {

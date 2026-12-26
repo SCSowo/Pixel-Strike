@@ -27,7 +27,11 @@ public final class MatchStatsTest {
         for(int i=0;i<24;i++) stats.finish(i%2==0?'T':'C',null);
         assert stats.history().equals("D"+"TC".repeat(12));
         stats.finish('B',null);
-        assert stats.history().equals("TC".repeat(12)+"B");
+        assert stats.history().equals("D"+"TC".repeat(12)+"B");
+        for(char reason:"CDTH".toCharArray()) stats.finish(reason,null);
+        assert stats.history().equals("D"+"TC".repeat(12)+"BCDTH");
+        stats.finish('B',null);
+        assert stats.history().equals("TC".repeat(12)+"BCDTHB");
         assert new MatchStats().history().isEmpty();
         var win=java.util.Set.of(a,b);
         var kills=java.util.Map.of(a,4,b,1);

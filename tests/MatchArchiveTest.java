@@ -1,5 +1,6 @@
 package io.github.scsowo.pixelstrike.demo;
 
+import io.github.scsowo.pixelstrike.network.MatchBoard;
 import net.minecraft.nbt.*;
 
 public class MatchArchiveTest {
@@ -16,7 +17,45 @@ public class MatchArchiveTest {
         return match;
     }
 
+    private static void overtime(boolean draw) {
+        MatchArchive.begin(1);
+        var clock=new RoundClock();
+        var stats=new MatchStats();
+        var id=java.util.UUID.randomUUID();
+        var arena=new CompoundTag();
+        int end=draw?30:28;
+        for(int i=1;i<=end;i++) {
+            clock.phase=RoundClock.Phase.LIVE;
+            // 12-12, then three wins by Team B as T. Team B defends after the second swap.
+            boolean attack=i<=24?i%2==1:i<=27 || draw;
+            clock.decide(attack?RoundClock.Outcome.CT_OUT:RoundClock.Outcome.T_OUT);
+            stats.row(id).kills=i;
+            stats.finish(attack?'T':'C',id);
+            MatchArchive.round(stats,java.util.Set.of(id));
+            var rows=java.util.List.of(new MatchBoard.Row(id,"Pixel",!clock.switched(),true,i,0,0,0,i));
+            var saved=MatchArchive.capture(arena,rows,clock);
+            if(i==end) {
+                assert saved!=null && saved.getBoolean("overtime");
+                assert saved.contains("swapped") && !saved.getBoolean("swapped");
+                assert saved.getInt("ct")==(draw?15:16) && saved.getInt("t")==(draw?15:12);
+                assert saved.getString("history").equals(stats.history());
+                var row=saved.getList("rows",Tag.TAG_COMPOUND).getCompound(0);
+                assert row.getBoolean("attack") && row.getIntArray("total")[0]==end;
+                assert row.getIntArray("half")[0]==12;
+                var values=row.getIntArray("rounds");
+                assert values.length==end*5;
+                for(int j=0;j<end;j++) assert values[j*5]==j+1 && values[j*5+4]==j+1;
+                assert MatchArchive.capture(arena,rows,clock)==null;
+            } else assert saved==null;
+            clock.remaining=0;
+            boolean swapped=clock.switchSides();
+            assert swapped==(i==12 || i==27);
+        }
+    }
+
     public static void main(String[] args) {
+        overtime(false);
+        overtime(true);
         var chunks=new java.util.HashMap<Integer,ServerMatches.Segment>();
         var archive=new ServerMatches(i->chunks.computeIfAbsent(i,j->new ServerMatches.Segment(new CompoundTag())),0);
         var player=java.util.UUID.randomUUID();

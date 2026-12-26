@@ -657,7 +657,7 @@ public final class RoundDemo {
             MatchArchive.snapshot(level,arena,rows,clock);
         var board=new MatchBoard(clock.ctScore,clock.tScore,
                 ObjectiveTime.seconds(left),clock.phase==RESULT,planted,solo,stats.history(),rows,
-                clock.surrenderedBy(),clock.surrenderedBy()!=0 && clock.switched());
+                clock.surrenderedBy(),(clock.overtime() || clock.surrenderedBy()!=0) && clock.switched());
         for (var p:level.players()) if (enrolled(p) || viewers.contains(p.getUUID())) board.send(p);
     }
 
@@ -827,7 +827,7 @@ public final class RoundDemo {
         if(!solo) for(var id:playModes.keySet()) RoundLoot.stash(player(id));
         maps.clearCorners();
         BehaviorLog.start(world,maps.selected,solo);
-        clock = new RoundClock();
+        clock = new RoundClock(solo);
         MatchArchive.begin(maps.selected);
         return begin() ? "close" : "spawn_short";
     }
@@ -876,9 +876,12 @@ public final class RoundDemo {
         if (swap) {
             switchTeams();
             if(!afterHalf.isEmpty()) {
+                // Preserve the original homes for the second swap after round 27.
+                var before=new LinkedHashMap<>(spawns);
                 spawns.clear();
                 spawns.putAll(afterHalf);
                 afterHalf.clear();
+                afterHalf.putAll(before);
             }
         }
         Guards.clear();
@@ -900,31 +903,33 @@ public final class RoundDemo {
         if(!paused()) music(clock.tScore+clock.ctScore==0 ? Cue.INTRO : Cue.READY);
         stats.begin();
         changed=true;
+        int played=clock.tScore+clock.ctScore;
+        boolean startOvertime=clock.overtime() && played==RoundClock.REGULATION;
         if (swap) {
             for (var p:level.players()) if (enrolled(p)) {
                 boolean t=teams.get(p.getUUID());
                 new Notice(ui("halftime"),ui(t ? "now_t" : "now_ct"),80,Kind.PHASE,
                         t ? Team.T : Team.CT,null).send(p);
             }
-        } else announce(level,new Notice(ui(clock.decider() ? "decider" : "freeze"),
-                Component.empty(),clock.decider() ? 80 : 30));
+        } else announce(level,new Notice(ui(startOvertime ? "overtime" : "freeze"),
+                Component.empty(),startOvertime ? 80 : 30));
         spawns.forEach((id,s) -> {
             ServerPlayer p = player(id);
             if (p==null) {if(!Guards.isBot(id)) out.add(id);return;}
             spawnPlayer(p,s);
         });
-        if (swap || clock.tScore+clock.ctScore==0) Shop.beginHalf(level,spawns.keySet());
-        if(clock.tScore+clock.ctScore==0) Guards.map(level,arena,Arena.get(level).selected);
-        boolean pistol=swap || clock.tScore+clock.ctScore==0;
-        boolean decisive=solo || clock.tScore+clock.ctScore==RoundClock.HALF-1
-                || clock.tScore>=RoundClock.TARGET-1 || clock.ctScore>=RoundClock.TARGET-1;
-        Guards.plan(level,arena,pistol);
+        boolean newHalf=played==0 || swap || startOvertime;
+        if(newHalf) Shop.beginHalf(level,spawns.keySet(),clock.overtime());
+        if(played==0) Guards.map(level,arena,Arena.get(level).selected);
+        boolean pistol=newHalf && !clock.overtime();
+        boolean decisive=solo || clock.lastBeforeSwap() || clock.matchPoint();
+        Guards.plan(level,arena,newHalf);
         Guards.planBuy(teams,pistol,decisive);
         Guards.assignRoles(teams);
         for(var id:Guards.ids) Guards.spawn(level,id,teams.get(id),spawns.get(id),arena,names.get(id));
         RoundLoot.start(level);
         for(var p:level.players()) if(enrolled(p)) Shop.prepare(p);
-        Guards.deploy(level,clock.tScore>=RoundClock.TARGET-1 || clock.ctScore>=RoundClock.TARGET-1);
+        Guards.deploy(level,clock.matchPoint());
         Shop.syncAll(level);
         syncRadar();
         return true;
@@ -1060,8 +1065,7 @@ public final class RoundDemo {
     }
 
     static boolean shouldSave(boolean kit,double distance,int value) {
-        if(clock.phase!=PLANTED || solo || clock.tScore>=RoundClock.TARGET-1
-                || clock.tScore+clock.ctScore==RoundClock.HALF-1) return false;
+        if(clock.phase!=PLANTED || solo || clock.tScore>=clock.target()-1 || clock.lastBeforeSwap()) return false;
         int ct=survivors(false),t=survivors(true);
         return ct==1 && BotTactics.save(DemoC4.ticksLeft(),kit,distance,ct,t,value);
     }
@@ -1193,6 +1197,15 @@ public final class RoundDemo {
         };
         stats.finish(icon,mvp==null ? null : mvp.id());
         if(!solo) MatchArchive.round(stats,spawns.keySet());
+        if(clock.draw()) {
+            // Keep the last round's stats and MVP, but neither team lost the match.
+            var draw=new Notice(ui("draw"),Component.literal("CT  "+clock.ctScore+"  :  "+clock.tScore+"  T"),
+                    RoundClock.END,Kind.PHASE,Team.NONE,mvp,icon);
+            for(var p:level.players()) if(enrolled(p) || watchingArena(p)) draw.send(p);
+            changed=true;
+            Guards.afterRound(teams,solo,clock);
+            return;
+        }
         for(var p:level.players()) if(watchingArena(p))
             new Notice(ui(t?"t_win":"ct_win"),Component.literal("CT  "+clock.ctScore+"  :  "+clock.tScore+"  T"),
                     clock.finished()?RoundClock.END:130,Kind.WIN,t?Team.T:Team.CT,mvp,icon).send(p);

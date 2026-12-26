@@ -83,19 +83,19 @@ public class ReviewPanelTest {
                     if(y==7 && color==UiStyle.CT) ct++;
                     if(y==29 && color==UiStyle.T) t++;
                 }
-                if(y==18 && y2==20 && x2-x==13) slots.add(x);
+                if(y==18 && y2==20 && (x2-x==13 || x2-x==10)) slots.add(x);
                 if(y==5 && y2==33 && x2-x==1) dividers.add(x);
             }
             @Override public void outcome(int x,int y,char reason,float scale) {
-                assert y==(ReviewStats.attackWon(reason)?28:10) && scale==.75f;
-                assert x==slots.get(outcomes.size())+6;
+                assert y==(ReviewStats.attackWon(reason)?28:10) && (scale==.75f || scale==.625f);
+                assert x==slots.get(outcomes.size())+(scale==.75f?6:5);
                 outcomes.add(reason+"@"+y);
             }
         }
         String history="CTHBD".repeat(5);
         var tab=new Strip();
         assert RoundStrip.HEIGHT==39;
-        assert RoundStrip.draw(tab,0,484,0,history,0,null)==0;
+        assert RoundStrip.draw(tab,0,484,0,history,25,0,null)==0;
         assert tab.slots.size()==25 && tab.outcomes.size()==25;
         assert tab.dividers.equals(List.of(270,455));
         for(int i=0;i<25;i++)
@@ -103,29 +103,36 @@ public class ReviewPanelTest {
 
         for(int ct=0;ct<=4;ct++) {
             var live=new Strip();
-            RoundStrip.drawBoard(live,484,0,history,ct,4-ct);
+            RoundStrip.drawBoard(live,484,0,history,25,ct,4-ct);
             assert live.ct==ct && live.t==4-ct && live.segments==8;
             assert live.outcomes.equals(tab.outcomes);
             assert live.slots.equals(tab.slots.stream().map(x->x-50).toList());
         }
         var legacy=new Strip();
-        RoundStrip.drawBoard(legacy,484,0,history,-1,2);
+        RoundStrip.drawBoard(legacy,484,0,history,25,-1,2);
         assert legacy.segments==0 && legacy.slots.equals(tab.slots);
         var empty=new Strip();
-        assert RoundStrip.draw(empty,0,484,0,"",0,null)==0;
-        assert empty.slots.equals(tab.slots) && empty.outcomes.isEmpty();
+        assert RoundStrip.draw(empty,0,484,0,"",24,0,null)==0;
+        assert empty.slots.size()==24 && empty.outcomes.isEmpty();
         var partial=new Strip();
         int[] clickable={0};
-        RoundStrip.draw(partial,0,484,0,"CT",0,(x,y,width,n)->{clickable[0]++;return false;});
-        assert clickable[0]==2 && partial.slots.equals(tab.slots);
+        RoundStrip.draw(partial,0,484,0,"CT",24,0,(x,y,width,n)->{clickable[0]++;return false;});
+        assert clickable[0]==2 && partial.slots.equals(empty.slots);
         assert partial.outcomes.equals(tab.outcomes.subList(0,2));
 
         var archive=new Strip();
-        int hovered=RoundStrip.draw(archive,ReviewPanel.MAIN,ReviewPanel.W,0,history,1,(x,y,width,n)->n==13);
+        int hovered=RoundStrip.draw(archive,ReviewPanel.MAIN,ReviewPanel.W,0,history,25,1,(x,y,width,n)->n==13);
         assert hovered==13 && archive.outcomes.equals(tab.outcomes);
         int offset=ReviewPanel.W-484;
         assert archive.slots.equals(tab.slots.stream().map(x->x+offset).toList());
         assert archive.dividers.equals(tab.dividers.stream().map(x->x+offset).toList());
+        assert RoundStrip.slots(false,false,24)==24 && RoundStrip.slots(false,true,24)==30;
+        assert RoundStrip.slots(true,false,1)==25 && RoundStrip.slots(false,false,25)==25;
+        var ot=new Strip();
+        RoundStrip.drawBoard(ot,484,0,"CTHBD".repeat(6),30,3,1);
+        assert ot.ct==3 && ot.t==1 && ot.slots.size()==30 && ot.outcomes.size()==30;
+        assert ot.dividers.equals(List.of(194,343,384,427));
+        assert ot.slots.get(0)>40 && ot.slots.get(29)+10<427;
     }
 
     public static void main(String[] args) {
@@ -204,6 +211,30 @@ public class ReviewPanelTest {
         old.remove("slot");
         var missing=draw(panel,-1,-1);
         assert missing.firstSlot.equals("tab.final") && missing.heading.equals(missing.firstSlot);
+        var tie=game();
+        tie.putInt("ct",15);
+        tie.putInt("t",15);
+        tie.putBoolean("overtime",true);
+        tie.putString("history","T".repeat(24)+"CCTCTC");
+        for(var entry:tie.getList("rows",Tag.TAG_COMPOUND)) {
+            var row=(CompoundTag)entry;
+            row.putBoolean("attack",!row.getBoolean("attack"));
+            row.putIntArray("rounds",new int[150]);
+        }
+        var matches=new ListTag();
+        matches.add(tie);
+        var extra=new ReviewPanel(matches,()->{});
+        var finalView=draw(extra,-1,-1);
+        assert finalView.icons==30 && finalView.caption.equals("tab.draw");
+        assert extra.click(555,14);
+        var ot=draw(extra,-1,-1);
+        assert ot.caption.equals("tab.overtime") && ot.scoreA.equals("3") && ot.scoreB.equals("3");
+        assert !extra.replayRounds().includes(24) && extra.replayRounds().includes(25);
+        assert draw(extra,623,224).caption.equals("tab.round30");
+        assert extra.click(623,224) && extra.selectedRound()==30;
+        assert !extra.replayRounds().includes(29) && extra.replayRounds().includes(30);
+        assert extra.click(506,14);
+        assert extra.replayRounds().includes(24) && !extra.replayRounds().includes(25);
         System.out.println("Review layout and interaction tests passed");
     }
 }

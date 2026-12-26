@@ -68,6 +68,12 @@ public class PauseShopTest {
         assert Wallet.window(clock)==0;
         var w=new Wallet();
         assert w.cash==800 && w.lossLevel()==1;
+        var overtime=new Wallet(true);
+        assert overtime.cash==10_000 && overtime.lossLevel()==1;
+        overtime.finish(false,RoundClock.Outcome.TIME,true,false,0);
+        assert overtime.cash==11_900 && overtime.lossLevel()==2;
+        var regulation=new Wallet(false);
+        assert regulation.cash==800 && regulation.lossLevel()==1;
         var time=RoundClock.Outcome.TIME;
         for (int amount:new int[]{1900,2400,2900,3400,3400}) {
             int old=w.cash;

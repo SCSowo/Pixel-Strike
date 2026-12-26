@@ -1,6 +1,7 @@
 package io.github.scsowo.pixelstrike.network;
 
 import io.github.scsowo.pixelstrike.client.MatchView;
+import io.github.scsowo.pixelstrike.demo.RoundClock;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.api.distmarker.Dist;
@@ -11,7 +12,12 @@ import java.util.*;
 import static io.github.scsowo.pixelstrike.demo.RoundClock.MAX_ROUNDS;
 
 public record MatchBoard(int ct,int t,int seconds,boolean result,boolean planted,boolean solo,String history,List<Row> rows,
-                         int surrenderedBy,boolean switched) {
+                         int surrenderedBy,boolean switched,boolean overtime) {
+    private static final int LEGACY_ROUNDS=25;
+    public MatchBoard(int ct,int t,int seconds,boolean result,boolean planted,boolean solo,String history,List<Row> rows,
+                      int surrenderedBy,boolean switched) {
+        this(ct,t,seconds,result,planted,solo,history,rows,surrenderedBy,switched,!solo && RoundClock.overtime(t,ct));
+    }
     public MatchBoard(int ct,int t,int seconds,boolean result,boolean planted,boolean solo,String history,List<Row> rows) {
         this(ct,t,seconds,result,planted,solo,history,rows,0,false);
     }
@@ -25,23 +31,35 @@ public record MatchBoard(int ct,int t,int seconds,boolean result,boolean planted
 
     void write(FriendlyByteBuf b) {
         b.writeVarInt(ct); b.writeVarInt(t); b.writeVarInt(seconds);
-        b.writeBoolean(result); b.writeBoolean(planted); b.writeBoolean(solo); b.writeUtf(history,MAX_ROUNDS);
+        b.writeBoolean(result); b.writeBoolean(planted); b.writeBoolean(solo);
+        int prefix=Math.min(LEGACY_ROUNDS,history.length());
+        b.writeUtf(history.substring(0,prefix),LEGACY_ROUNDS);
         b.writeCollection(rows,(buf,r) -> {
             buf.writeUUID(r.id); buf.writeUtf(r.name); buf.writeBoolean(r.attacker); buf.writeBoolean(r.alive);
             buf.writeVarInt(r.kills); buf.writeVarInt(r.deaths); buf.writeVarInt(r.assists);
             buf.writeVarInt(r.damage); buf.writeVarInt(r.awards);
         });
-        if(surrenderedBy!=0) {
+        // Old decoders read at most 25 characters before the roster. The optional
+        // suffix (even when empty at 12-12) distinguishes overtime from a legacy decider.
+        boolean extended=overtime || history.length()>prefix;
+        if(surrenderedBy!=0 || extended) {
             b.writeByte(surrenderedBy);
             b.writeBoolean(switched);
+            if(extended) b.writeUtf(history.substring(prefix),MAX_ROUNDS-LEGACY_ROUNDS);
         }
     }
 
     static MatchBoard read(FriendlyByteBuf b) {
-        return new MatchBoard(b.readVarInt(),b.readVarInt(),b.readVarInt(),b.readBoolean(),b.readBoolean(),b.readBoolean(),
-                b.readUtf(MAX_ROUNDS),b.readList(buf -> new Row(buf.readUUID(),buf.readUtf(),buf.readBoolean(),
-                buf.readBoolean(),buf.readVarInt(),buf.readVarInt(),buf.readVarInt(),buf.readVarInt(),buf.readVarInt())),
-                b.isReadable()?b.readUnsignedByte():0,b.isReadable() && b.readBoolean());
+        int ct=b.readVarInt(),t=b.readVarInt(),seconds=b.readVarInt();
+        boolean result=b.readBoolean(),planted=b.readBoolean(),solo=b.readBoolean();
+        String history=b.readUtf(LEGACY_ROUNDS);
+        var rows=b.readList(buf -> new Row(buf.readUUID(),buf.readUtf(),buf.readBoolean(),
+                buf.readBoolean(),buf.readVarInt(),buf.readVarInt(),buf.readVarInt(),buf.readVarInt(),buf.readVarInt()));
+        int surrenderedBy=b.isReadable()?b.readUnsignedByte():0;
+        boolean switched=b.isReadable() && b.readBoolean();
+        boolean extended=b.isReadable();
+        if(extended) history+=b.readUtf(MAX_ROUNDS-LEGACY_ROUNDS);
+        return new MatchBoard(ct,t,seconds,result,planted,solo,history,rows,surrenderedBy,switched,extended && !solo);
     }
 
     public static void register() {

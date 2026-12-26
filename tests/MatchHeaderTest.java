@@ -93,5 +93,24 @@ public class MatchHeaderTest {
         var conceded=new Probe();
         MatchHeader.draw(conceded,new MatchBoard(0,0,8,true,false,false,"",rows,2,false),0,true,null,1);
         assert conceded.caption.equals("menu.surrender[]");
+        var start=new MatchBoard(12,12,15,false,false,false,"",rows);
+        var ot=new Probe();
+        MatchHeader.draw(ot,start,0,false,null,1);
+        assert ot.caption.equals("tab.overtime[] 25");
+        var first=new MatchBoard(13,12,6,true,false,false,"",rows);
+        assert !MatchHeader.finalScore(first) && !MatchHeader.changingSides(first);
+        assert MatchHeader.finalScore(new MatchBoard(13,12,6,true,false,false,"",rows,0,false,false));
+        assert MatchHeader.finalScore(new MatchBoard(13,12,6,true,false,true,"",rows));
+        assert MatchHeader.changingSides(new MatchBoard(6,6,8,true,false,false,"",rows));
+        assert !MatchHeader.changingSides(new MatchBoard(12,12,8,true,false,false,"",rows));
+        assert MatchHeader.changingSides(new MatchBoard(14,13,8,true,false,false,"",rows));
+        assert !MatchHeader.changingSides(new MatchBoard(14,13,8,true,false,false,"",rows,1,true));
+        assert !MatchHeader.finalScore(new MatchBoard(15,14,5,true,false,false,"",rows));
+        assert MatchHeader.finalScore(new MatchBoard(16,12,5,true,false,false,"",rows));
+        var tie=new MatchBoard(15,15,6,true,false,false,"",rows);
+        assert MatchHeader.finalScore(tie) && MatchHeader.draw(tie);
+        var drawn=new Probe();
+        MatchHeader.draw(drawn,tie,0,true,null,1);
+        assert drawn.caption.equals("tab.draw[]");
     }
 }

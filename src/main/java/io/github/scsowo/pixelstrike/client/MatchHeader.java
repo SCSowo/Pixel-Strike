@@ -1,6 +1,7 @@
 package io.github.scsowo.pixelstrike.client;
 
 import io.github.scsowo.pixelstrike.demo.ObjectiveTime;
+import io.github.scsowo.pixelstrike.demo.RoundClock;
 import io.github.scsowo.pixelstrike.network.MatchBoard;
 import net.minecraft.nbt.CompoundTag;
 import static io.github.scsowo.pixelstrike.client.UiStyle.*;
@@ -9,6 +10,27 @@ import static io.github.scsowo.pixelstrike.client.UiStyle.*;
 final class MatchHeader {
     static final int TEAM_CENTER=99;
     private MatchHeader() {}
+
+    static boolean finalScore(MatchBoard board) {
+        if(board==null || !board.result()) return false;
+        if(board.surrenderedBy()!=0) return true;
+        // An old server can still end a 12:12 tie with one decider. Solo has the same target.
+        if(board.solo() || !board.overtime()) return Math.max(board.t(),board.ct())>=RoundClock.TARGET;
+        return RoundClock.finished(board.t(),board.ct());
+    }
+
+    static boolean draw(MatchBoard board) {
+        return board.result() && board.surrenderedBy()==0 && board.overtime()
+                && RoundClock.draw(board.t(),board.ct());
+    }
+
+    static boolean changingSides(MatchBoard board) {
+        if(board.solo() || !board.result() || finalScore(board)) return false;
+        int rounds=board.t()+board.ct();
+        return rounds==RoundClock.HALF || board.overtime() && rounds==RoundClock.REGULATION+RoundClock.OT_HALF;
+    }
+
+    static int round(MatchBoard board) {return board.t()+board.ct()+(board.result()?0:1);}
 
     static double now() {
         var mc=net.minecraft.client.Minecraft.getInstance();
@@ -85,9 +107,13 @@ final class MatchHeader {
             ui.fill(mid-halfWidth,43,mid+halfWidth,45,0xff3e2331);
             HudBar.centered(ui::fill,mid,43,halfWidth,2,progress,0xffff6e70);
         }
-        int round=board.t()+board.ct()+(board.result()?0:1);
-        String caption=board.surrenderedBy()!=0?ui.tr("menu.surrender"):ui.tr("tab.round",round);
-        ui.text(caption,mid,28,64,.9f,true,MUTED);
+        int round=round(board);
+        String caption;
+        if(board.surrenderedBy()!=0) caption=ui.tr("menu.surrender");
+        else if(draw(board)) caption=ui.tr("tab.draw");
+        else if(board.overtime()) caption=ui.tr("tab.overtime")+(round>RoundClock.REGULATION?" "+round:"");
+        else caption=ui.tr("tab.round",round);
+        ui.text(caption,mid,28,64,.9f,true,board.overtime() && board.surrenderedBy()==0?ACCENT:MUTED);
     }
 
     private static void team(ReviewPanel.Surface ui,int mid,boolean left,boolean attack,int score,int alive,int total) {

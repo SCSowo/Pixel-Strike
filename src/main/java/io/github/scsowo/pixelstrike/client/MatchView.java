@@ -23,6 +23,7 @@ import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import org.lwjgl.glfw.GLFW;
+import static io.github.scsowo.pixelstrike.client.MatchHeader.finalScore;
 
 @Mod.EventBusSubscriber(modid=PixelStrike.MOD_ID,value=Dist.CLIENT)
 public final class MatchView {
@@ -78,6 +79,7 @@ public final class MatchView {
         game.putInt("self",-1);
         game.putBoolean("solo",last.solo());
         game.putString("history",last.history());
+        if(last.overtime()) game.putBoolean("overtime",true);
         if(last.surrenderedBy()!=0) {
             game.putInt("surrenderedBy",last.surrenderedBy());
             game.putBoolean("swapped",last.switched());
@@ -99,9 +101,6 @@ public final class MatchView {
         data.putString("msg","records");
         data.put("games",games);
         mc.setScreen(new PersonalScreen(data,parent));
-    }
-    private static boolean finalScore(MatchBoard b) {
-        return b!=null && b.result() && (b.surrenderedBy()!=0 || Math.max(b.ct(),b.t())>=RoundClock.TARGET);
     }
     static boolean forced() {return halftime() || (finalScore(board) && board.seconds()<=6);}
     @SubscribeEvent public static void chat(net.minecraftforge.client.event.ClientChatReceivedEvent.System e) {
@@ -296,8 +295,7 @@ public final class MatchView {
 
     static boolean halftime() {
         return ShopScreen.enrolled() && board!=null && world!=null && world==Minecraft.getInstance().level &&
-                world.getGameTime()-received<=60 && !board.solo() && board.result()
-                && !finalScore(board) && board.t()+board.ct()==RoundClock.HALF;
+                world.getGameTime()-received<=60 && MatchHeader.changingSides(board);
     }
 
     @SubscribeEvent(priority=EventPriority.LOWEST)
@@ -485,11 +483,16 @@ public final class MatchView {
                     242,23,120,.8f,true,WHITE);
             HudBar.fill(g::fill,179,35,126,2,pause.ticks()/pause.total(),pause.ink());
         }
-        int number=b.t()+b.ct()+(b.result() ? 0 : 1);
-        var round=b.surrenderedBy()!=0 ? Component.literal(b.surrenderedBy()==1?"Team A  ":"Team B  ")
-                .append(ArenaScreen.tr("surrender")) : finalScore(b) ? text("final")
-                : number==RoundClock.MAX_ROUNDS ? text("decider") : text("round",number);
-        g.drawString(font,round,W-14-font.width(round),16,MUTED,false);
+        int number=MatchHeader.round(b);
+        Component round;
+        if(b.surrenderedBy()!=0) round=Component.literal(b.surrenderedBy()==1?"Team A  ":"Team B  ")
+                .append(ArenaScreen.tr("surrender"));
+        else if(MatchHeader.draw(b)) round=text("draw");
+        else if(finalScore(b)) round=text("final");
+        else if(b.overtime()) round=number<=RoundClock.REGULATION?text("overtime")
+                :text("overtime").copy().append("  ").append(text("round",number));
+        else round=number==RoundStrip.LEGACY?text("decider"):text("round",number);
+        g.drawString(font,round,W-14-font.width(round),16,b.overtime()?UiStyle.ACCENT:MUTED,false);
         g.fill(12,39,W-12,40,0x445e768b);
         g.drawString(font,text("player"),99,46,MUTED,false);
         var cash=info.getCompound("cash");
@@ -499,6 +502,7 @@ public final class MatchView {
         int mid=header+section;
         boolean levels=!b.solo() && info.contains("ctLoss") && info.contains("tLoss");
         RoundStrip.drawBoard(new ReviewPainter(g,mc),W,mid,b.history(),
+                RoundStrip.slots(b.solo(),b.overtime(),Math.max(number,b.history().length())),
                 levels?info.getInt("ctLoss"):-1,levels?info.getInt("tLoss"):-1);
         if(!b.solo()) section(g,mc,b,true,mid+RoundStrip.HEIGHT,section,step,cash);
         pose.popPose();

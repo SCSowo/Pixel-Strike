@@ -49,7 +49,9 @@ final class RoundBanner {
 
     static void draw(GuiGraphics g,Minecraft mc,Notice n,float age) {
         boolean objective=n.kind()==Kind.OBJECTIVE;
-        boolean result=!objective && n.kind()!=Kind.PHASE;
+        // A drawn match has no winning team. Its MVP still belongs to the last round's winner.
+        boolean draw=n.kind()==Kind.PHASE && n.team()==Team.NONE && n.reason()!='-';
+        boolean result=!objective && (n.kind()!=Kind.PHASE || draw);
         boolean hasDetail=!n.detail().getString().isEmpty();
         int h=result ? (hasDetail ? 50 : 40) : hasDetail ? 35 : 25;
         float titleScale=result ? 2.4f : 1;
@@ -68,7 +70,7 @@ final class RoundBanner {
         float open=ease(age/6)*ease((n.duration()-age)/7);
         int left=(int)((g.guiWidth()-w*scale)/2);
         int y=top+Math.round((objective ? 10 : -8)*(1-open));
-        int col=tint(n.team());
+        int col=draw?UiStyle.ACCENT:tint(n.team());
         var pose=g.pose();
         pose.pushPose();
         pose.translate(left,y,0);
@@ -99,7 +101,8 @@ final class RoundBanner {
         }
         if (n.mvp()!=null && age>14) {
             float reveal=ease((age-14)/8)*ease((n.duration()-age)/7);
-            int winner=n.kind()==Kind.LOSS ? tint(n.team()==Team.CT ? Team.T : Team.CT) : col;
+            int winner=draw?tint(ReviewStats.attackWon(n.reason())?Team.T:Team.CT)
+                    :n.kind()==Kind.LOSS ? tint(n.team()==Team.CT ? Team.T : Team.CT) : col;
             pose.pushPose();
             int offset=(w-awardWidth)/2;
             pose.translate(offset,h+8,0);

@@ -14,6 +14,8 @@ C4 血条预览保持每 2 刻采样，伤害值变化时发送，持续可见�
 
 多人投降复用 Request 的 `surrender`，slot 为本队投票轮次，value 为 start、yes 或 no。服务端按发包者所在队伍重新计算在线人数。Menu 未携带 surrenderId 时隐藏入口。投降结算时 MatchBoard 在原有行列表后附加投降队号（1 为 Team A，2 为 Team B）与是否换边，缺省为普通比赛。旧客户端只能读取原比分和胜负提示，不能投票或识别提前结束的回顾。协议号保持 16。
 
+加时沿用 `MatchBoard` 的前 25 个历史字符和原有行列表，在投降队号（无投降时为 0）和换边标记后附加最多 5 个历史字符。12∶12 时起即写入此 UTF 字段，空字符串同样表示加时。旧客户端只能看到前 25 回合，并可能将 13∶12 识别成终局。新客户端读取没有扩展字段的旧版比赛时保留原判定。存档记录 `overtime` 和终局 `swapped`，15∶15 用中立阵营播报平局。
+
 投票期间仅向有投票资格的本队玩家发送 Store.surrender。id 与 Menu.surrenderId 共用，yes、need、total 分别表示同意数、门槛和在线真人数，ticks 和 duration 分别为剩余刻数与总时长。mine 表示发起人，voted 决定是否还能投票。投票变化随下一次 Store 同步刷新，子标签缺失或计时结束即隐藏弹窗。
 
 Store 和场内转播共用 board.timerTicks、board.timerTotal，单位为游戏刻。下包后切换为 C4 的剩余和总时长。技术暂停时冻结这两项，暂停进度继续使用 pauseTicks、pauseTotal。可购买时 Store.buyTotal 对应完整购买窗口。客户端在相邻快照间按帧估算显示进度，超过 14 刻未收到新数据则停止推算。旧服缺少这些字段时沿用原比赛 Boss 条和 fuseFraction。
