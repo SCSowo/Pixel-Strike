@@ -32,7 +32,7 @@ public final class RoundDemo {
     private static final Set<UUID> out = new HashSet<>();
     private static RoundClock clock = new RoundClock();
     private static ServerLevel level;
-    private static boolean solo, restored;
+    private static boolean solo, restored, restoring;
     private static CompoundTag arena=new CompoundTag();
     private static final Map<UUID,Vec3> previous=new HashMap<>();
     public static String team(ServerPlayer p) {
@@ -357,7 +357,7 @@ public final class RoundDemo {
     static CompoundTag boardInfo(ServerPlayer viewer) {
         var info=new CompoundTag();
         MatchArchive.putMap(info,arena);
-        if(DemoC4.isActive()) info.putFloat("fuseFraction",(float)DemoC4.ticksLeft()/DemoC4.totalTicks());
+        if(DemoC4.isActive() && (paused() || !enrolled(viewer))) info.putFloat("fuseFraction",(float)DemoC4.ticksLeft()/DemoC4.totalTicks());
         if(paused()) {
             info.putInt("pauseTicks",pause.left());
             info.putInt("pauseTotal",pause.waiting()?MatchPause.LIMIT:MatchPause.RESUME);
@@ -754,7 +754,7 @@ public final class RoundDemo {
         cleanPlant=clutchDefuse=false;
         defuseTicks=0;
         planterId=defuserId=null;
-        restored = false;
+        restored = restoring = false;
         previous.clear();
         clock.begin();
         pause.freeze();
@@ -874,8 +874,10 @@ public final class RoundDemo {
             if ((!running() || enrolled(p)) && !bar.getPlayers().contains(p)) bar.addPlayer(p);
         }
         if (paused()) {
+            boolean entering=bar.getColor()!=BossBarColor.YELLOW;
             bar.setColor(BossBarColor.YELLOW);
-            bar.setProgress((float)pause.left()/(pause.waiting()?MatchPause.LIMIT:MatchPause.RESUME));
+            if(entering || pause.left()%10==0 || pause.left()==MatchPause.LIMIT-1)
+                bar.setProgress((float)pause.left()/(pause.waiting()?MatchPause.LIMIT:MatchPause.RESUME));
             var label=Component.translatable("pixelstrike.shop.pause");
             if (pause.waiting()) label.append("   "+names.get(pause.first()));
             label.append("   "+ObjectiveTime.display(ObjectiveTime.seconds(pause.left())));
@@ -891,8 +893,11 @@ public final class RoundDemo {
         };
         var color = planted ? BossBarColor.RED : clock.phase==READY ? BossBarColor.BLUE
                 : clock.phase==LIVE ? BossBarColor.GREEN : BossBarColor.WHITE;
+        boolean transition=bar.getColor()!=color;
         bar.setColor(color);
-        bar.setProgress((float)ticks/total);
+        // Keep the closing seconds precise, throttle ordinary progress packets.
+        if(transition || ticks<=20 || ticks==total || ticks%(planted?4:10)==0 || bar.getProgress()<(float)ticks/total)
+            bar.setProgress((float)ticks/total);
         int seconds = ObjectiveTime.seconds(ticks);
         var time = Component.literal(planted ? "C4 "+seconds : ObjectiveTime.display(seconds))
                 .withStyle(s -> s.withBold(true).withColor(planted ? 0xff5353 : 0xffffff));
@@ -1066,6 +1071,17 @@ public final class RoundDemo {
         Guards.afterRound(teams,solo,clock);
     }
 
+    private static boolean restoreStep() {
+        if(!restoring) {
+            DemoC4.endAnimation();
+            Defuse.clearModel();
+            ExplosionEngine.clearFlyingDisplays(level);
+            GlassRound.restore(level);
+            restoring=true;
+        }
+        return BlockSnapshot.restoreBatch(level,256,System.nanoTime()+3_000_000L);
+    }
+
     private static void restore() {
         DemoC4.endAnimation();
         Defuse.clearModel();
@@ -1159,11 +1175,14 @@ public final class RoundDemo {
             if (DemoC4.isActive() && clock.result!=CT_OUT) DemoC4.cancel();
             signal();
         } else if (clock.phase==RESULT && clock.remaining==0) {
+            if(!restored) {
+                restored=restoreStep();
+                if(!restored) {updateBar(t,ct);return;}
+            }
             if (clock.finished()) {
                 stop();
                 return;
             }
-            if (!restored) { restore(); restored=true; }
             if (ready) {
                 if(!begin()) return;
                 updateBar(solo ? 0 : count(true),solo ? 0 : count(false));

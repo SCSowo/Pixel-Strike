@@ -471,6 +471,7 @@ public final class Shop {
         return stack.hasTag() && stack.getTag().hasUUID(MARK) && !stack.getTag().getUUID(MARK).equals(half);
     }
     static void clear(ServerLevel level) {
+        lastSent.clear();
         half=null;
         RoundLoot.purgeShop();
         if (level!=null) for (var p:level.getServer().getPlayerList().getPlayers()) {
@@ -836,6 +837,8 @@ public final class Shop {
         }
         return counts;
     }
+    // Key by connection, not UUID: reconnects must receive a fresh HUD snapshot.
+    private static final Map<ServerPlayer,CompoundTag> lastSent=new java.util.WeakHashMap<>();
     static void syncAll(ServerLevel level) {
         for (var p:level.players()) if (RoundDemo.participant(p)) sync(p,false);
     }
@@ -867,6 +870,10 @@ public final class Shop {
             }
             if(!refunds.isEmpty()) tag.put("refunds",refunds);
         }
+        if(!open && tag.getInt("ticks")==0) {
+            sendState(p,tag,false);
+            return;
+        }
         var unavailable=new CompoundTag();
         int blocked=0;
         var list=new ListTag();
@@ -887,6 +894,15 @@ public final class Shop {
         if (open) tag.put("items",list);
         tag.putInt("blocked",blocked);
         tag.put("unavailable",unavailable);
+        sendState(p,tag,open);
+    }
+
+    private static void sendState(ServerPlayer p,CompoundTag tag,boolean open) {
+        if(open) lastSent.remove(p);
+        else {
+            if(tag.equals(lastSent.get(p))) return;
+            lastSent.put(p,tag);
+        }
         ArenaPackets.send(p,new ArenaPackets.Store(tag));
     }
 }
