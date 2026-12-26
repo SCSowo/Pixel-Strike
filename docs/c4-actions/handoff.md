@@ -4,6 +4,14 @@
 
 这两份旧预览保留作对照。当前版本使用原版剪刀，从靠近操作者的右前角撬开完整盖板。分队实战中操作者始终使用第一人称，外部机位用于检查其他人看到的动作。
 
+## 游戏客户端材质对照
+
+![原版、安放完成、开裂与打开后的对照](client-comparison.png)
+
+Minecraft 1.20.1 独立 Forge 客户端在标题界面用相同的投影、光照和视口，分别绘制原版方块、实际的 `ObjectiveDisplay.draw` 安放模型和两帧 `ActionRig.ground` 动作。1440×810、界面倍率 2 时前两栏中心区域逐像素比较，差异为 0。此结果只覆盖图示角度和默认资源，不覆盖世界光照、第三方光影或联机交互。
+
+复测时仅向临时客户端构建添加 [RenderProbe.java](../../tests/preview/c4/forge/RenderProbe.java) 作为额外源码，使用独立工作目录，以 `-Dpixelstrike.captureC4=true` 启动。标题界面就绪后会输出 `compare.png` 和 `C4_PROBE closed block differences`，随后退出。常规模组不包含这个类。
+
 ## 材质差异
 
 独立预览使用示例皮肤和程序生成的红色纹理，未复刻游戏贴图。视频用于看动作和时序。预览中的红色边框来自 `Preview.java` 的 `tint == -2` 分支，不能用来验收游戏内材质。
