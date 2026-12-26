@@ -29,7 +29,6 @@ public final class ObjectiveHands {
     private record Sample(int duration,int elapsed,long at,boolean paused) {}
     private static final Map<UUID,Sample> actions=new HashMap<>();
     private static ClientLevel world;
-    private static final ResourceLocation REDSTONE=ResourceLocation.fromNamespaceAndPath("minecraft","textures/block/redstone_block.png");
     private static final ResourceLocation WHITE=ResourceLocation.fromNamespaceAndPath("minecraft","textures/block/white_concrete.png");
 
     static void accept(CompoundTag n) {
@@ -123,6 +122,8 @@ public final class ObjectiveHands {
         private final MultiBufferSource source;
         private VertexConsumer out;
         private boolean redstone;
+        // Keep the sprite only for this draw so resource reloads never leave stale atlas coordinates.
+        private net.minecraft.client.renderer.texture.TextureAtlasSprite shell;
         private final int light;
         Mesh(PoseStack stack,MultiBufferSource source,int light) {
             this.light=light;
@@ -144,7 +145,13 @@ public final class ObjectiveHands {
         @Override protected void vertex(Vector3f p,Vector3f n,float u,float v,int rgb) {
             if(rgb!=-1 && (out==null || (rgb==-2)!=redstone)) {
                 redstone=rgb==-2;
-                out=source.getBuffer(RenderType.entityCutoutNoCull(redstone?REDSTONE:WHITE));
+                if(redstone) {
+                    // Vanilla cube_all uses the same sprite for its six faces and its particles.
+                    if(shell==null) shell=Minecraft.getInstance().getBlockRenderer()
+                            .getBlockModel(net.minecraft.world.level.block.Blocks.REDSTONE_BLOCK.defaultBlockState())
+                            .getParticleIcon(net.minecraftforge.client.model.data.ModelData.EMPTY);
+                    out=shell.wrap(source.getBuffer(RenderType.entityCutoutNoCull(shell.atlasLocation())));
+                } else out=source.getBuffer(RenderType.entityCutoutNoCull(WHITE));
             }
             var matrix=stack.last();
             float size=rgb==-2?16:64;
