@@ -31,6 +31,45 @@ public final class MatchHudGameTest {
         return p;
     }
 
+    @GameTest(template="rollback",timeoutTicks=60)
+    public static void spectatorHotbar(GameTestHelper h) {
+        var player=player(h,"TestWatch");
+        var inv=player.getInventory();
+        inv.selected=8;
+        inv.setItem(8,new ItemStack(Items.COMPASS));
+        inv.offhand.set(0,new ItemStack(Items.SHIELD));
+        var human=WatchFrame.bar(player);
+        h.assertTrue(human.getInt("selected")==8 && ItemStack.of(human.getCompound("8")).is(Items.COMPASS)
+                && ItemStack.of(human.getCompound("9")).is(Items.SHIELD),"player selection or offhand moved");
+
+        var bot=Guards.TYPE.get().create(h.getLevel());
+        var primary=new ItemStack(Items.CROSSBOW);
+        var pistol=new ItemStack(Items.BOW);
+        var grenades=EnumSet.allOf(UtilityItem.Kind.class);
+        bot.loadout=new Shop.BotLoadout(primary,pistol,true,grenades);
+        bot.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,pistol);
+        var ct=WatchFrame.bar(bot);
+        h.assertTrue(ct.getInt("selected")==1 && ItemStack.of(ct.getCompound("0")).is(Items.CROSSBOW)
+                && ItemStack.of(ct.getCompound("1")).is(Items.BOW),"sidearm selection while carrying a primary");
+        h.assertTrue(RoundLoot.blade(ItemStack.of(ct.getCompound("2"))) && ItemStack.of(ct.getCompound("3")).is(Items.SHEARS)
+                && !ct.contains("8"),"CT knife, kit or spare slot");
+        int i=4;
+        for(var kind:grenades)
+            h.assertTrue(ItemStack.of(ct.getCompound(Integer.toString(i++))).is(kind.stack().getItem()),"utility moved");
+        grenades.clear();
+        bot.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,primary);
+        var empty=WatchFrame.bar(bot);
+        h.assertTrue(empty.getInt("selected")==0 && !empty.contains("4")
+                && ItemStack.of(empty.getCompound("3")).is(Items.SHEARS),"kit shifted after throwing");
+        bot.t=true;
+        bot.pack=new ItemStack(PixelStrikeItems.C4.get());
+        bot.progress=1;
+        var t=WatchFrame.bar(bot);
+        h.assertTrue(t.getInt("selected")==3 && ItemStack.of(t.getCompound("3")).is(PixelStrikeItems.C4.get()),
+                "planting must select the bomb in slot 4");
+        h.succeed();
+    }
+
     // Use isolated inventories on the Forge test server, without starting a world-wide match.
     @GameTest(template="rollback",timeoutTicks=60)
     @SuppressWarnings("unchecked")

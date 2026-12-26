@@ -51,13 +51,16 @@ public final class RoundLoot {
         return gun(stack) || stack.is(UTILITY) || stack.is(Items.SHEARS);
     }
 
+    // Zero-based slots shared with the spectator view of a bot's loadout.
+    static final int PRIMARY_SLOT=0, PISTOL_SLOT=1, KNIFE_SLOT=2, OBJECTIVE_SLOT=3, FIRST_UTILITY=4, FREE_SLOT=8;
+
     private static int category(ItemStack s,boolean kitSlot) {
         if(s.isEmpty()) return -1;
-        if(current(s)) return 3;
-        if(s.is(Items.SHEARS)) return kitSlot?3:4;
-        if(gun(s)) return Shop.sidearm(s)?1:0;
-        if(blade(s)) return 2;
-        return s.is(UTILITY) ? 4 : -1;
+        if(current(s)) return OBJECTIVE_SLOT;
+        if(s.is(Items.SHEARS)) return kitSlot?OBJECTIVE_SLOT:FIRST_UTILITY;
+        if(gun(s)) return Shop.sidearm(s)?PISTOL_SLOT:PRIMARY_SLOT;
+        if(blade(s)) return KNIFE_SLOT;
+        return s.is(UTILITY) ? FIRST_UTILITY : -1;
     }
     // Move whole stacks only. Never discard personal items to make room.
     static void arrange(ServerPlayer p) {
@@ -65,29 +68,29 @@ public final class RoundLoot {
         var items=inv.items;
         // Solo practice can have both objectives. The bomb takes priority until planted.
         boolean kitSlot=!RoundDemo.attacker(p) || RoundDemo.soloMode() && !carries(p);
-        if(category(inv.offhand.get(0),kitSlot)==3 && category(items.get(3),kitSlot)!=3) {
-            inv.offhand.set(0,items.set(3,inv.offhand.get(0)));
+        if(category(inv.offhand.get(0),kitSlot)==OBJECTIVE_SLOT && category(items.get(OBJECTIVE_SLOT),kitSlot)!=OBJECTIVE_SLOT) {
+            inv.offhand.set(0,items.set(OBJECTIVE_SLOT,inv.offhand.get(0)));
             inv.setChanged();
         }
         // An equipped match knife takes slot 3 even when a personal sword is already there.
         for(int i=0;i<items.size();i++) {
             var stack=items.get(i);
             if(Shop.issued(stack) && matchKnife(stack)) {
-                if(i!=2) {
-                    Collections.swap(items,2,i);
+                if(i!=KNIFE_SLOT) {
+                    Collections.swap(items,KNIFE_SLOT,i);
                     inv.setChanged();
                 }
                 break;
             }
         }
-        for(int dst=0;dst<8;dst++) {
-            int wanted=Math.min(dst,4);
+        for(int dst=0;dst<FREE_SLOT;dst++) {
+            int wanted=Math.min(dst,FIRST_UTILITY);
             if(category(items.get(dst),kitSlot)==wanted) continue;
             int src=-1,empty=-1;
             for(int i=0;i<items.size();i++) {
-                if(i>=8 && items.get(i).isEmpty()) empty=i;
+                if(i>=FREE_SLOT && items.get(i).isEmpty()) empty=i;
                 int kind=category(items.get(i),kitSlot);
-                if(i==dst || (i<dst && kind==Math.min(i,4))) continue;
+                if(i==dst || (i<dst && kind==Math.min(i,FIRST_UTILITY))) continue;
                 if(kind==wanted) { src=i; break; }
             }
             if(src<0 && !items.get(dst).isEmpty()) src=empty;

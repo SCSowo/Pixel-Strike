@@ -454,7 +454,10 @@ public final class Shop {
         var w=accounts.get(id);
         if(w!=null) tag.putInt("cash",w.cash);
         var vest=armor.get(id);
-        if(vest!=null) tag.putInt("armor",vest.points);
+        if(vest!=null) {
+            tag.putInt("armor",vest.points);
+            tag.putBoolean("helmet",vest.helmet);
+        }
     }
     static int credit(UUID id,int amount) {
         var wallet=accounts.get(id);

@@ -6,6 +6,7 @@ import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -17,8 +18,12 @@ import net.minecraftforge.fml.common.Mod;
 
 @Mod.EventBusSubscriber(modid=PixelStrike.MOD_ID,value=Dist.CLIENT)
 public final class WatchHud {
+    // These TaCZ overlays read the local inventory even when the camera follows another entity.
+    private static final ResourceLocation GUN_HUD=ResourceLocation.fromNamespaceAndPath("tacz","tac_gun_hud_overlay");
+    private static final ResourceLocation HEAT_BAR=ResourceLocation.fromNamespaceAndPath("tacz","tac_heat_bar");
     private static ClientLevel world;
-    private static int target=-1,selected,duration,armorPoints;
+    private static int target=-1,selected,duration;
+    private static CompoundTag bar;
     private static boolean paused;
     private static long received;
     private static final HoldProgress action=new HoldProgress(4);
@@ -30,7 +35,8 @@ public final class WatchHud {
         action.reset();
         target=-1;
         world=null;
-        duration=selected=armorPoints=0;
+        duration=selected=0;
+        bar=null;
         java.util.Arrays.fill(slots,ItemStack.EMPTY);
     }
 
@@ -46,8 +52,7 @@ public final class WatchHud {
         paused=frame.getBoolean("paused");
         action.accept(duration,frame.getInt("elapsed"),(double)received+mc.getFrameTime(),paused);
         if(frame.contains("bar")) {
-            var bar=frame.getCompound("bar");
-            armorPoints=bar.getInt("armor");
+            bar=frame.getCompound("bar");
             selected=Math.max(0,Math.min(8,bar.getInt("selected")));
             for(int i=0;i<slots.length;i++) {
                 var key=Integer.toString(i);
@@ -67,7 +72,9 @@ public final class WatchHud {
     }
 
     @SubscribeEvent public static void overlay(RenderGuiOverlayEvent.Pre e) {
-        if(e.getOverlay().id().equals(VanillaGuiOverlay.HOTBAR.id()) && focused(Minecraft.getInstance())!=null)
+        var id=e.getOverlay().id();
+        if((id.equals(VanillaGuiOverlay.HOTBAR.id()) || id.equals(GUN_HUD) || id.equals(HEAT_BAR))
+                && focused(Minecraft.getInstance())!=null)
             e.setCanceled(true);
     }
 
@@ -87,22 +94,22 @@ public final class WatchHud {
             var player=p instanceof Player remote?remote:mc.player;
             int hp=(int)Math.ceil(p.getHealth());
             renderHearts(g,player,x,y-17,10,-1,p.getMaxHealth(),hp,hp,(int)Math.ceil(p.getAbsorptionAmount()),false);
-            if(armorPoints>0) {
-                int armor=(armorPoints+4)/5;
-                int top=y-27-10*(int)Math.max(0,Math.ceil((p.getMaxHealth()+p.getAbsorptionAmount())/20)-1);
-                for(int i=0;i<10;i++)
-                    g.blit(GUI_ICONS_LOCATION,x+i*8,top,armor>=2*i+2?34:armor==2*i+1?25:16,9,9,9);
-            }
+            if(bar!=null) ShopScreen.drawGear(g,mc,bar,false);
+            // Keep the vanilla spacer between hearts and slots without showing the spectator's XP.
+            g.blit(GUI_ICONS_LOCATION,x,y-7,0,64,182,5);
             String name=mc.font.plainSubstrByWidth(p.getName().getString(),94);
             g.drawString(mc.font,name,x+182-mc.font.width(name),y-17,MatchView.sideColor(p.getUUID()),true);
+            g.pose().pushPose();
+            g.pose().translate(0,0,-90);
             g.blit(WIDGETS_LOCATION,x,y,0,0,182,22);
             g.blit(WIDGETS_LOCATION,x+selected*20-1,y-1,0,22,24,22);
             boolean left=p.getMainArm()==net.minecraft.world.entity.HumanoidArm.RIGHT;
             if(!slots[9].isEmpty()) g.blit(WIDGETS_LOCATION,left?x-29:x+182,y-1,left?24:53,22,29,24);
+            g.pose().popPose();
             for(int i=0;i<slots.length;i++) {
                 if(slots[i].isEmpty()) continue;
                 int at=i==9?(left?x-26:x+192):x+3+20*i;
-                g.renderItem(slots[i],at,y+3);
+                g.renderItem(p,slots[i],at,y+3,i+1);
                 g.renderItemDecorations(mc.font,slots[i],at,y+3);
             }
             var gun=slots[selected].getTag();

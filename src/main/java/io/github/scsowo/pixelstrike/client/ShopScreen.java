@@ -118,14 +118,19 @@ public final class ShopScreen extends MenuPage {
     static void armor(GuiGraphics g,Minecraft mc) {
         if (WatchView.watching() || !enrolled() || mc.player==null || !mc.player.isAlive() ||
                 mc.options.hideGui || mc.screen!=null || MatchView.held(mc)) return;
+        drawGear(g,mc,state,true);
+    }
+    static void drawGear(GuiGraphics g,Minecraft mc,CompoundTag gear,boolean local) {
         int x=g.guiWidth()/2-91,y=g.guiHeight()-67;
         g.fill(x,y,x+40,y+14,0xc4121922);
-        g.renderItem(new ItemStack(state.getBoolean("helmet") ? net.minecraft.world.item.Items.IRON_HELMET :
+        g.renderItem(new ItemStack(gear.getBoolean("helmet") ? net.minecraft.world.item.Items.IRON_HELMET :
                 net.minecraft.world.item.Items.IRON_CHESTPLATE),x,y-1);
-        g.drawString(mc.font,Integer.toString(state.getInt("armor")),x+17,y+3,0xffcbebff,false);
-        String cash="$"+state.getInt("cash");
+        g.drawString(mc.font,Integer.toString(gear.getInt("armor")),x+17,y+3,0xffcbebff,false);
+        if(!gear.contains("cash")) return;
+        String cash="$"+gear.getInt("cash");
         g.fill(x+42,y,x+52+mc.font.width(cash),y+14,0xc4121922);
         g.drawString(mc.font,cash,x+47,y+3,0xffa6ebaa,false);
+        if(!local) return; // Only the local player's purchases drive the cash animation.
         long left=deltaUntil-net.minecraft.Util.getMillis();
         if(left>0) {
             int alpha=(int)Math.min(255,left*255/400);

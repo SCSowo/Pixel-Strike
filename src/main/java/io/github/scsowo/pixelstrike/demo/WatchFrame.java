@@ -5,7 +5,9 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import java.util.*;
+import static io.github.scsowo.pixelstrike.demo.RoundLoot.*;
 
 final class WatchFrame {
     private record Sent(int target,CompoundTag bar,int duration,int elapsed,long tick,boolean passive) {}
@@ -33,10 +35,9 @@ final class WatchFrame {
         last.put(viewer,new Sent(id,bar,duration,elapsed,now,passive));
     }
 
-    private static CompoundTag bar(LivingEntity target) {
+    static CompoundTag bar(LivingEntity target) {
         var bar=new CompoundTag();
-        var armor=Shop.armor(target.getUUID());
-        if(armor!=null) bar.putInt("armor",armor.points);
+        Shop.balance(target.getUUID(),bar);
         if(target instanceof ServerPlayer p) {
             var inv=p.getInventory();
             bar.putInt("selected",inv.selected);
@@ -44,14 +45,19 @@ final class WatchFrame {
             slot(bar,9,p.getOffhandItem());
         } else if(target instanceof Guards.Guard bot) {
             var kit=bot.loadout;
-            slot(bar,0,kit.primary());
-            slot(bar,1,kit.pistol());
-            bar.putInt("selected",kit.primary().isEmpty()?1:0);
-            slot(bar,3,bot.pack);
-            if(bot.t && bot.progress>0 && !bot.pack.isEmpty()) bar.putInt("selected",3);
-            int i=4;
-            for(var kind:kit.utilities()) slot(bar,i++,kind.stack());
-            if(kit.kit()) slot(bar,i,new ItemStack(net.minecraft.world.item.Items.SHEARS));
+            slot(bar,PRIMARY_SLOT,kit.primary());
+            slot(bar,PISTOL_SLOT,kit.pistol());
+            slot(bar,KNIFE_SLOT,startingKnife());
+            if(bot.t) slot(bar,OBJECTIVE_SLOT,bot.pack);
+            else if(kit.kit()) slot(bar,OBJECTIVE_SLOT,new ItemStack(Items.SHEARS));
+            int i=FIRST_UTILITY;
+            for(var kind:kit.utilities()) {
+                if(i>=FREE_SLOT) break;
+                slot(bar,i++,kind.stack());
+            }
+            boolean pistol=kit.primary().isEmpty() || !kit.pistol().isEmpty() && bot.getMainHandItem()==kit.pistol();
+            boolean planting=bot.t && bot.progress>0 && !bot.pack.isEmpty();
+            bar.putInt("selected",planting?OBJECTIVE_SLOT:pistol?PISTOL_SLOT:PRIMARY_SLOT);
         }
         return bar;
     }
