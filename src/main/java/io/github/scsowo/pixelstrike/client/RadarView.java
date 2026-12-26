@@ -73,6 +73,7 @@ public final class RadarView {
         row=0;
     }
     public static void accept(CompoundTag n) {
+        if(n.getString("overlay").equals("hands")) {ObjectiveHands.accept(n);return;}
         if(n.getString("overlay").equals("utility")) {TacticalReplay.utility(n);UtilityView.accept(n);return;}
         if(n.contains("overlay")) {MatchView.overlay(n);return;}
         var mc=Minecraft.getInstance();

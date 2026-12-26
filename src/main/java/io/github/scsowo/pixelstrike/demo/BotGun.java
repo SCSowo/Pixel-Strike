@@ -68,6 +68,7 @@ final class BotGun {
     }
 
     private int fireVector(Vec3 v,double spread,int skill,boolean waitAim) {
+        if(ObjectiveAction.busy(bot)) return 1;
         var rng=bot.getRandom();
         if(bot.tickCount-lastShot>=10) burst=0;
         double climb=waitAim?Math.min(4,burst)*(.34-.1*skill):0;

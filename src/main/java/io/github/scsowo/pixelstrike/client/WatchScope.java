@@ -30,7 +30,7 @@ public final class WatchScope {
         subject=-1;
         var mc=Minecraft.getInstance();
         var p=WatchHud.focused(mc);
-        if(p==null || unavailable || !mc.options.getCameraType().isFirstPerson()) return;
+        if(p==null || WatchHud.duration()>0 || unavailable || !mc.options.getCameraType().isFirstPerson()) return;
         var stack=p.getMainHandItem();
         if(stack.isEmpty() || !stack.hasTag() || !stack.getTag().contains("GunId")) return;
         try {

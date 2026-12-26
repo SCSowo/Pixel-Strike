@@ -3,13 +3,14 @@
   "minVersion": "0.8",
   "package": "io.github.scsowo.pixelstrike.mixin",
   "compatibilityLevel": "JAVA_17",
-  "client": ["JourneyHudMixin", "JourneyRadarMixin", "AllyMixin", "OutlineColorMixin", "GroundGunMixin", "KillIconHudMixin"],
+  "client": ["JourneyHudMixin", "JourneyRadarMixin", "AllyMixin", "OutlineColorMixin", "GroundGunMixin", "KillIconHudMixin", "ObjectiveArmMixin", "ObjectiveItemMixin"],
   "mixins": [
     "CapacityMixin",
     "RefitMixin",
     "ReserveMixin",
     "KillIconMixin",
     "StackMixin",
-    "StackSupportMixin"
+    "StackSupportMixin",
+    "ObjectiveLockMixin"
   ]
 }

@@ -798,7 +798,7 @@ public final class RoundDemo {
     }
 
     static boolean canTakeLoot(ServerPlayer p,boolean equipment) {
-        return participant(p) && !paused() && !out.contains(p.getUUID()) && p.isAlive()
+        return participant(p) && !paused() && !out.contains(p.getUUID()) && !ObjectiveAction.busy(p) && p.isAlive()
                 && !p.isSpectator() && clock.pickupWindow(solo,equipment);
     }
 

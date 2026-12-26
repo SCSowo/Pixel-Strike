@@ -131,22 +131,25 @@ public final class Shop {
                 } catch(ReflectiveOperationException ex) { PixelStrike.LOGGER.warn("AI hearing failed",ex); }
             });
         } catch(ReflectiveOperationException | LinkageError ex) { PixelStrike.LOGGER.warn("No TaCZ hearing hook",ex); }
-        try {
-            var type=Class.forName("com.tacz.guns.api.event.common.GunFireEvent")
-                    .asSubclass(net.minecraftforge.eventbus.api.Event.class);
-            var shooter=type.getMethod("getShooter");
-            net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(
-                    net.minecraftforge.eventbus.api.EventPriority.HIGHEST,false,type,event -> {
-                if (!RoundDemo.running() || !event.isCancelable()) return;
-                try {
-                    if (shooter.invoke(event) instanceof ServerPlayer p && RoundDemo.isolated(p))
-                        event.setCanceled(true);
-                } catch (ReflectiveOperationException ex) {
-                    PixelStrike.LOGGER.warn("TaCZ pause hook failed",ex);
-                }
-            });
-        } catch (ReflectiveOperationException | LinkageError ex) {
-            PixelStrike.LOGGER.warn("TaCZ pause hook unavailable",ex);
+        for(String name:List.of("GunFireEvent","GunShootEvent","GunMeleeEvent")) {
+            try {
+                var type=Class.forName("com.tacz.guns.api.event.common."+name)
+                        .asSubclass(net.minecraftforge.eventbus.api.Event.class);
+                var shooter=type.getMethod("getShooter");
+                net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(
+                        net.minecraftforge.eventbus.api.EventPriority.HIGHEST,false,type,event -> {
+                    if(!event.isCancelable()) return;
+                    try {
+                        if(shooter.invoke(event) instanceof net.minecraft.world.entity.LivingEntity actor
+                                && !actor.level().isClientSide && (ObjectiveAction.busy(actor)
+                                || actor instanceof ServerPlayer p && RoundDemo.isolated(p))) event.setCanceled(true);
+                    } catch(ReflectiveOperationException ex) {
+                        PixelStrike.LOGGER.warn("TaCZ action hook failed",ex);
+                    }
+                });
+            } catch(ReflectiveOperationException | LinkageError ex) {
+                PixelStrike.LOGGER.warn("TaCZ action hook unavailable: {}",name,ex);
+            }
         }
     }
 
@@ -736,7 +739,7 @@ public final class Shop {
     public static void request(ServerPlayer p,boolean open,boolean drop,int index,String key) {
         var wallet=accounts.get(p.getUUID());
         if (wallet==null || !RoundDemo.participant(p)) return;
-        if (!open && index>=0 && index<products.size() && RoundDemo.buyTime(p)>0) {
+        if (!open && !ObjectiveAction.busy(p) && index>=0 && index<products.size() && RoundDemo.buyTime(p)>0) {
             var product=products.get(index);
             int cost=price(p,product);
             if (!product.key.equals(key) || !allowed(p,product) || cost<=0 || wallet.cash<cost
@@ -794,7 +797,7 @@ public final class Shop {
         var w=accounts.get(p.getUUID());
         if(w==null || !RoundDemo.participant(p)) return;
         boolean all=index==-1 && key.equals("all");
-        if(RoundDemo.buyTime(p)>0 && !p.isUsingItem() && p.containerMenu==p.inventoryMenu
+        if(RoundDemo.buyTime(p)>0 && !ObjectiveAction.busy(p) && !p.isUsingItem() && p.containerMenu==p.inventoryMenu
                 && p.inventoryMenu.getCarried().isEmpty() && (all || (index>=0 && index<products.size()
                 && products.get(index).key.equals(key) && allowed(p,products.get(index))))) {
             var a=armor.get(p.getUUID());

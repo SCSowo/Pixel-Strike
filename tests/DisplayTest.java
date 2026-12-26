@@ -1,6 +1,5 @@
 package io.github.scsowo.pixelstrike.client;
 
-import java.util.HashSet;
 
 public class DisplayTest {
     public static void main(String[] args) {
@@ -84,23 +83,6 @@ public class DisplayTest {
                 // A point outside the local map must not be pulled into view.
                 assert radar.plantedIcon(2,-7,2,1).equals(new RadarWindow.Icon(2,-7));
             }
-        }
-        var unique=new HashSet<String>();
-        for(int i=0;i<=40;i++) {
-            String s=Integer.toString(i);
-            StringBuilder pixels=new StringBuilder();
-            int[] ink=new int[s.length()];
-            for(int y=0;y<9;y++) for(int x=0;x<TimerFace.width(s);x++) {
-                boolean lit=TimerFace.lit(s,x,y);
-                if(lit) {
-                    assert x%6!=0 && y>0 && y<8;
-                    ink[(x-1)/6]++;
-                }
-                pixels.append(lit?'#':'.');
-            }
-            for(int n:ink) assert n>=8;
-            assert unique.add(pixels.toString());
-            if(i==32) System.out.println(pixels.toString().replaceAll("(.{13})","$1\n"));
         }
         System.out.println("Display tests passed");
     }

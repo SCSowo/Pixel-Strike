@@ -36,7 +36,7 @@ final class DefusePanel {
         var pose=g.pose();
         pose.pushPose();
         float x=(g.guiWidth()-width*scale)/2f;
-        float y=g.guiHeight()/2f+12;
+        float y=ObjectiveHands.firstPerson()?Math.max(45,g.guiHeight()*.24f-26*scale):g.guiHeight()/2f+12;
         // Reveal upward from the bottom edge, reversing smoothly on a quick re-press.
         g.enableScissor((int)x,(int)(y+52*scale*(1-open)),
                 (int)Math.ceil(x+width*scale),(int)Math.ceil(y+52*scale));

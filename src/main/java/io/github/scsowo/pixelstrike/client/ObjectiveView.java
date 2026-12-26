@@ -8,13 +8,9 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraftforge.client.event.RenderGuiEvent;
 
-import io.github.scsowo.pixelstrike.demo.ObjectiveTime;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.texture.OverlayTexture;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.HitResult;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.InputEvent;
@@ -104,7 +100,7 @@ public final class ObjectiveView {
     private static ObjectivePackets.State state;
     private static ClientLevel level;
     private static boolean holding, waitForRelease;
-    private static long received;
+    private static long received,landed;
     private static float receivedPartial;
     private static int lastMs;
     private static int heartbeat;
@@ -116,6 +112,7 @@ public final class ObjectiveView {
         if (mc.level == null) return;
         if (state == null || level != mc.level || packet.generation() != state.generation()) {
             ObjectiveLight.clear();
+            landed=mc.level.getGameTime();
             DefusePanel.reset();
             holding = false;
             capturedButton = -1;
@@ -159,6 +156,17 @@ public final class ObjectiveView {
                 || eye.distanceToSqr(mc.hitResult.getLocation()) + 0.001 >= eye.distanceToSqr(hit.get()));
     }
 
+    static boolean locked() {
+        var mc=Minecraft.getInstance();
+        return mc.player!=null && !mc.player.isSpectator() && (holding ||
+                mc.player.getUseItem().getItem() instanceof io.github.scsowo.pixelstrike.demo.C4Item);
+    }
+
+    @SubscribeEvent(priority=EventPriority.HIGHEST)
+    public static void scroll(InputEvent.MouseScrollingEvent e) {
+        if(locked()) e.setCanceled(true);
+    }
+
     private static void press() {
         var player=Minecraft.getInstance().player;
         player.connection.send(new ServerboundMovePlayerPacket.Rot(player.getYRot(),player.getXRot(),player.onGround()));
@@ -173,6 +181,11 @@ public final class ObjectiveView {
     public static void interact(InputEvent.InteractionKeyMappingTriggered event) {
         Minecraft mc = Minecraft.getInstance();
         if (ShopScreen.paused() || MatchView.halftime()) { event.setCanceled(true); return; }
+        if(locked() && (event.isAttack() || event.isPickBlock())) {
+            event.setSwingHand(false);
+            event.setCanceled(true);
+            return;
+        }
         if (ThrowInput.aiming()) return;
         if (!holding && event.isUseItem() && !(state!=null && level==mc.level && mc.player!=null && aimed(mc))
                 && RadarView.take(mc)) {
@@ -199,6 +212,10 @@ public final class ObjectiveView {
     @SubscribeEvent(priority=EventPriority.HIGHEST)
     public static void mouse(InputEvent.MouseButton.Pre event) {
         var mc = Minecraft.getInstance();
+        if(event.getAction()==1 && locked() && mc.options.keyAttack.matchesMouse(event.getButton())) {
+            event.setCanceled(true);
+            return;
+        }
         if (event.getAction()==1 && ThrowInput.aiming()) return;
         if (event.getAction()==1 && !holding && mc.options.keyUse.matchesMouse(event.getButton())
                 && !(state!=null && level==mc.level && mc.player!=null && aimed(mc)) && RadarView.take(mc)) {
@@ -291,22 +308,8 @@ public final class ObjectiveView {
         MultiBufferSource.BufferSource out = mc.renderBuffers().bufferSource();
         pose.pushPose();
         pose.translate(relative.x,relative.y,relative.z);
-        pose.pushPose();
-        pose.scale(Defuse.SIZE,Defuse.SIZE,Defuse.SIZE);
-        pose.translate(-0.5,-0.5,-0.5);
-        mc.getBlockRenderer().renderSingleBlock(Blocks.REDSTONE_BLOCK.defaultBlockState(),
-                pose,out,LightTexture.FULL_BRIGHT,OverlayTexture.NO_OVERLAY);
-        pose.popPose();
-        if (state.defused()) {
-            pose.popPose();
-            out.endBatch();
-            return;
-        }
-        int left=state.ticks();
-        String digits=Integer.toString(ObjectiveTime.seconds(left));
-        int color=state.owner()>=0 ? 0x9cddff : left<=100 ? 0xff8888 : 0xffffff;
+        ObjectiveDisplay.draw(pose,out,state.defused(),mc.level.getGameTime()-landed+event.getPartialTick(),event.getPartialTick());
         out.endBatch();
-        ObjectiveDisplay.draw(pose,digits,color,event.getCamera().getYRot());
         pose.popPose();
     }
 }

@@ -344,6 +344,7 @@ public final class Guards {
                     continue;
                 }
             }
+            if(g.progress==0) ObjectiveAction.start(g);
             if(++g.progress>=duration) {RoundDemo.botDefused(g.key);return true;}
         }
         return false;
@@ -1189,6 +1190,8 @@ public final class Guards {
                     return;
                 }
             }
+            // Leaving the hold to fight must break the CT channel before any shot.
+            if(!t) progress=0;
             if(alertAt!=null && tickCount<alertUntil)
                 getLookControl().setLookAt(alertAt.x,alertAt.y+1.2,alertAt.z,45,45);
             LivingEntity p=null;
@@ -1285,7 +1288,10 @@ public final class Guards {
                         && scavenge()) return;
                 if(atTargetSite()) {
                     hold("plant");
-                    if(progress==0) C4Sound.plant(w,position());
+                    if(progress==0) {
+                        ObjectiveAction.start(this);
+                        C4Sound.plant(w,position());
+                    }
                     if(++progress>=C4Item.PLANT_TICKS) DemoC4.plant(w,key,position().add(0,.5,0),DemoC4.DEFAULT_SECONDS);
                 } else {progress=0;travel("plant-route",goal,1.4);}
                 return;

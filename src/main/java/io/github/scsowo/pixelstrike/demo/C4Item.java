@@ -51,7 +51,7 @@ public class C4Item extends Item {
         return InteractionResult.CONSUME;
     }
     private InteractionResult begin(ServerPlayer p,net.minecraft.world.InteractionHand hand,BlockPos target) {
-        if(p.isUsingItem()) return InteractionResult.CONSUME;
+        if(p.isUsingItem() || Defuse.working(p)) return InteractionResult.CONSUME;
         var stack=p.getItemInHand(hand);
         var a=new Attempt(target,p.position());
         if(!valid(p,stack,a)) {
@@ -60,7 +60,10 @@ public class C4Item extends Item {
         }
         attempts.put(p,a);
         p.startUsingItem(hand);
-        if(p.isUsingItem()) C4Sound.plant(p.serverLevel(),Vec3.atCenterOf(a.target));
+        if(p.isUsingItem()) {
+            ObjectiveAction.start(p);
+            C4Sound.plant(p.serverLevel(),Vec3.atCenterOf(a.target));
+        }
         return InteractionResult.CONSUME;
     }
     @Override public void onUseTick(Level world,LivingEntity entity,ItemStack stack,int left) {

@@ -18,17 +18,8 @@ final class WatchFrame {
         int id=target.getId();
         boolean fresh=force || old==null || WatchRules.refresh(old.target,id,old.passive,passive,now-old.tick);
         var frame=new CompoundTag();
-        if(!RoundDemo.resultPhase()) {
-            if(target instanceof ServerPlayer p) {
-                if(p.getUseItem().getItem() instanceof C4Item) {
-                    frame.putInt("duration",C4Item.PLANT_TICKS);
-                    frame.putInt("elapsed",p.getTicksUsingItem());
-                } else Defuse.watch(p,frame);
-            } else if(target instanceof Guards.Guard g && g.progress>0 && g.t!=DemoC4.isActive()) {
-                frame.putInt("duration",g.t?C4Item.PLANT_TICKS:g.loadout.kit()?HoldClock.KIT_DURATION:HoldClock.DURATION);
-                frame.putInt("elapsed",g.progress);
-            }
-        }
+        var motion=ObjectiveAction.current(target);
+        if(motion!=null) motion.write(frame);
         int duration=frame.getInt("duration"),elapsed=frame.getInt("elapsed");
         boolean action=fresh || duration!=old.duration || elapsed<old.elapsed || duration>0 && now-old.tick>=4;
         if(!action && now%3!=0) return;

@@ -3,6 +3,7 @@ package io.github.scsowo.pixelstrike;
 import com.mojang.logging.LogUtils;
 import io.github.scsowo.pixelstrike.command.PixelStrikeCommand;
 import io.github.scsowo.pixelstrike.demo.DemoC4;
+import io.github.scsowo.pixelstrike.demo.ObjectiveAction;
 import io.github.scsowo.pixelstrike.demo.GlassRound;
 import io.github.scsowo.pixelstrike.demo.RoundDemo;
 import io.github.scsowo.pixelstrike.demo.RoundLoot;
@@ -96,8 +97,17 @@ public final class PixelStrike {
             event.setCanceled(true);
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(priority=net.minecraftforge.eventbus.api.EventPriority.HIGHEST)
+    public void onMelee(net.minecraftforge.event.entity.player.AttackEntityEvent event) {
+        if(event.getEntity() instanceof ServerPlayer p && ObjectiveAction.busy(p)) event.setCanceled(true);
+    }
+
+    @SubscribeEvent(priority=net.minecraftforge.eventbus.api.EventPriority.HIGHEST)
     public void onInteract(net.minecraftforge.event.entity.player.PlayerInteractEvent event) {
+        if(event.isCancelable() && event.getEntity() instanceof ServerPlayer actor && ObjectiveAction.busy(actor)) {
+            event.setCanceled(true);
+            return;
+        }
         if(event instanceof net.minecraftforge.event.entity.player.PlayerInteractEvent.RightClickBlock click
                 && click.getEntity() instanceof ServerPlayer player && RoundDemo.protectedAt(player,click.getPos()))
         {
@@ -136,6 +146,7 @@ public final class PixelStrike {
     @SubscribeEvent
     public void onStopping(net.minecraftforge.event.server.ServerStoppingEvent event) {
         if(RoundDemo.running()) RoundDemo.stop();
+        ObjectiveAction.clear();
     }
 
     @SubscribeEvent
@@ -198,6 +209,7 @@ public final class PixelStrike {
             DemoC4.tick(ServerLifecycleHooks.getCurrentServer());
             io.github.scsowo.pixelstrike.demo.BehaviorLog.check();
             RoundDemo.tick();
+            ObjectiveAction.tick();
             io.github.scsowo.pixelstrike.demo.StartVote.tick(event.getServer());
             io.github.scsowo.pixelstrike.demo.MusicKit.tick();
             RoundLoot.tick();

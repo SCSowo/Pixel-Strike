@@ -13,7 +13,7 @@ import net.minecraft.world.item.Items;
 
 /** Short-lived notices leave the centre reticle and the boss bar clear. */
 final class RoundBanner {
-    private static final ItemStack KIT=new ItemStack(Items.SHEARS), TNT=new ItemStack(Items.TNT);
+    private static final ItemStack KIT=new ItemStack(Items.SHEARS), C4=new ItemStack(Items.REDSTONE_BLOCK);
     private RoundBanner() {}
 
     static void icon(GuiGraphics g,int x,int y,boolean kit,float scale) {
@@ -29,7 +29,7 @@ final class RoundBanner {
             case 'H' -> CLOCK;
             case 'C','T' -> BARRIER;
             case 'D' -> KIT;
-            default -> TNT;
+            default -> C4;
         },-8,-8);
         pose.popPose();
     }

@@ -83,7 +83,7 @@ public final class WatchView {
         var camera=p==null?mc.player:p;
         if(mc.getCameraEntity()!=camera) mc.setCameraEntity(camera);
     }
-    private static void drain(KeyMapping key) {
+    static void drain(KeyMapping key) {
         key.setDown(false);
         while(key.consumeClick()) { }
     }

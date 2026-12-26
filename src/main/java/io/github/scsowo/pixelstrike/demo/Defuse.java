@@ -58,21 +58,19 @@ public final class Defuse {
             else if (message.action() == ObjectivePackets.HOLD) clock.heartbeat();
             return;
         }
-        if (message.action() != ObjectivePackets.PRESS || owner != null || !valid(player) || !aimed(player)) return;
+        if (message.action() != ObjectivePackets.PRESS || player.isUsingItem() || owner != null || !valid(player) || !aimed(player)) return;
         owner = player;
         RoundDemo.attempt(player);
         clock.start(player.getOffhandItem().is(Items.SHEARS)
                 || player.getInventory().items.stream().anyMatch(stack -> stack.is(Items.SHEARS)));
+        ObjectiveAction.start(player);
         C4Sound.defuse(level);
         player.setSprinting(false);
         sync();
     }
 
-    static void watch(ServerPlayer p,net.minecraft.nbt.CompoundTag frame) {
-        if(working(p)) {
-            frame.putInt("duration",clock.duration());
-            frame.putInt("elapsed",clock.progress());
-        }
+    static ObjectiveAction action(ServerPlayer p) {
+        return working(p)?new ObjectiveAction(clock.duration(),clock.progress()):null;
     }
 
     static boolean working(ServerPlayer p) { return owner==p && clock.active(); }
@@ -126,6 +124,7 @@ public final class Defuse {
         }
     }
 
+    static int generation() {return generation;}
     static void sync() { broadcast(DemoC4.ticksLeft()); }
 
     private static void broadcast(int ticks) {
