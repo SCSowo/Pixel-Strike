@@ -6,7 +6,7 @@ public class RoundDemoTest {
     static RoundClock live() {
         var r=new RoundClock();
         r.begin();
-        for(int i=0;i<99;i++) r.tick(false,1,1);
+        for(int i=0;i<RoundClock.PREP-1;i++) r.tick(false,1,1);
         assert r.phase==READY;
         r.tick(false,1,1);
         assert r.phase==LIVE && r.remaining==2300;

@@ -82,12 +82,16 @@ public final class ThrowFlight {
             normal=Vec3.atLowerCornerOf(hit.getDirection().getNormal());
             pos=hit.getLocation().add(normal.scale(.04));
             impact=velocity.lengthSqr()>.08;
-            velocity=bounce(velocity,normal);
+            if(kind==Kind.SMOKE) {
+                // Keep more tangential speed on skips without excessive vertical rebounds.
+                var perpendicular=normal.scale(velocity.dot(normal));
+                velocity=velocity.subtract(perpendicular).scale(.70).subtract(perpendicular.scale(.60));
+            } else velocity=bounce(velocity,normal);
         } else pos=next;
         velocity=velocity.scale(.985).add(0,-.05,0);
         age++;
         if((edge && hit.getType()==HitResult.Type.MISS) || age>=kind.fuse || (floor && kind==Kind.FIRE)
-                || (kind==Kind.SMOKE && (burning.test(pos) || floor && velocity.lengthSqr()<.025)))
+                || (kind==Kind.SMOKE && (burning.test(pos) || floor && velocity.lengthSqr()<.01)))
             return State.DETONATE;
         return State.FLYING;
     }

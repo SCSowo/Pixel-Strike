@@ -39,7 +39,7 @@ public final class RoundClock {
         return true;
     }
 
-    public static final int PREP=100, PLAY=2300, END=160;
+    public static final int PREP=15*20, PLAY=2300, END=160;
     public enum Phase { OFF, READY, LIVE, PLANTED, RESULT }
     public enum Outcome { NONE, TIME, T_OUT, CT_OUT, DEFUSED, EXPLODED }
     public Phase phase = Phase.OFF;

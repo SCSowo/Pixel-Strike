@@ -9,7 +9,7 @@ import net.minecraftforge.registries.RegistryObject;
 public final class UtilityItem extends Item {
     public enum Kind {
         FLASH("flashbang","闪光弹",200,28,5,.28),
-        SMOKE("smoke_grenade","烟雾弹",300,45,4,.19),
+        SMOKE("smoke_grenade","烟雾弹",300,85,4,.19),
         FIRE("molotov","燃烧瓶",400,50,4,.25),
         HE("he_grenade","手雷",300,32,8,.92);
 

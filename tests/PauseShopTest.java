@@ -57,13 +57,13 @@ public class PauseShopTest {
         var clock=new RoundClock();
         assert Wallet.window(clock)==0;
         clock.begin();
-        assert Wallet.window(clock)==500;
-        for(int i=0;i<499;i++) clock.tick(false,1,1);
+        assert RoundClock.PREP==300 && Wallet.window(clock)==700;
+        for(int i=0;i<RoundClock.PREP+399;i++) clock.tick(false,1,1);
         assert Wallet.window(clock)==1;
         clock.tick(false,1,1);
         assert Wallet.window(clock)==0;
         clock.begin();
-        for(int i=0;i<100;i++) clock.tick(false,1,1);
+        for(int i=0;i<RoundClock.PREP;i++) clock.tick(false,1,1);
         clock.plant();
         assert Wallet.window(clock)==0;
         var w=new Wallet();

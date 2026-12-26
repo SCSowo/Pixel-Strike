@@ -78,7 +78,7 @@ public final class ArenaPackets {
     }
     private static int valueLimit(String action) {
         return switch(action) {
-            case "loadout","buy","refund","starter","startAllow","startBlock","botAllow","botBlock" -> GunCatalog.MAX_KEY;
+            case "loadout","buy","buyDrop","refund","starter","startAllow","startBlock","botAllow","botBlock" -> GunCatalog.MAX_KEY;
             case "botName" -> 32+BotRoster.NAME_LIMIT;
             case "botPro" -> 32+BotRoster.TEAM_LIMIT;
             case "aiSave","aiUse","aiDelete","aiOverwrite" -> 15+BotRoster.TEAM_LIMIT;
@@ -190,8 +190,8 @@ public final class ArenaPackets {
         if (m.action.equals("watch")) { RoundDemo.cycle(p,m.slot); return; }
         if (m.action.equals("throw")) { UtilityItem.release(p,m.slot,m.value); return; }
         if (m.action.equals("refund")) { Shop.refund(p,m.slot,m.value); return; }
-        if (m.action.equals("shop") || m.action.equals("buy")) {
-            Shop.request(p,m.action.equals("shop"),m.slot,m.value);
+        if (m.action.equals("shop") || m.action.equals("buy") || m.action.equals("buyDrop")) {
+            Shop.request(p,m.action.equals("shop"),m.action.equals("buyDrop"),m.slot,m.value);
             return;
         }
         if (m.action.equals("open")) { open(p,""); return; }

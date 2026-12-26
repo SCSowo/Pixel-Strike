@@ -72,11 +72,14 @@ public final class Shop {
         RoundLoot.arrange(p);
         p.inventoryMenu.broadcastChanges();
     }
-    private static void give(ServerPlayer p,Product product,int slot) {
+    private static ItemStack issue(Product product) {
         var item=product.item.copy();
         item.getOrCreateTag().putUUID(MARK,half);
         MatchSupply.refill(item,half);
-        p.getInventory().setItem(slot,item);
+        return item;
+    }
+    private static void give(ServerPlayer p,Product product,int slot) {
+        p.getInventory().setItem(slot,issue(product));
     }
     private static boolean protection(Product product) {
         return product.key.equals("vest") || product.key.equals("full");
@@ -730,15 +733,25 @@ public final class Shop {
         }
         return false;
     }
-    public static void request(ServerPlayer p,boolean open,int index,String key) {
+    public static void request(ServerPlayer p,boolean open,boolean drop,int index,String key) {
         var wallet=accounts.get(p.getUUID());
         if (wallet==null || !RoundDemo.participant(p)) return;
         if (!open && index>=0 && index<products.size() && RoundDemo.buyTime(p)>0) {
             var product=products.get(index);
-            int slot=purchaseSlot(p,product);
             int cost=price(p,product);
-            if ((slot>=0 || protection(product)) && product.key.equals(key) && allowed(p,product) && !owned(p,product)
-                    && cost>0 && wallet.cash>=cost && p.containerMenu==p.inventoryMenu) {
+            if (!product.key.equals(key) || !allowed(p,product) || cost<=0 || wallet.cash<cost
+                    || p.containerMenu!=p.inventoryMenu) { sync(p,false); return; }
+            if(drop) {
+                if(RoundLoot.gun(product.item) && RoundLoot.displace(p,issue(product))) {
+                    wallet.credit(-cost);
+                    BehaviorLog.event(p,"buy",product.key);
+                    BehaviorLog.event(p,"drop",product.key);
+                }
+                sync(p,false);
+                return;
+            }
+            int slot=purchaseSlot(p,product);
+            if ((slot>=0 || protection(product)) && !owned(p,product)) {
                 var a=armor.computeIfAbsent(p.getUUID(),id->new KitRules.Armor());
                 int previous=a.points;
                 boolean helmet=a.helmet;
@@ -887,6 +900,7 @@ public final class Shop {
             n.putInt("index",i);
             n.putString("key",product.key);
             n.putString("group",product.group);
+            n.putBoolean("gun",RoundLoot.gun(product.item));
             n.putInt("price",product.price);
             n.put("stack",product.item.save(new CompoundTag()));
             list.add(n);

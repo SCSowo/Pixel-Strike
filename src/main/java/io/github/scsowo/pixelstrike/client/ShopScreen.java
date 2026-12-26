@@ -16,7 +16,7 @@ public final class ShopScreen extends MenuPage {
     private static long deltaUntil;
     private static CompoundTag state=new CompoundTag();
     private static CombatReport report=new CombatReport(state);
-    private record Card(int index,String key,int price,ItemStack stack,int col,int row) {}
+    private record Card(int index,String key,int price,ItemStack stack,boolean gun,int col,int row) {}
     private final List<Card> cards=new ArrayList<>();
     private final List<String> groups=new ArrayList<>();
     private int x,y,w,h,rows;
@@ -26,15 +26,20 @@ public final class ShopScreen extends MenuPage {
     private ShopScreen(ListTag list,boolean fromRoom) {
         super(tr("header"));
         this.fromRoom=fromRoom;
+        for(int i=0;i<list.size();i++) {
+            String group=list.getCompound(i).getString("group");
+            if(!groups.contains(group)) groups.add(group);
+        }
+        var order=List.of("pistols","smgs","rifles","gear");
+        groups.sort(Comparator.comparingInt(g->order.contains(g)?order.indexOf(g):order.size()));
         var counts=new HashMap<String,Integer>();
         for (int i=0;i<list.size();i++) {
             var n=list.getCompound(i);
             String group=n.getString("group");
-            if (!groups.contains(group)) groups.add(group);
             int row=counts.merge(group,1,Integer::sum)-1;
             rows=Math.max(rows,row+1);
             cards.add(new Card(n.getInt("index"),n.getString("key"),n.getInt("price"),
-                    ItemStack.of(n.getCompound("stack")),groups.indexOf(group),row));
+                    ItemStack.of(n.getCompound("stack")),n.getBoolean("gun"),groups.indexOf(group),row));
         }
     }
     public static boolean enrolled() { return world!=null && world==Minecraft.getInstance().level && !state.isEmpty(); }
@@ -110,8 +115,11 @@ public final class ShopScreen extends MenuPage {
     static void report(GuiGraphics g,Minecraft mc,BoardLayout layout) {
         if(hasReport()) report.draw(g,mc,layout);
     }
+    private static boolean dropping(Card c) {
+        return c.gun && Screen.hasControlDown();
+    }
     private boolean enabled(Card c) {
-        return state.getInt("ticks")>0 && state.getInt("cash")>=price(c) && !state.getCompound("unavailable").getBoolean(c.key) && (c.index>=32 || (state.getInt("blocked")&(1<<c.index))==0);
+        return state.getInt("ticks")>0 && state.getInt("cash")>=price(c) && (dropping(c) || !state.getCompound("unavailable").getBoolean(c.key) && (c.index>=32 || (state.getInt("blocked")&(1<<c.index))==0));
     }
     private boolean over(Card c,double mx,double my) {
         int l=x+w*c.col,t=y+40+h*c.row;
@@ -129,9 +137,10 @@ public final class ShopScreen extends MenuPage {
             return true;
         }
         for (var c:cards) if (over(c,mx,my)) {
-            boolean sell=refund(c)>0 && (button==1 || button==0 && mx>=x+w*(c.col+1)-19);
+            boolean drop=button==0 && dropping(c);
+            boolean sell=!drop && refund(c)>0 && (button==1 || button==0 && mx>=x+w*(c.col+1)-19);
             if(!sell && (button!=0 || !enabled(c))) continue;
-            PixelStrikeNetwork.CHANNEL.sendToServer(new ArenaPackets.Request(sell?"refund":"buy",c.index,c.key));
+            PixelStrikeNetwork.CHANNEL.sendToServer(new ArenaPackets.Request(sell?"refund":drop?"buyDrop":"buy",c.index,c.key));
             return true;
         }
         return false;
@@ -156,6 +165,9 @@ public final class ShopScreen extends MenuPage {
         String cash="$"+state.getInt("cash");
         g.drawString(font,cash,right-5-font.width(cash),y+7,0xffabedbd,false);
         if (groups.size()>1) g.drawCenteredString(font,"0:"+String.format(Locale.ROOT,"%02d",(state.getInt("ticks")+19)/20),(fromRoom?W:width)/2,y+7,0xffffffff);
+        var hint=tr("drop");
+        if(font.width(hint)<right-x-72)
+            g.drawString(font,hint,x+3,y+46+h*rows,Screen.hasControlDown()?accent:0xffadbdce,false);
         if(state.contains("refunds")) {
             int top=y+42+h*rows;
             g.fill(right-66,top,right-3,top+16,overAll(mx,my)?0xff2d6557:0xff234037);
@@ -180,8 +192,8 @@ public final class ShopScreen extends MenuPage {
                 int dot=l+4+4*i;
                 g.fill(dot,t+h-6,dot+3,t+h-3,accent);
             }
-            int paid=refund(c);
-            if (hover) tip=paid>0?Component.translatable("pixelstrike.shop.refund",paid):name;
+            int paid=dropping(c)?0:refund(c);
+            if (hover) tip=dropping(c)?tr("drop"):paid>0?Component.translatable("pixelstrike.shop.refund",paid):name;
             if(paid>0) {
                 g.fill(l+w-19,t,l+w-2,t+h-2,hover?0xff2d6557:0xff234037);
                 g.drawCenteredString(font,"↶",l+w-11,t+h/2-5,0xffadf6cf);

@@ -34,6 +34,13 @@ public class ThrowFlightTest {
         assert he.normal().equals(new Vec3(0,1,0));
         var fire=new ThrowFlight(FIRE,aim,down,ThrowFlightTest::floor,p->true,p->false);
         assert fire.advance()==DETONATE;
+        var skips=new ThrowFlight(SMOKE,new Vec3(0,1,0),new Vec3(.8,-.6,0),(a,b)->
+                b.y>0?clear(a,b):new BlockHitResult(a.lerp(b,a.y/(a.y-b.y)),Direction.UP,BlockPos.ZERO,false),
+                p->true,p->false);
+        var landing=skips.predictedEnd();
+        int hits=0;
+        while(skips.advance()==FLYING) if(skips.impact()) hits++;
+        assert hits>=3 && skips.age<SMOKE.fuse && skips.position().equals(landing) && skips.position().y<.05;
         var slow=new ThrowFlight(SMOKE,aim,down.scale(.1),ThrowFlightTest::floor,p->true,p->false);
         assert slow.advance()==DETONATE && !slow.impact();
         var smoke=new ThrowFlight(SMOKE,Vec3.ZERO,aim,ThrowFlightTest::clear,p->true,p->p.z>1.5);
