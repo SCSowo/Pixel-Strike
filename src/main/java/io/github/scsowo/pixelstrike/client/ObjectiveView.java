@@ -106,6 +106,9 @@ public final class ObjectiveView {
     private static int heartbeat;
     private static int capturedButton = -1;
     private static boolean confirmed;
+    static ObjectivePackets.State objective() {
+        return level==Minecraft.getInstance().level?state:null;
+    }
 
     public static void accept(ObjectivePackets.State packet) {
         Minecraft mc = Minecraft.getInstance();
@@ -273,12 +276,17 @@ public final class ObjectiveView {
             e.getInput().jumping=false;
             return;
         }
-        if (holding && state!=null && state.owner()==e.getEntity().getId()) {
+        boolean defusing=holding && confirmed && state!=null && state.owner()==e.getEntity().getId();
+        if(defusing || e.getEntity().getUseItem().getItem() instanceof io.github.scsowo.pixelstrike.demo.C4Item) {
+            // Only the input for this tick is changed. The player's key and toggle state stay intact.
+            e.getInput().shiftKeyDown=true;
+            e.getInput().jumping=false;
+            e.getEntity().setSprinting(false);
+        }
+        if (defusing) {
             // Keep the movement attribute intact: vanilla uses it for dynamic FOV.
             e.getInput().forwardImpulse *= 0.05f;
             e.getInput().leftImpulse *= 0.05f;
-            e.getInput().jumping = false;
-            e.getEntity().setSprinting(false);
         }
     }
 

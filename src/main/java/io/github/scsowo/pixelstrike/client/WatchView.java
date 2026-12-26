@@ -15,6 +15,7 @@ import net.minecraftforge.fml.common.Mod;
 public final class WatchView {
     private static int target=-2,wait;
     private static CameraType previous;
+    private static CameraType beforeMatch;
     private static boolean hud;
     public static void accept(int id,net.minecraft.nbt.CompoundTag frame) {
         if(frame!=null && frame.contains("camera")) {
@@ -47,10 +48,26 @@ public final class WatchView {
         return target>0 && mc.level!=null && mc.level.getEntity(target) instanceof LivingEntity p
                 && p.isAlive() && !p.isSpectator() ? p:null;
     }
-    @SubscribeEvent public static void logout(ClientPlayerNetworkEvent.LoggingOut event) { accept(-2); }
+    private static void restoreView(Minecraft mc) {
+        if(beforeMatch==null) return;
+        mc.options.setCameraType(beforeMatch);
+        beforeMatch=null;
+    }
+    @SubscribeEvent public static void logout(ClientPlayerNetworkEvent.LoggingOut event) {
+        accept(-2);
+        restoreView(Minecraft.getInstance());
+    }
     @SubscribeEvent public static void tick(TickEvent.ClientTickEvent e) {
-        if(target==-2) return;
         var mc=Minecraft.getInstance();
+        // A team match owns the combatant's view. Solo testing and free spectators keep F5.
+        if(ShopScreen.enrolled() && ShopScreen.boardInfo().contains("teamSize")) {
+            if(mc.player!=null && mc.player.isAlive() && !mc.player.isSpectator()) {
+                if(beforeMatch==null) beforeMatch=previous==null?mc.options.getCameraType():previous;
+                drain(mc.options.keyTogglePerspective);
+                if(!mc.options.getCameraType().isFirstPerson()) mc.options.setCameraType(CameraType.FIRST_PERSON);
+            }
+        } else if(previous==null) restoreView(mc);
+        if(target==-2) return;
         if(mc.level==null || mc.player==null) return;
         if(target>=0 && mc.player.isAlive() && !mc.player.isSpectator()) {
             accept(-2);

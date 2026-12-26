@@ -13,6 +13,7 @@ public class Preview extends ActionMesh {
     BufferedImage im=new BufferedImage(W,H,BufferedImage.TYPE_3BYTE_BGR);
     byte[] pixels=((DataBufferByte)im.getRaster().getDataBuffer()).getData();
     int[] skin;
+    BufferedImage shears;
     boolean slim;
     float[] depth=new float[W*H];
     float[] X=new float[4],Y=new float[4],Z=new float[4],U=new float[4],V=new float[4];
@@ -26,10 +27,16 @@ public class Preview extends ActionMesh {
     Preview(String path,String folder) throws Exception {
         var tex=ImageIO.read(new File(path));
         skin=tex.getRGB(0,0,64,64,null,0,64);
+        var tool=System.getProperty("preview.shears");
+        if(tool!=null) shears=ImageIO.read(new File(tool));
         slim=(skin[20*64+55]>>>24)==0 && (skin[30*64+55]>>>24)==0;
         out=folder;
     }
     public void block(Matrix4f m) {box(m,0,-3.3f,0,8,8,8,-2);}
+    public void shears(Matrix4f m) {
+        // The standalone renderer has no game item registry. A local sprite is optional.
+        if(shears!=null) box(m,0,0,0,1,1,1f/16,-3);
+    }
     protected void vertex(Vector3f p,Vector3f n,float u,float v,int color) {
         vp.transform(pt.set(p,1));
         if(pt.w<.2f) back=true;
@@ -68,6 +75,14 @@ public class Preview extends ActionMesh {
                 int rnd=(u*6563+v*271+u*v*8609+932)%39;
                 int lum=edge==0?142:edge==1?228:edge==2?177:192;
                 col=(Math.min(255,lum+rnd)<<16)|((edge==1?31:4)+rnd/3)<<8|12;
+            }
+            if(tint==-3) {
+                float u=(U[a]*i+U[b]*j+U[c]*m)/z;
+                float v=(V[a]*i+V[b]*j+V[c]*m)/z;
+                if(u<48 || v<16 || v>=32) continue;
+                col=shears.getRGB(Math.min(shears.getWidth()-1,(int)((u-48)*shears.getWidth()/16)),
+                        (int)((v-16)*shears.getHeight()/16));
+                if((col>>>24)<100)continue;
             }
             if(tint==-1) {
                 int u=Math.min(63,(int)((U[a]*i+U[b]*j+U[c]*m)/z)),v=Math.min(63,(int)((V[a]*i+V[b]*j+V[c]*m)/z));

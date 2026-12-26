@@ -330,7 +330,11 @@ public final class Guards {
             int need=duration-g.progress;
             if(!free || g!=defuser || !g.closeToBomb() || RoundUtility.burning(g.position())
                     || DemoC4.ticksLeft()<need
-                    || !BotTactics.defuseSafe(g.seesEnemy((net.minecraft.server.level.ServerLevel)g.level()),DemoC4.ticksLeft(),need)) {g.progress=0;continue;}
+                    || !BotTactics.defuseSafe(g.seesEnemy((net.minecraft.server.level.ServerLevel)g.level()),DemoC4.ticksLeft(),need)) {
+                g.progress=0;
+                g.baitUntil=0;
+                continue;
+            }
             if(g.waitForPeek()) continue;
             if(g.progress==0) C4Sound.defuse((net.minecraft.server.level.ServerLevel)g.level());
             if(g.progress==0 && !tapConsidered) {
@@ -339,7 +343,7 @@ public final class Guards {
                         || g.clue!=null && g.tickCount<g.until;
                 if(BotTactics.fake(DemoC4.ticksLeft(),duration,RoundDemo.survivors(false),
                         RoundDemo.survivors(true),recent,g.getRandom().nextInt(100))) {
-                    g.baitUntil=g.tickCount+16;
+                    g.beginTap();
                     PixelStrike.LOGGER.info("AI fake defuse #{} left={} kit={}",number(g.key),DemoC4.ticksLeft(),g.loadout.kit());
                     continue;
                 }
@@ -387,6 +391,17 @@ public final class Guards {
         private Vec3 baitLane;
         private int baitUntil,checkBombAt,checkBombUntil,tapCooldown;
 
+        // Show the reach and first contact, then free the hands while watching the lane.
+        // This clock must never credit any ticks towards a real defuse.
+        private static final int BAIT_TICKS=16, CONTACT_TICKS=7;
+        void beginTap() {
+            baitUntil=tickCount+BAIT_TICKS;
+            ObjectiveAction.start(this);
+        }
+        int tapElapsed() {
+            int elapsed=tickCount+BAIT_TICKS-baitUntil;
+            return baitUntil>0 && elapsed>=0 && elapsed<CONTACT_TICKS?elapsed:-1;
+        }
         private boolean waitForPeek() {
             if(tickCount>=baitUntil) return false;
             int duration=loadout.kit()?HoldClock.KIT_DURATION:HoldClock.DURATION;
@@ -895,7 +910,16 @@ public final class Guards {
             setDropChance(EquipmentSlot.MAINHAND,0);
         }
         @Override protected float getEquipmentDropChance(EquipmentSlot slot) {return 0;}
-        @Override protected float getStandingEyeHeight(Pose pose,EntityDimensions size) {return 1.62f;}
+        @Override public EntityDimensions getDimensions(Pose pose) {
+            return pose==Pose.CROUCHING?EntityDimensions.scalable(.6f,1.5f):super.getDimensions(pose);
+        }
+        @Override protected float getStandingEyeHeight(Pose pose,EntityDimensions size) {
+            return pose==Pose.CROUCHING?1.27f:1.62f;
+        }
+        void leaveCrouch() {
+            if(isAlive() && !isRemoved() && getPose()==Pose.CROUCHING && canEnterPose(Pose.STANDING))
+                setPose(Pose.STANDING);
+        }
         @Override protected void registerGoals() {}
         @Override protected net.minecraft.world.entity.ai.navigation.PathNavigation createNavigation(Level level) {
             return new GuardNavigation(this,level);
@@ -1131,6 +1155,7 @@ public final class Guards {
         @Override public void tick() {
             super.tick();
             if(level().isClientSide || !isAlive() || gun==null) return;
+            if(isCrouching() && !ObjectiveAction.busy(this)) leaveCrouch();
             MatchSupply.tick(getMainHandItem());
             var w=(net.minecraft.server.level.ServerLevel)level();
             if(!RoundDemo.botCombat()) {hold("paused");setDeltaMovement(Vec3.ZERO);return;}
@@ -1179,6 +1204,11 @@ public final class Guards {
                 if(BotTactics.defuseSafe(seesEnemy(w),DemoC4.ticksLeft(),need)) {
                     if(waitForPeek()) {
                         hold("bait");
+                        if(tapElapsed()>=0) {
+                            var center=Defuse.modelCenter(DemoC4.center());
+                            getLookControl().setLookAt(center.x,center.y,center.z,45,45);
+                            return;
+                        }
                         if(baitLane==null) baitLane=entryFor(DemoC4.center());
                         var lane=clue!=null && tickCount<until?clue:baitLane;
                         if(lane!=null) lookAtLane(lane);

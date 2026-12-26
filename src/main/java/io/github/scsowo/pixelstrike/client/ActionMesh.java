@@ -11,9 +11,11 @@ public abstract class ActionMesh implements ActionRig.Mesh {
         for(int i=0;i<8;i++) points[i]=new Vector3f();
     }
     protected abstract void vertex(Vector3f point,Vector3f normal,float u,float v,int color);
+    protected void shellFace(int x,int y,int z) {}
 
     private void quad(Matrix4f matrix,int a,int b,int c,int d,int u,int v,int w,int h,
                       int nx,int ny,int nz,int rgb) {
+        if(rgb==-2) shellFace(nx,ny,nz);
         matrix.transformDirection(nx,ny,nz,normal).normalize();
         vertex(points[a],normal,u,v,rgb);
         vertex(points[b],normal,u,v+h,rgb);
@@ -36,8 +38,8 @@ public abstract class ActionMesh implements ActionRig.Mesh {
         quad(m,6,4,5,7,16-pw-u,v,pw,ph,0,0,1,-2);
         quad(m,7,5,1,3,0,v,16,ph,1,0,0,-2);
         quad(m,2,0,4,6,0,v,16,ph,-1,0,0,-2);
-        quad(m,7,3,2,6,u,0,pw,16,0,1,0,-2);
-        quad(m,1,5,4,0,u,0,pw,16,0,-1,0,-2);
+        quad(m,2,6,7,3,16-pw-u,0,pw,16,0,1,0,-2);
+        quad(m,4,0,1,5,16-pw-u,0,pw,16,0,-1,0,-2);
     }
 
     public void skin(Matrix4f m,float x,float y,float z,int w,int h,int d,int u,int v,float extra) {

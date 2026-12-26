@@ -14,6 +14,10 @@ public class C4Item extends Item {
     public static final int PLANT_TICKS=64;
     private record Attempt(BlockPos target,Vec3 origin) {}
     private final Map<ServerPlayer,Attempt> attempts=new WeakHashMap<>();
+    BlockPos placement(ServerPlayer player) {
+        var attempt=attempts.get(player);
+        return attempt==null?null:attempt.target;
+    }
     public C4Item(Properties properties) { super(properties); }
     @Override public boolean canFitInsideContainerItems() { return false; }
     @Override public int getUseDuration(ItemStack stack) { return PLANT_TICKS; }

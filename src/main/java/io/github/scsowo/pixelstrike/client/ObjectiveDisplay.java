@@ -17,6 +17,7 @@ final class ObjectiveDisplay {
         if(action!=null) {
             // The operator already sees this same block in their close-up.
             if(!defused && ObjectiveHands.firstPerson()) return;
+            pose.mulPose(com.mojang.math.Axis.YP.rotation(ObjectiveHands.facing()));
             float scale=Defuse.SIZE/8;
             pose.scale(scale,scale,scale);
             action.ground(new ObjectiveHands.Mesh(pose,buffers,LightTexture.FULL_BRIGHT));

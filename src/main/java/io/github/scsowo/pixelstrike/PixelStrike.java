@@ -203,6 +203,12 @@ public final class PixelStrike {
     }
 
     @SubscribeEvent
+    public void onPlayerTick(TickEvent.PlayerTickEvent event) {
+        if(event.phase==TickEvent.Phase.END && event.player instanceof ServerPlayer player)
+            ObjectiveAction.updatePose(player);
+    }
+
+    @SubscribeEvent
     public void onServerTick(TickEvent.ServerTickEvent event) {
         if (event.phase == TickEvent.Phase.END) {
             GlassRound.tick();
