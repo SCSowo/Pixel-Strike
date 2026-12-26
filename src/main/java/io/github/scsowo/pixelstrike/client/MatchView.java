@@ -44,7 +44,7 @@ public final class MatchView {
     private static final Map<UUID,Long> recentVictims=new HashMap<>();
     static void overlay(CompoundTag tag) {
         long now=net.minecraft.Util.getMillis();
-        if(tag.getString("overlay").equals("tv")) {tv=new BroadcastHud(tag);tvTime=now;}
+        if(tag.getString("overlay").equals("tv")) {tv=new BroadcastHud(tag,tv);tvTime=now;}
         else if(tag.getString("overlay").equals("ace") && tag.hasUUID("player")) {
             pendingAce=tag.getUUID("player");
         }
@@ -162,7 +162,6 @@ public final class MatchView {
         var info=ShopScreen.boardInfo();
         var bar=e.getBossEvent();
         if(!bar.getId().equals(info.getUUID("matchBar"))) return;
-        var pause=MatchHeader.Pause.read(info);
         e.setCanceled(true);
         if(!stripVisible(mc)) {
             e.setIncrement(0);
@@ -175,13 +174,21 @@ public final class MatchView {
         g.pose().translate(g.guiWidth()/2,e.getY()-12,0);
         g.pose().scale(scale,scale,1);
         var painter=new ReviewPainter(g,mc);
-        MatchHeader.draw(painter,board,0,!info.getBoolean("swapped"),pause,pause!=null?info.getFloat("fuseFraction"):bar.getProgress());
+        double now=MatchHeader.now();
+        var pause=ShopScreen.timers.status(info,now);
+        float progress=ShopScreen.timers.round.fraction(now,pause!=null?info.getFloat("fuseFraction"):bar.getProgress());
+        MatchHeader.draw(painter,board,0,!info.getBoolean("swapped"),pause,progress);
         var vote=ShopScreen.ballot();
-        if(vote!=null) vote.draw(painter,pause!=null,world.getGameTime());
+        if(vote!=null) {
+            g.pose().pushPose();
+            g.pose().translate(0,vote.offset(now),0);
+            vote.draw(painter,pause!=null,now);
+            g.pose().popPose();
+        }
         if(pause==null && !board.planted()) {
             int half=BoardLayout.HEADER_HALF;
             g.fill(-half,43,half,45,0xff343e50);
-            g.fill(-half,43,-half+Math.round(2*half*bar.getProgress()),45,switch(bar.getColor()) {
+            HudBar.fill(g::fill,-half,43,2*half,2,progress,switch(bar.getColor()) {
                 case BLUE -> CT;
                 case GREEN -> 0xff8bd5a5;
                 default -> MUTED;
@@ -455,16 +462,23 @@ public final class MatchView {
         g.fill(W/2,0,W,1,T);
         var info=ShopScreen.enrolled()?ShopScreen.boardInfo():tv==null?new CompoundTag():tv.boardInfo();
         heading(g,mc,b.solo(),info);
-        var pause=MatchHeader.Pause.read(info);
+        var timers=ShopScreen.enrolled() || tv==null?ShopScreen.timers:tv.timers;
+        double frameTick=MatchHeader.now();
+        var pause=timers.status(info,frameTick);
         if(pause==null) {
             g.drawCenteredString(font,finalScore(b)?"—":b.planted() ? "C4 "+b.seconds() : ObjectiveTime.display(b.seconds()),
                     242,16,b.planted() ? T : WHITE);
+            if(!finalScore(b) && info.contains("timerTotal")) {
+                g.fill(200,29,284,31,0xff374255);
+                HudBar.fill(g::fill,200,29,84,2,timers.round.fraction(frameTick,0),b.planted()?UiStyle.WARNING:UiStyle.ACCENT);
+            }
         } else {
             var ui=new ReviewPainter(g,mc);
             ui.fill(179,3,305,37,0xcc08121d);
             ui.text((pause.waiting()?"II  ":">  ")+pause.time(),242,6,120,1.2f,true,pause.ink());
             ui.text(pause.waiting()?ui.tr("shop.pause")+"  "+pause.missing():ObjectiveTime.display(b.seconds()),
                     242,23,120,.8f,true,WHITE);
+            HudBar.fill(g::fill,179,35,126,2,pause.ticks()/pause.total(),pause.ink());
         }
         int number=b.t()+b.ct()+(b.result() ? 0 : 1);
         var round=b.surrenderedBy()!=0 ? Component.literal(b.surrenderedBy()==1?"Team A  ":"Team B  ")

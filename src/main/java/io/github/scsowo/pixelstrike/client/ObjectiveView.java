@@ -44,19 +44,13 @@ public final class ObjectiveView {
         boolean planting=mc.player.getUseItem().getItem() instanceof io.github.scsowo.pixelstrike.demo.C4Item
                 && mc.screen==null && !ShopScreen.paused();
         int plantTicks=io.github.scsowo.pixelstrike.demo.C4Item.PLANT_TICKS;
-        int plantMs=Math.max(0,(int)Math.ceil((plantTicks-mc.player.getTicksUsingItem()-mc.getFrameTime())*50));
+        int plantMs=Math.max(1,(int)Math.ceil((plantTicks-mc.player.getTicksUsingItem()-mc.getFrameTime())*50));
         boolean available=state!=null && level==mc.level && mc.screen==null
                 && mc.player.isAlive() && !mc.player.isSpectator();
         boolean active=available && holding && confirmed && state.owner()==mc.player.getId();
-        if (active) {
-            float ticks=state.progress()+(ShopScreen.paused()?0:Math.max(0,level.getGameTime()-received
-                    +mc.getFrameTime()-receivedPartial));
-            int remaining=Math.max(1,(int)Math.ceil((state.duration()-ticks)*50.0));
-            lastMs=ShopScreen.paused()?remaining:Math.min(lastMs,remaining);
-        }
         boolean observed=WatchHud.focused(mc)!=null;
         int duration=planting?plantTicks:active?state.duration():0;
-        int remaining=planting?plantMs:lastMs;
+        int remaining=planting?plantMs:active?defuse.remaining((double)level.getGameTime()+mc.getFrameTime(),ShopScreen.paused()):0;
         if(observed && mc.screen==null) {
             duration=WatchHud.duration();
             planting=duration==plantTicks;
@@ -102,7 +96,7 @@ public final class ObjectiveView {
     private static boolean holding, waitForRelease;
     private static long received,landed;
     private static float receivedPartial;
-    private static int lastMs;
+    private static final HoldProgress defuse=new HoldProgress(10);
     private static int heartbeat;
     private static int capturedButton = -1;
     private static boolean confirmed;
@@ -132,7 +126,10 @@ public final class ObjectiveView {
         level = mc.level;
         received = level.getGameTime();
         state = packet;
-        if (holding && mc.player != null && packet.owner() == mc.player.getId()) confirmed = true;
+        if (holding && mc.player != null && packet.owner() == mc.player.getId()) {
+            confirmed = true;
+            defuse.accept(packet.duration(),packet.progress(),(double)received+receivedPartial,ShopScreen.paused());
+        } else defuse.reset();
         if (holding && mc.player != null && packet.owner() != mc.player.getId()
                 && (confirmed || packet.owner()!=-1 || heartbeat>15)) {
             holding = false;
@@ -175,7 +172,7 @@ public final class ObjectiveView {
         player.connection.send(new ServerboundMovePlayerPacket.Rot(player.getYRot(),player.getXRot(),player.onGround()));
         holding = true;
         confirmed = false;
-        lastMs = Integer.MAX_VALUE;
+        defuse.reset();
         heartbeat = 0;
         ObjectivePackets.send(state.generation(), ObjectivePackets.PRESS);
     }
@@ -303,7 +300,8 @@ public final class ObjectiveView {
                 pose.pushPose();
                 try {
                     pose.translate(delta.x,delta.y,delta.z);
-                    float left=ShopScreen.paused()?state.ticks():Math.max(0,state.ticks()-(level.getGameTime()-received)-event.getPartialTick());
+                    float age=Math.max(0,level.getGameTime()-received+event.getPartialTick()-receivedPartial);
+                    float left=ShopScreen.paused()?state.ticks():Math.max(0,state.ticks()-age);
                     ObjectiveLight.draw(pose.last().pose(),left,composite);
                 } finally { pose.popPose(); }
             }

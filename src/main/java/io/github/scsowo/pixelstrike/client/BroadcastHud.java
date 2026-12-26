@@ -22,7 +22,12 @@ final class BroadcastHud {
     private final CompoundTag data;
     private final Map<UUID,WeaponIcon> weapons=new HashMap<>();
 
-    BroadcastHud(CompoundTag data) {this.data=data;}
+    final MatchHeader.Timers timers;
+    BroadcastHud(CompoundTag data,BroadcastHud previous) {
+        this.data=data;
+        timers=previous==null?new MatchHeader.Timers():previous.timers;
+        timers.sync(boardInfo(),MatchHeader.now());
+    }
 
     CompoundTag boardInfo() {return data.getCompound("board");}
 
@@ -43,8 +48,9 @@ final class BroadcastHud {
         }
 
         var info=boardInfo();
-        var pause=MatchHeader.Pause.read(info);
-        MatchHeader.draw(ui,board,mid,aAttacks,pause,info.getFloat("fuseFraction"));
+        double now=MatchHeader.now();
+        var pause=timers.status(info,now);
+        MatchHeader.draw(ui,board,mid,aAttacks,pause,timers.round.fraction(now,info.getFloat("fuseFraction")));
         String map=info.contains("slot")?ReviewPanel.mapName(ui,info):data.getString("map");
         if(pause==null && !map.isBlank()) {
             int y=board.planted()?46:43;

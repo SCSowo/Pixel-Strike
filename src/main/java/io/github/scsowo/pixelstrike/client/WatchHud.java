@@ -18,15 +18,16 @@ import net.minecraftforge.fml.common.Mod;
 @Mod.EventBusSubscriber(modid=PixelStrike.MOD_ID,value=Dist.CLIENT)
 public final class WatchHud {
     private static ClientLevel world;
-    private static int target=-1,selected,duration,elapsed,armorPoints;
+    private static int target=-1,selected,duration,armorPoints;
     private static boolean paused;
     private static long received;
-    private static float partial;
+    private static final HoldProgress action=new HoldProgress(4);
     private static final ItemStack[] slots=new ItemStack[10];
     private static Hearts hearts;
 
     static void reset() {
         if(target!=-1) DefusePanel.reset();
+        action.reset();
         target=-1;
         world=null;
         duration=selected=armorPoints=0;
@@ -37,13 +38,13 @@ public final class WatchHud {
         var mc=Minecraft.getInstance();
         if(mc.level==null) return;
         if(id!=target || mc.level!=world) reset();
+        else if(world.getGameTime()-received>15) action.reset(); // A motion-only packet keeps the hotbar.
         target=id;
         world=mc.level;
         received=world.getGameTime();
-        partial=mc.getFrameTime();
         duration=frame.getInt("duration");
-        elapsed=frame.getInt("elapsed");
         paused=frame.getBoolean("paused");
+        action.accept(duration,frame.getInt("elapsed"),(double)received+mc.getFrameTime(),paused);
         if(frame.contains("bar")) {
             var bar=frame.getCompound("bar");
             armorPoints=bar.getInt("armor");
@@ -62,8 +63,7 @@ public final class WatchHud {
     }
     static int duration() {return duration;}
     static int remaining(Minecraft mc) {
-        return io.github.scsowo.pixelstrike.demo.WatchRules.remainingMs(duration,elapsed,
-                world.getGameTime()-received+mc.getFrameTime()-partial,paused);
+        return action.remaining((double)world.getGameTime()+mc.getFrameTime(),paused);
     }
 
     @SubscribeEvent public static void overlay(RenderGuiOverlayEvent.Pre e) {

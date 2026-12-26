@@ -867,6 +867,7 @@ public final class Shop {
         RoundDemo.report(p,tag);
         var access=RoundDemo.shopAccess(p);
         tag.putInt("ticks",access.ticks());
+        if(access.ticks()>0) tag.putInt("buyTotal",Wallet.BUY_TICKS);
         tag.putBoolean("inBuyZone",access.inZone());
         // Check the server position on every open, even if the client's last snapshot is stale.
         open=open && access.inZone();

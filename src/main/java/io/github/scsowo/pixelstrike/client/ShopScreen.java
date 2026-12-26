@@ -16,6 +16,8 @@ public final class ShopScreen extends MenuPage {
     private static long deltaUntil;
     private static CompoundTag state=new CompoundTag();
     private static SurrenderHud ballot;
+    static final MatchHeader.Timers timers=new MatchHeader.Timers();
+    private static final HudCountdown purchase=new HudCountdown();
     private static CombatReport report=new CombatReport(state);
     private record Card(int index,String key,int price,ItemStack stack,boolean gun,int col,int row) {}
     private final List<Card> cards=new ArrayList<>();
@@ -48,7 +50,7 @@ public final class ShopScreen extends MenuPage {
     static CompoundTag boardInfo() {return state.getCompound("board");}
     static boolean paused() { return enrolled() && state.getBoolean("paused"); }
     static SurrenderHud ballot() {
-        return ballot!=null && enrolled() && world.getGameTime()<ballot.expires()?ballot:null;
+        return ballot!=null && enrolled() && MatchHeader.now()<ballot.expires()?ballot:null;
     }
     static int headerHeight() {
         var vote=ballot();
@@ -67,7 +69,10 @@ public final class ShopScreen extends MenuPage {
         }
         world=mc.level;
         state=tag;
-        ballot=world==null?null:SurrenderHud.read(tag,world.getGameTime());
+        double now=MatchHeader.now();
+        timers.sync(boardInfo(),now);
+        purchase.sync(tag.getInt("ticks"),tag.getInt("buyTotal"),paused(),now);
+        ballot=world==null?null:SurrenderHud.read(tag,now,ballot);
         report=new CombatReport(tag);
         if(enrolled() && journey(mc.screen)) mc.setScreen(null);
         if (mc.screen instanceof ShopScreen screen && !canOpen()) screen.onClose();
@@ -189,7 +194,15 @@ public final class ShopScreen extends MenuPage {
         }
         String cash="$"+state.getInt("cash");
         g.drawString(font,cash,right-5-font.width(cash),y+7,0xffabedbd,false);
-        if (groups.size()>1) g.drawCenteredString(font,"0:"+String.format(Locale.ROOT,"%02d",(state.getInt("ticks")+19)/20),(fromRoom?W:width)/2,y+7,0xffffffff);
+        if (groups.size()>1) {
+            int center=(fromRoom?W:width)/2;
+            double now=MatchHeader.now();
+            g.drawCenteredString(font,"0:"+String.format(Locale.ROOT,"%02d",(state.getInt("ticks")+19)/20),center,y+7,0xffffffff);
+            if(state.getInt("buyTotal")>0) {
+                g.fill(center-34,y+18,center+34,y+20,0xff374255);
+                HudBar.fill(g::fill,center-34,y+18,68,2,purchase.fraction(now,0),accent);
+            }
+        }
         var hint=tr("drop");
         int available=right-x-(state.contains("refunds")?72:8);
         float hintScale=Math.min(1f,available/(float)Math.max(1,font.width(hint)));

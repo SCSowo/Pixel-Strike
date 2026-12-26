@@ -191,6 +191,7 @@ public final class RoundDemo {
         hud.putInt("need",view.need());
         hud.putInt("total",view.total());
         hud.putInt("ticks",view.ticks());
+        hud.putInt("duration",SurrenderVote.DURATION);
         hud.putBoolean("mine",view.mine());
         hud.putBoolean("voted",view.voted());
         tag.put("surrender",hud);
@@ -463,6 +464,9 @@ public final class RoundDemo {
     static CompoundTag boardInfo(ServerPlayer viewer) {
         var info=new CompoundTag();
         MatchArchive.putMap(info,arena);
+        boolean planted=DemoC4.isActive() && clock.phase!=RESULT;
+        info.putInt("timerTicks",planted?DemoC4.ticksLeft():clock.remaining);
+        info.putInt("timerTotal",timerTotal(planted));
         if(DemoC4.isActive() && (paused() || !enrolled(viewer))) info.putFloat("fuseFraction",(float)DemoC4.ticksLeft()/DemoC4.totalTicks());
         if(paused()) {
             info.putInt("pauseTicks",pause.left());
@@ -970,6 +974,14 @@ public final class RoundDemo {
         return count>5 ? "×"+count : "▪".repeat(count);
     }
 
+    private static int timerTotal(boolean planted) {
+        return planted ? DemoC4.totalTicks() : switch(clock.phase) {
+            case READY -> RoundClock.PREP;
+            case LIVE -> RoundClock.PLAY;
+            default -> RoundClock.END;
+        };
+    }
+
     private static void updateBar(int t,int ct) {
         boolean planted = DemoC4.isActive() && clock.phase!=RESULT;
         if (!running() && !planted) { clearBar(); return; }
@@ -995,11 +1007,7 @@ public final class RoundDemo {
             return;
         }
         int ticks = planted ? DemoC4.ticksLeft() : clock.remaining;
-        int total = planted ? DemoC4.totalTicks() : switch(clock.phase) {
-            case READY -> RoundClock.PREP;
-            case LIVE -> RoundClock.PLAY;
-            default -> RoundClock.END;
-        };
+        int total=timerTotal(planted);
         var color = planted ? BossBarColor.RED : clock.phase==READY ? BossBarColor.BLUE
                 : clock.phase==LIVE ? BossBarColor.GREEN : BossBarColor.WHITE;
         boolean transition=bar.getColor()!=color;

@@ -10,14 +10,30 @@ final class MatchHeader {
     static final int TEAM_CENTER=99;
     private MatchHeader() {}
 
-    record Pause(int ticks,int total,String missing) {
-        static Pause read(CompoundTag info) {
-            int ticks=info.getInt("pauseTicks");
-            return ticks<=0?null:new Pause(ticks,Math.max(ticks,info.getInt("pauseTotal")),info.getString("missingPlayer"));
+    static double now() {
+        var mc=net.minecraft.client.Minecraft.getInstance();
+        return mc.level==null?0:mc.level.getGameTime()+(double)mc.getFrameTime();
+    }
+
+    static final class Timers {
+        final HudCountdown round=new HudCountdown(),pause=new HudCountdown();
+
+        void sync(CompoundTag info,double now) {
+            int waiting=info.getInt("pauseTicks");
+            round.sync(info.getInt("timerTicks"),info.getInt("timerTotal"),waiting>0,now);
+            pause.sync(waiting,info.getInt("pauseTotal"),false,now);
         }
+
+        Pause status(CompoundTag info,double now) {
+            if(info.getInt("pauseTicks")<=0) return null;
+            return new Pause(pause.left(now),Math.max(1,info.getInt("pauseTotal")),info.getString("missingPlayer"));
+        }
+    }
+
+    record Pause(float ticks,int total,String missing) {
         boolean waiting() {return !missing.isEmpty();}
         int ink() {return waiting()?0xffffcb70:0xff88e5b5;}
-        String time() {return ObjectiveTime.display(ObjectiveTime.seconds(ticks));}
+        String time() {return ObjectiveTime.display(ObjectiveTime.seconds((int)Math.ceil(ticks)));}
 
         void draw(ReviewPanel.Surface ui,int mid) {
             int half=BoardLayout.HEADER_HALF;
@@ -33,7 +49,7 @@ final class MatchHeader {
                 for(int i=0;i<5;i++) ui.fill(x+i,47+i,x+i+1,56-i,ink());
             }
             ui.text(time(),mid+(waiting()?111:6),46,40,1.15f,true,ink());
-            ui.fill(mid-half,59,mid-half+Math.max(1,Math.round(2f*half*ticks/total)),61,ink());
+            HudBar.fill(ui::fill,mid-half,59,2*half,2,ticks/total,ink());
         }
     }
 
@@ -57,16 +73,18 @@ final class MatchHeader {
         int tint=planted && seconds<=10?WARNING:planted?T:WHITE;
         String timer=ObjectiveTime.display(seconds);
         if(planted) {
-            int width=Math.round(33*Math.max(0,Math.min(1,progress)));
             ui.fill(mid-33,5,mid+33,43,0xff231824);
-            if(width>0) {
-                ui.fill(mid-width,5,mid+width,43,0xff78283a);
-                ui.fill(mid-width,5,mid+width,7,0xffff6e70);
-            }
+            HudBar.centered(ui::fill,mid,5,33,38,progress,0xff78283a);
+            HudBar.centered(ui::fill,mid,5,33,2,progress,0xffff6e70);
             ui.redstone(mid-31,8);
         }
         ui.text(timer,planted?mid+6:mid,10,planted?48:64,1.45f,true,tint);
         if(pause!=null) pause.draw(ui,mid);
+        else if(planted) {
+            int halfWidth=BoardLayout.HEADER_HALF;
+            ui.fill(mid-halfWidth,43,mid+halfWidth,45,0xff3e2331);
+            HudBar.centered(ui::fill,mid,43,halfWidth,2,progress,0xffff6e70);
+        }
         int round=board.t()+board.ct()+(board.result()?0:1);
         String caption=board.surrenderedBy()!=0?ui.tr("menu.surrender"):ui.tr("tab.round",round);
         ui.text(caption,mid,28,64,.9f,true,MUTED);
