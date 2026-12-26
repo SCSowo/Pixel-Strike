@@ -84,7 +84,9 @@ public final class UtilityView {
         }
         if(ShopScreen.paused()) return;
         long now=world.getGameTime();
-        if(now>animated && now-received<=4) {
+        // Static smoke snapshots are eight ticks apart. Projectile interpolation
+        // is capped separately at two ticks; holes are still server-authoritative.
+        if(now>animated && now-received<=8) {
             animated=now;
             for(var volume:volumes) volume.tick();
         }

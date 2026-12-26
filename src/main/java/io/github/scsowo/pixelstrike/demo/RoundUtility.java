@@ -31,6 +31,7 @@ public final class RoundUtility {
     private static final Map<Projectile,Vec3> shots=new LinkedHashMap<>();
     private static int time;
     private static boolean sent,dirty;
+    private static final UtilityFrames<net.minecraft.server.network.ServerGamePacketListenerImpl> audience=new UtilityFrames<>();
     private record Flame(LivingEntity owner,Vec3 pos,int end) {}
 
     private record Throw(LivingEntity owner,ThrowFlight flight) {
@@ -272,7 +273,7 @@ public final class RoundUtility {
         if(!RoundDemo.botPlay()) {clear(level);return;}
         time++;
         blind.values().removeIf(end->time>=end);
-        smoke.removeIf(SmokeCloud::tick);
+        if(smoke.removeIf(SmokeCloud::tick)) dirty=true;
         if(smoke.isEmpty()) shots.clear();
         var iter=shots.entrySet().iterator();
         while(iter.hasNext()) {
@@ -282,7 +283,7 @@ public final class RoundUtility {
             if(!shot.isAlive() || shot.tickCount>80 || shot.level()!=level) iter.remove();
             else entry.setValue(shot.position());
         }
-        flying.removeIf(t->t.advance(level));
+        if(flying.removeIf(t->t.advance(level))) dirty=true;
         if(fire.values().removeIf(f->time>=f.end || smothered(f.pos))) dirty=true;
         if(!fire.isEmpty() && time%10==0) {
             for(var target:targets(level)) {
@@ -300,12 +301,43 @@ public final class RoundUtility {
     static void clear(ServerLevel level) {
         smoke.clear(); shots.clear(); flying.clear(); fire.clear(); blind.clear();
         if(sent && level!=null) sync(level,false);
+        audience.clear();
         time=0;
         Arrays.fill(teamThrowAt,0);
         dirty=sent=false;
     }
 
     private static void sync(ServerLevel level,boolean any) {
+        boolean moving=!flying.isEmpty();
+        boolean shared=moving || !smoke.isEmpty() || !fire.isEmpty();
+        var packets=new HashMap<Integer,ArenaPackets.Radar>();
+        CompoundTag base=null;
+        for(var p:level.players()) {
+            if(!RoundDemo.participant(p) && !RoundDemo.watchingArena(p)) {
+                audience.forget(p.connection);
+                continue;
+            }
+            int flash=Math.max(0,blind.getOrDefault(p.getCamera().getUUID(),0)-time);
+            if(!audience.due(p.connection,time,ArenaPackets.compact(p),shared,moving,dirty,flash)) continue;
+            var packet=packets.get(flash);
+            if(packet==null) {
+                if(base==null) base=snapshot();
+                var data=base;
+                if(flash>0) {
+                    data=new CompoundTag();
+                    for(String key:base.getAllKeys()) data.put(key,base.get(key));
+                    data.putInt("flash",flash);
+                }
+                packet=new ArenaPackets.Radar(data);
+                packets.put(flash,packet);
+            }
+            ArenaPackets.send(p,packet);
+        }
+        dirty=false;
+        sent=any;
+    }
+
+    private static CompoundTag snapshot() {
         var tag=new CompoundTag();
         tag.putString("overlay","utility");
         var clouds=new ListTag();
@@ -328,12 +360,6 @@ public final class RoundUtility {
             throwsList.add(data);
         }
         tag.put("throws",throwsList);
-        for(var p:level.players()) if(RoundDemo.participant(p) || RoundDemo.watchingArena(p)) {
-            var data=tag.copy();
-            data.putInt("flash",Math.max(0,blind.getOrDefault(p.getCamera().getUUID(),0)-time));
-            ArenaPackets.send(p,new ArenaPackets.Radar(data));
-        }
-        dirty=false;
-        sent=any;
+        return tag;
     }
 }
