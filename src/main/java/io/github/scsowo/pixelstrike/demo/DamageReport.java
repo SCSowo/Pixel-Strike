@@ -24,14 +24,7 @@ final class DamageReport {
     private static final Map<UUID,Shot> shots=new HashMap<>();
     private static final Map<UUID,Map<Key,Exchange>> taken=new HashMap<>();
     private static final Map<UUID,String> lastWeapon=new HashMap<>();
-    private static final Map<UUID,ListTag> previous=new HashMap<>();
-    static ListTag previous(UUID id) {return previous.getOrDefault(id,new ListTag());}
-    static void nextRound() {
-        previous.clear();
-        for(UUID id:taken.keySet()) previous.put(id,rows(id));
-        taken.clear(); shots.clear(); lastWeapon.clear();
-    }
-    static void clear() {previous.clear();taken.clear();shots.clear();lastWeapon.clear();}
+    static void clear() {taken.clear();shots.clear();lastWeapon.clear();}
     static void shot(Entity bullet,Entity from,LivingEntity to,String gun,boolean head) {
         if(bullet==null) return;
         long now=to.level().getGameTime();

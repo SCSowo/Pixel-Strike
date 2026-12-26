@@ -31,6 +31,7 @@ public final class RoundDemo {
     private static final Map<UUID,Spawn> afterHalf = new LinkedHashMap<>();
     private static final Set<UUID> out = new HashSet<>();
     private static RoundClock clock = new RoundClock();
+    private static final SurrenderVote teamA=new SurrenderVote(),teamB=new SurrenderVote();
     private static ServerLevel level;
     private static boolean solo, restored, restoring;
     private static CompoundTag arena=new CompoundTag();
@@ -152,6 +153,83 @@ public final class RoundDemo {
     }
     private static MatchPause pause=new MatchPause();
     public static boolean paused() { return pause.active(); }
+
+    private static boolean voter(ServerPlayer p) {
+        // The dead use spectator mode too. Membership, not game mode, decides who can vote.
+        return !solo && !clock.finished() && participant(p) && teams.containsKey(p.getUUID())
+                && !pause.absent(p.getUUID()) && !Guards.isBot(p.getUUID())
+                && !(p instanceof net.minecraftforge.common.util.FakePlayer);
+    }
+    private static SurrenderVote ballot(boolean attack) {
+        return attack!=clock.switched()?teamA:teamB;
+    }
+    private static Set<UUID> voters(boolean attack) {
+        var ids=new HashSet<UUID>();
+        for(var p:level.players()) if(voter(p) && attacker(p)==attack) ids.add(p.getUUID());
+        return ids;
+    }
+    public static void describeSurrender(ServerPlayer p,CompoundTag menu) {
+        if(!voter(p)) return;
+        var vote=ballot(attacker(p));
+        var online=voters(attacker(p));
+        var now=level.getGameTime();
+        vote.update(online,now);
+        menu.putInt("surrenderId",vote.revision());
+        menu.putInt("surrenderNeed",SurrenderVote.required(online.size()));
+        if(vote.active()) {
+            menu.putInt("surrenderTime",ObjectiveTime.seconds(vote.remaining(now)));
+            menu.putInt("surrenderYes",vote.yes());
+            menu.putBoolean("surrenderVoted",vote.voted(p.getUUID()));
+        }
+    }
+
+    public static void surrender(ServerPlayer p,int revision,String action) {
+        if(!voter(p)) return;
+        boolean attack=attacker(p);
+        var vote=ballot(attack);
+        var online=voters(attack);
+        long now=level.getGameTime();
+        if(!vote.cast(p.getUUID(),online,now,revision,action)) return;
+        if(vote.update(online,now)) finishSurrender(attack);
+        else if(action.equals("start")) {
+            var message=Component.translatable("pixelstrike.menu.surrender")
+                    .append("  1 / "+SurrenderVote.required(online.size())+"   ").append(Component.keybind("key.pixelstrike.menu"));
+            for(var mate:level.players()) if(online.contains(mate.getUUID())) mate.displayClientMessage(message,true);
+        }
+    }
+
+    private static void finishSurrender(boolean attack) {
+        if(!clock.surrender(attack)) return;
+        teamA.clear();
+        teamB.clear();
+        pause=new MatchPause();
+        anthem=null;
+        aceEgg.take();
+        DemoC4.cancel();
+        RoundUtility.clear(level);
+        ObjectiveAction.clear();
+        RoundLoot.consume();
+        BehaviorLog.result(clock,level);
+        var detail=Component.literal((attack?"T":"CT")+"  ").append(Component.translatable("pixelstrike.menu.surrender"));
+        var close=new CompoundTag();
+        close.putString("msg","close");
+        for(var p:level.players()) {
+            if(enrolled(p)) {
+                p.stopUsingItem();
+                ArenaPackets.send(p,new ArenaPackets.Menu(close));
+                boolean won=clock.won(false,attacker(p));
+                new Notice(ui(won?"match_win":"match_loss"),detail,RoundClock.END,won?Kind.WIN:Kind.LOSS,
+                        attacker(p)?Team.T:Team.CT,null).send(p);
+                MusicKit.play(p,won?Cue.WIN:Cue.LOSS);
+            } else if(watchingArena(p)) {
+                new Notice(ui(attack?"ct_win":"t_win"),detail,RoundClock.END,Kind.WIN,attack?Team.CT:Team.T,null).send(p);
+            }
+        }
+        // Use the regular final board, archive and restore path without awarding an extra round or MVP.
+        changed=true;
+        Shop.syncAll(level);
+        syncBoard();
+    }
 
     // The death camera returns to the in-match mode. The lobby mode must also survive offline stops.
     private static final Map<UUID,GameType> playModes=new HashMap<>();
@@ -307,6 +385,8 @@ public final class RoundDemo {
             if(p.position().distanceToSqr(pos)>.0001) p.teleportTo(pos.x,pos.y,pos.z);
             p.setDeltaMovement(Vec3.ZERO);
             p.stopUsingItem();
+            if(!solo && p.containerMenu==p.inventoryMenu && p.inventoryMenu.getCarried().isEmpty()
+                    && level.getGameTime()%5==0) RoundLoot.arrange(p);
         }
         if(solo) {
             if(clock.phase==LIVE || clock.phase==PLANTED) events.pauseTick();
@@ -323,6 +403,7 @@ public final class RoundDemo {
             changed=true;
             syncBoard();
         }
+        if(level.getGameTime()%4==0) syncRadar();
         int t=0,ct=0;
         for(var e:teams.entrySet()) if(!out.contains(e.getKey())) {
             if(e.getValue()) t++; else ct++;
@@ -330,12 +411,18 @@ public final class RoundDemo {
         updateBar(t,ct);
     }
 
-    static int buyTime(ServerPlayer p) {
-        if (!participant(p) || paused() || !p.isAlive() || p.isSpectator() || out.contains(p.getUUID())) return 0;
+    record ShopAccess(boolean inZone,int ticks) {
+        private static final ShopAccess CLOSED=new ShopAccess(false,0);
+    }
+    static ShopAccess shopAccess(ServerPlayer p) {
+        if (!participant(p) || clock.finished() || !p.isAlive() || p.isSpectator() || out.contains(p.getUUID()))
+            return ShopAccess.CLOSED;
+        if (paused() && (solo || clock.phase!=READY)) return ShopAccess.CLOSED;
         boolean home=arena.isEmpty() ? p.position().distanceToSqr(spawns.get(p.getUUID()).pos())<=25
                 : available.canBuy(arena,attacker(p)?"t":"ct",p.position());
-        return home ? Wallet.window(clock) : 0;
+        return home?new ShopAccess(true,Wallet.window(clock)):ShopAccess.CLOSED;
     }
+    static int buyTime(ServerPlayer p) {return shopAccess(p).ticks();}
     static boolean soloMode() { return solo; }
 
     private static boolean enemy(ServerPlayer source,ServerPlayer victim) {
@@ -378,10 +465,9 @@ public final class RoundDemo {
     }
 
     static void report(ServerPlayer p,CompoundTag tag) {
-        if(clock.phase==READY) {
-            tag.put("report",DamageReport.previous(p.getUUID()));
-            tag.putBoolean("previous",true);
-        } else if(clock.phase==RESULT || out.contains(p.getUUID())) tag.put("report",DamageReport.rows(p.getUUID()));
+        if(clock.phase==READY || clock.phase==RESULT || out.contains(p.getUUID()))
+            tag.put("report",DamageReport.rows(p.getUUID()));
+        if(clock.phase==READY) tag.putBoolean("previous",true);
     }
     public static void damage(ServerPlayer source,ServerPlayer victim,float amount) {
         if (running() && clock.phase!=RESULT && inPlay(victim) && enemy(source,victim)) {
@@ -399,6 +485,7 @@ public final class RoundDemo {
         if (!running() || !inPlay(victim)) return;
         ServerPlayer killer=source instanceof ServerPlayer p?p:null;
         BehaviorLog.event(victim,"death","");
+        TeamRadar.died(level.players(),victim,attacker(victim));
         Shop.died(victim);
         if(clock.phase==LIVE && clock.remaining>200 || clock.phase==PLANTED && DemoC4.ticksLeft()>200)
             MusicKit.play(victim,Cue.DEATH);
@@ -523,7 +610,8 @@ public final class RoundDemo {
         if(!solo && clock.phase==RESULT && (clock.finished() || clock.halftime(false)))
             MatchArchive.snapshot(level,arena,rows,clock);
         var board=new MatchBoard(clock.ctScore,clock.tScore,
-                ObjectiveTime.seconds(left),clock.phase==RESULT,planted,solo,stats.history(),rows);
+                ObjectiveTime.seconds(left),clock.phase==RESULT,planted,solo,stats.history(),rows,
+                clock.surrenderedBy(),clock.surrenderedBy()!=0 && clock.switched());
         for (var p:level.players()) if (enrolled(p) || viewers.contains(p.getUUID())) board.send(p);
     }
 
@@ -749,7 +837,7 @@ public final class RoundDemo {
         Defuse.clearModel();
         out.clear();
         kills.clear();
-        DamageReport.nextRound();
+        TeamRadar.clear();
         Shop.nextRound();
         carrierKills.clear();
         cleanPlant=clutchDefuse=false;
@@ -790,6 +878,7 @@ public final class RoundDemo {
         Guards.deploy(level,clock.tScore>=RoundClock.TARGET-1 || clock.ctScore>=RoundClock.TARGET-1);
         for(var p:level.players()) if(enrolled(p)) Shop.prepare(p);
         Shop.syncAll(level);
+        syncRadar();
         return true;
     }
 
@@ -933,6 +1022,7 @@ public final class RoundDemo {
         changed=true;
         var body=Guards.body(id);
         if(body!=null) {
+            TeamRadar.died(level.players(),body,Boolean.TRUE.equals(teams.get(id)));
             var origin=Guards.body(killer);
             Vec3 source=origin!=null?origin.position():null;
             if(source==null && killer!=null) {
@@ -1092,6 +1182,12 @@ public final class RoundDemo {
 
     public static void tick() {
         if (!running()) { updateBar(0,0); return; }
+        if(!clock.finished() && (teamA.active() || teamB.active())) {
+            boolean sideA=!clock.switched();
+            long now=level.getGameTime();
+            if(teamA.active() && teamA.update(voters(sideA),now)) finishSurrender(sideA);
+            else if(teamB.active() && teamB.update(voters(!sideA),now)) finishSurrender(!sideA);
+        }
         if(botPlay()) for(var id:spawns.keySet()) if(!out.contains(id))
             Director.remember(Guards.isBot(id)?Guards.body(id):player(id));
         for(var p:level.players()) if(enrolled(p)) {
@@ -1165,6 +1261,8 @@ public final class RoundDemo {
         clock.tick(solo,t,ct);
         if (was!=clock.phase) changed=true;
         if (was==READY && clock.phase==LIVE) {
+            // Freeze time, shopping and a technical pause all show the previous exchanges.
+            DamageReport.clear();
             for(var id:spawns.keySet()) if(pause.absent(id)) out.add(id);
             events.begin(level.getGameTime());
             announce(level,new Notice(ui("start"),Component.empty(),25));
@@ -1202,11 +1300,13 @@ public final class RoundDemo {
         if (changed || level.getGameTime()%10==0) Shop.syncAll(level);
         updateBar(t,ct);
         syncBoard();
-        if (level.getGameTime()%4==0) {
-            var audience=level.players().stream().filter(RoundDemo::enrolled).toList();
-            var alive=audience.stream().filter(p -> !out.contains(p.getUUID())).toList();
-            TeamRadar.send(arena,audience,alive,teams,solo,DemoC4.isActive(),clock.plantWindow(solo),clock.tScore+clock.ctScore);
-        }
+        if(level.getGameTime()%4==0) syncRadar();
+    }
+
+    private static void syncRadar() {
+        var audience=level.players().stream().filter(RoundDemo::enrolled).toList();
+        var alive=audience.stream().filter(p->p.isAlive() && !out.contains(p.getUUID())).toList();
+        TeamRadar.send(arena,audience,alive,teams,solo,DemoC4.isActive(),clock.plantWindow(solo),clock.tScore+clock.ctScore);
     }
 
     public static void stopFromMenu(ServerPlayer operator) {
@@ -1241,6 +1341,8 @@ public final class RoundDemo {
     }
 
     public static void reset() {
+        teamA.clear();
+        teamB.clear();
         RoundUtility.clear(level);
         Director.clear();
         if(level!=null) for(var id:viewers) {
@@ -1260,6 +1362,7 @@ public final class RoundDemo {
         clearBar();
         arena=new CompoundTag(); spawnPoints=new CompoundTag(); available=SpawnPoints.EMPTY; previous.clear();
         DamageReport.clear();
+        TeamRadar.clear();
         stats=new MatchStats();
         events=new RoundFacts();
         aceEgg=new AceEasterEgg();

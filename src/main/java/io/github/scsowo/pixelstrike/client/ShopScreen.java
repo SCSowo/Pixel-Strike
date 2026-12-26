@@ -21,6 +21,7 @@ public final class ShopScreen extends MenuPage {
     private final List<String> groups=new ArrayList<>();
     private int x,y,w,h,rows;
     private final boolean fromRoom;
+    private boolean tabHeld;
     private Component tip;
     private static Component tr(String key) { return Component.translatable("pixelstrike.shop."+key); }
     private ShopScreen(ListTag list,boolean fromRoom) {
@@ -45,6 +46,9 @@ public final class ShopScreen extends MenuPage {
     public static boolean enrolled() { return world!=null && world==Minecraft.getInstance().level && !state.isEmpty(); }
     static CompoundTag boardInfo() {return state.getCompound("board");}
     static boolean paused() { return enrolled() && state.getBoolean("paused"); }
+    static boolean canOpen() {
+        return enrolled() && (state.contains("inBuyZone")?state.getBoolean("inBuyZone"):state.getInt("ticks")>0);
+    }
     static boolean canThrow() { return enrolled() && state.getBoolean("canThrow"); }
     public static void accept(CompoundTag tag) {
         var mc=Minecraft.getInstance();
@@ -57,13 +61,13 @@ public final class ShopScreen extends MenuPage {
         state=tag;
         report=new CombatReport(tag);
         if(enrolled() && journey(mc.screen)) mc.setScreen(null);
-        if (mc.screen instanceof ShopScreen screen && (tag.isEmpty() || paused())) screen.onClose();
-        if (enrolled() && !paused() && tag.contains("items") && (mc.screen==null || mc.screen instanceof ArenaScreen))
+        if (mc.screen instanceof ShopScreen screen && !canOpen()) screen.onClose();
+        if (canOpen() && tag.contains("items") && (mc.screen==null || mc.screen instanceof ArenaScreen))
             mc.setScreen(new ShopScreen(tag.getList("items",Tag.TAG_COMPOUND),mc.screen instanceof ArenaScreen));
     }
     static void tick(Minecraft mc) {
         if (world!=mc.level) { state=new CompoundTag(); report=new CombatReport(state); world=mc.level; }
-        while (ArenaKeys.BUY.consumeClick()) if (enrolled() && !paused() && mc.screen==null)
+        while (ArenaKeys.BUY.consumeClick()) if (canOpen() && mc.screen==null)
             PixelStrikeNetwork.CHANNEL.sendToServer(new ArenaPackets.Request("shop",0,""));
     }
     protected void init() {
@@ -80,9 +84,18 @@ public final class ShopScreen extends MenuPage {
         y=(height-62-h*rows)/2;
     }
     public boolean isPauseScreen() { return false; }
+    private boolean boardKey(int key,int scan) {
+        return key==org.lwjgl.glfw.GLFW.GLFW_KEY_TAB || minecraft.options.keyPlayerList.matches(key,scan);
+    }
+    boolean showingBoard() {return MatchView.shopBoard(minecraft,tabHeld);}
     public boolean keyPressed(int key,int scan,int mods) {
+        if(boardKey(key,scan)) {tabHeld=true;return true;}
         if (ArenaKeys.BUY.matches(key,scan)) { onClose(); return true; }
         return super.keyPressed(key,scan,mods);
+    }
+    @Override public boolean keyReleased(int key,int scan,int mods) {
+        if(boardKey(key,scan)) {tabHeld=false;return true;}
+        return super.keyReleased(key,scan,mods);
     }
     private int price(Card c) {
         return (c.key.equals("vest") || c.key.equals("full")) && state.contains(c.key)
@@ -131,6 +144,7 @@ public final class ShopScreen extends MenuPage {
         return mx>=right-66 && mx<right-3 && my>=y+42+h*rows && my<y+58+h*rows;
     }
     public boolean mouseClicked(double mx,double my,int button) {
+        if(showingBoard()) return true;
         if(fromRoom) {mx=localX(mx);my=localY(my);}
         if(button==0 && state.contains("refunds") && overAll(mx,my)) {
             PixelStrikeNetwork.CHANNEL.sendToServer(new ArenaPackets.Request("refund",-1,"all"));
@@ -147,6 +161,8 @@ public final class ShopScreen extends MenuPage {
     }
     @Override public void render(GuiGraphics g,int mx,int my,float partial) {
         tip=null;
+        if(!minecraft.isWindowActive()) tabHeld=false;
+        if(showingBoard()) return;
         if(fromRoom) super.render(g,mx,my,partial);
         else renderPage(g,mx,my,partial);
         if(tip!=null) g.renderTooltip(font,tip,mx,my);
@@ -166,8 +182,13 @@ public final class ShopScreen extends MenuPage {
         g.drawString(font,cash,right-5-font.width(cash),y+7,0xffabedbd,false);
         if (groups.size()>1) g.drawCenteredString(font,"0:"+String.format(Locale.ROOT,"%02d",(state.getInt("ticks")+19)/20),(fromRoom?W:width)/2,y+7,0xffffffff);
         var hint=tr("drop");
-        if(font.width(hint)<right-x-72)
-            g.drawString(font,hint,x+3,y+46+h*rows,Screen.hasControlDown()?accent:0xffadbdce,false);
+        int available=right-x-(state.contains("refunds")?72:8);
+        float hintScale=Math.min(1f,available/(float)Math.max(1,font.width(hint)));
+        g.pose().pushPose();
+        g.pose().translate(x+3,y+50+h*rows,0);
+        g.pose().scale(hintScale,hintScale,1);
+        g.drawString(font,hint,0,-4,Screen.hasControlDown()?accent:0xffadbdce,false);
+        g.pose().popPose();
         if(state.contains("refunds")) {
             int top=y+42+h*rows;
             g.fill(right-66,top,right-3,top+16,overAll(mx,my)?0xff2d6557:0xff234037);

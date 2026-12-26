@@ -148,7 +148,7 @@ final class ReviewPanel {
             int self=game.getInt("self");
             boolean member=self>=0 && self<rows.size();
             int a=ReviewStats.score(game,Team.A,0,0),b=ReviewStats.score(game,Team.B,0,0);
-            boolean won=member && (ReviewStats.team(game,rows.getCompound(self))==Team.A)==(a>b);
+            boolean won=member && ReviewStats.won(game,rows.getCompound(self));
             boolean active=index==selected;
             boolean hover=button(0,y,LEFT,44,()->select(index));
             g.fill(0,y,LEFT,y+44,active?0xff302c45:hover?0xff293540:0xff18212a);
@@ -204,13 +204,15 @@ final class ReviewPanel {
         if(view>0) caption=g.tr("tab.round",view);
         else if(period>0) caption=PERIODS[period];
         else if(!self.isEmpty()) {
-            boolean won=(ReviewStats.team(game,self)==Team.A)==(a>b);
+            boolean won=ReviewStats.won(game,self);
             caption=result(g,won);
             accent=won?WIN:LOSS;
         }
         g.fill(mid-58,80,mid-37,81,accent);
         g.fill(mid+37,80,mid+58,81,accent);
         g.center(caption,mid,76,72,accent);
+        if(view==0 && period==0 && game.contains("surrenderedBy"))
+            g.center(g.tr("menu.surrender"),mid+(game.getInt("surrenderedBy")==1?-117:117),76,106,LOSS);
     }
 
     private void profile(Surface g,CompoundTag game,CompoundTag self,int period,int view) {

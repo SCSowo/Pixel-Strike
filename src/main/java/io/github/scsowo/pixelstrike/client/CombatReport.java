@@ -9,13 +9,20 @@ import static io.github.scsowo.pixelstrike.client.UiStyle.*;
 
 /** Each opponent has one exchange. The top lane travels from the player to the opponent. */
 final class CombatReport {
-    private static final int W=222,ROW=54,OUT=0xff9cddff,IN=0xffffa59b;
-    private record Damage(WeaponIcon icon,int hits,int hp,int head) {
+    private static final int W=248,ROW=68,OUT=0xff9cddff,IN=0xffffa59b;
+    private record Damage(WeaponIcon icon,String label,int hits,int hp,int head) {
         static Damage read(CompoundTag tag,String key) {
             int hits=tag.getInt(key+"hits");
             if(hits==0) return null;
-            return new Damage(WeaponIcon.read(tag,key,tag.getString(key+"weapon")),
-                    hits,tag.getInt(key+"hp"),tag.getInt(key+"headHp"));
+            String weapon=tag.getString(key+"weapon");
+            var icon=WeaponIcon.read(tag,key,weapon);
+            String name=icon.item().isEmpty()?weapon:"";
+            if(icon.item().hasTag() && icon.item().getTag().contains("GunId")) {
+                name=icon.item().getHoverName().getString();
+                if(name.isBlank() || name.startsWith("item.") || name.contains(".gun.")) name=weapon;
+                else if(!icon.item().hasCustomHoverName()) name=name.replaceFirst("\\s+\\p{IsHan}+枪$","");
+            }
+            return new Damage(icon,name,hits,tag.getInt(key+"hp"),tag.getInt(key+"headHp"));
         }
     }
     private record Exchange(UUID id,String name,boolean kill,boolean death,Damage out,Damage in) {}
@@ -61,16 +68,16 @@ final class CombatReport {
             g.drawString(mc.font,name,W-5-mc.font.width(name),y+3,WHITE,false);
             if(row.kill || row.death) {
                 int color=row.death?IN:OUT;
-                g.fill(85,y,137,y+13,0x28000000|(color&0xffffff));
+                g.fill(W/2-26,y,W/2+26,y+13,0x28000000|(color&0xffffff));
                 g.drawCenteredString(mc.font,tr(row.death?"death":"kill"),W/2,y+3,color);
             }
-            MatchView.face(g,mc,mc.player.getUUID(),5,y+18,29);
-            if(row.id!=null) MatchView.face(g,mc,row.id,W-34,y+18,29);
-            g.fill(5,y+48,34,y+49,row.death?IN:ACCENT);
-            if(row.id!=null) g.fill(W-34,y+48,W-5,y+49,row.kill?OUT:MUTED);
+            MatchView.face(g,mc,mc.player.getUUID(),5,y+25,29);
+            if(row.id!=null) MatchView.face(g,mc,row.id,W-34,y+25,29);
+            g.fill(5,y+55,34,y+56,row.death?IN:ACCENT);
+            if(row.id!=null) g.fill(W-34,y+55,W-5,y+56,row.kill?OUT:MUTED);
             boolean both=row.out!=null && row.in!=null;
-            if(row.out!=null) lane(g,painter,row.out,y+(both?23:33),true);
-            if(row.in!=null) lane(g,painter,row.in,y+(both?43:33),false);
+            if(row.out!=null) lane(g,painter,row.out,y+(both?26:40),true);
+            if(row.in!=null) lane(g,painter,row.in,y+(both?53:40),false);
             y+=ROW;
         }
         pose.popPose();
@@ -78,9 +85,15 @@ final class CombatReport {
 
     private static void lane(GuiGraphics g,ReviewPainter painter,Damage d,int y,boolean out) {
         int color=out?OUT:IN;
-        g.fill(37,y-9,W-37,y+9,out?0xff1b3044:0xff372633);
-        d.icon.draw(g,out?54:W-54,y,!out);
-        int x=out?86:W-86;
+        g.fill(37,y-12,W-37,y+13,out?0xff1b3044:0xff372633);
+        int gun=out?64:W-64;
+        d.icon.draw(g,gun,d.label.isEmpty()?y:y-4,!out);
+        if(!d.label.isEmpty()) {
+            var font=Minecraft.getInstance().font;
+            float scale=Math.max(.68f,Math.min(1f,52f/Math.max(1,font.width(d.label))));
+            painter.text(MapScreen.shorten(font,d.label,(int)(52/scale)),gun,y+5,52,scale,true,WHITE);
+        }
+        int x=out?96:W-96;
         // Keep head and non-head damage separate, even if only one bullet was registered.
         g.fill(x-2,y-7,x+2,y-3,d.head>0?color:MUTED);
         int body=d.hp>d.head?color:MUTED;
@@ -93,6 +106,6 @@ final class CombatReport {
             int dx=(out?1:-1)*(9-Math.abs(i-4));
             g.fill(W/2+dx-2,y-8+i*2,W/2+dx+2,y-6+i*2,color);
         }
-        painter.text(tr("damage",d.hits,d.hp).getString(),out?154:W-154,y-4,60,1f,true,color);
+        painter.text(tr("damage",d.hits,d.hp).getString(),out?173:W-173,y-4,70,1f,true,color);
     }
 }

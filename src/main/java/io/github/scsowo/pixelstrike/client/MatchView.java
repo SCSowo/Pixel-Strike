@@ -72,6 +72,10 @@ public final class MatchView {
         game.putInt("self",-1);
         game.putBoolean("solo",last.solo());
         game.putString("history",last.history());
+        if(last.surrenderedBy()!=0) {
+            game.putInt("surrenderedBy",last.surrenderedBy());
+            game.putBoolean("swapped",last.switched());
+        }
         var rows=new net.minecraft.nbt.ListTag();
         for(var r:last.rows()) {
             var row=new net.minecraft.nbt.CompoundTag();
@@ -91,7 +95,7 @@ public final class MatchView {
         mc.setScreen(new PersonalScreen(data,parent));
     }
     private static boolean finalScore(MatchBoard b) {
-        return b!=null && b.result() && Math.max(b.ct(),b.t())>=RoundClock.TARGET;
+        return b!=null && b.result() && (b.surrenderedBy()!=0 || Math.max(b.ct(),b.t())>=RoundClock.TARGET);
     }
     static boolean forced() {return halftime() || (finalScore(board) && board.seconds()<=6);}
     @SubscribeEvent public static void chat(net.minecraftforge.client.event.ClientChatReceivedEvent.System e) {
@@ -249,7 +253,7 @@ public final class MatchView {
     static boolean halftime() {
         return ShopScreen.enrolled() && board!=null && world!=null && world==Minecraft.getInstance().level &&
                 world.getGameTime()-received<=60 && !board.solo() && board.result()
-                && board.t()+board.ct()==RoundClock.HALF;
+                && !finalScore(board) && board.t()+board.ct()==RoundClock.HALF;
     }
 
     @SubscribeEvent(priority=EventPriority.LOWEST)
@@ -287,8 +291,14 @@ public final class MatchView {
 
     // Other mods can own the vanilla player-list mapping. Poll TAB only in gameplay.
     static boolean held(Minecraft mc) {
+        if(mc.screen instanceof ShopScreen shop) return shop.showingBoard();
         return mc.screen==null && (mc.options.keyPlayerList.isDown()
                 || ((board!=null || ShopScreen.enrolled()) && tab(mc)));
+    }
+
+    static boolean shopBoard(Minecraft mc,boolean held) {
+        return board!=null && world==mc.level && mc.player!=null && !mc.options.hideGui && ShopScreen.enrolled()
+                && (held || tab(mc));
     }
 
     @SubscribeEvent public static void inspect(net.minecraftforge.event.TickEvent.ClientTickEvent event) {
@@ -321,7 +331,7 @@ public final class MatchView {
             if (board!=null) accept(MatchBoard.EMPTY);
             return false;
         }
-        return mc.player!=null && mc.screen==null && !mc.options.hideGui && (forced() || held(mc));
+        return mc.player!=null && !mc.options.hideGui && (mc.screen==null && forced() || held(mc));
     }
 
     @SubscribeEvent
@@ -425,7 +435,8 @@ public final class MatchView {
                     242,23,120,.8f,true,WHITE);
         }
         int number=b.t()+b.ct()+(b.result() ? 0 : 1);
-        var round=Math.max(b.t(),b.ct())>=RoundClock.TARGET ? text("final")
+        var round=b.surrenderedBy()!=0 ? Component.literal(b.surrenderedBy()==1?"Team A  ":"Team B  ")
+                .append(ArenaScreen.tr("surrender")) : finalScore(b) ? text("final")
                 : number==RoundClock.MAX_ROUNDS ? text("decider") : text("round",number);
         g.drawString(font,round,W-14-font.width(round),16,MUTED,false);
         g.fill(12,39,W-12,40,0x445e768b);

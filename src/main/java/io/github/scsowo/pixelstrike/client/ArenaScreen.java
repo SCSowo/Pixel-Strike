@@ -100,7 +100,7 @@ public class ArenaScreen extends MenuPage {
             return;
         }
         if ("close".equals(n.getString("msg"))) {
-            if(mc.screen instanceof ArenaScreen || mc.screen instanceof MapScreen || manager!=null) mc.setScreen(null);
+            if(mc.screen instanceof ArenaScreen || mc.screen instanceof MapScreen || mc.screen instanceof ShopScreen || manager!=null) mc.setScreen(null);
         } else if(mc.level!=null) {
             mc.setScreen(next(n,manager));
         }
@@ -344,7 +344,26 @@ public class ArenaScreen extends MenuPage {
     }
 
     private record Control(String key,int color,Runnable click) {}
+    private void voteSurrender(int revision,String action) {
+        PixelStrikeNetwork.CHANNEL.sendToServer(new ArenaPackets.Request("surrender",revision,action));
+    }
+    private void surrender(GuiGraphics g) {
+        int id=n.getInt("surrenderId");
+        if(!n.contains("surrenderTime")) {
+            buttonLabel(g,368,FOOTER,170,tr("surrenderStart"),WARNING,false,()->voteSurrender(id,"start"));
+            return;
+        }
+        var tally=tr("surrender").copy().append("  "+n.getInt("surrenderYes")+"/"+n.getInt("surrenderNeed")
+                +"  "+n.getInt("surrenderTime")+"s");
+        g.drawCenteredString(font,MapScreen.shorten(font,tally.getString(),166),275,FOOTER+6,WHITE);
+        if(n.getBoolean("surrenderVoted")) buttonLabel(g,368,FOOTER,170,tr("surrenderVoted"),MUTED,false,null);
+        else {
+            buttonLabel(g,368,FOOTER,83,tr("surrenderYes"),WARNING,false,()->voteSurrender(id,"yes"));
+            buttonLabel(g,455,FOOTER,83,tr("surrenderNo"),ACCENT,false,()->voteSurrender(id,"no"));
+        }
+    }
     private void controls(GuiGraphics g,boolean active) {
+        if(active && n.contains("surrenderId")) surrender(g);
         if(active && this instanceof ManagementScreen) chip(g,368,12,170,"stop",WARNING,()->request("stop",""));
         else if(edit()) chip(g,368,12,170,"rules",ACCENT,()->page(true,false));
         else if(n.contains("voteNeed")) {
@@ -370,7 +389,10 @@ public class ArenaScreen extends MenuPage {
             actions.add(new Control("loadout",ACCENT,()->PersonalScreen.load("CT".equals(n.getString("team"))?30:0,"")));
             if(n.getBoolean("records")) actions.add(new Control("review",ACCENT,()->request("records","")));
             else if(MatchView.reviewable()) actions.add(new Control("review",ACCENT,()->MatchView.review(this)));
-        } else if(ShopScreen.enrolled()) actions.add(new Control("shop",ACCENT,()->request("shop","")));
+        } else if(ShopScreen.enrolled()) {
+            boolean available=ShopScreen.canOpen();
+            actions.add(new Control("shop",available?ACCENT:MUTED,available?()->request("shop",""):null));
+        }
         if(n.contains("nevada")) actions.add(new Control("musicKit",ACCENT,null));
         if(edit() && !watching) {
             String action=n.getInt("nt")+n.getInt("nc")==0?"practice":"start";
@@ -378,9 +400,10 @@ public class ArenaScreen extends MenuPage {
         }
         // Pack only actions available to this viewer. Render the open popup last.
         int musicX=0,musicWidth=0;
+        int span=n.contains("surrenderTime")?174:352;
         for(int i=0;i<actions.size();i++) {
             var action=actions.get(i);
-            int x=12+i*352/actions.size(),w=12+(i+1)*352/actions.size()-4-x;
+            int x=12+i*span/actions.size(),w=12+(i+1)*span/actions.size()-4-x;
             if(action.key.equals("musicKit")) {musicX=x;musicWidth=w;}
             else chip(g,x,FOOTER,w,action.key,action.color,action.click);
         }

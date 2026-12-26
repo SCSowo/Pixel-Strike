@@ -22,7 +22,7 @@ import java.util.*;
 @Mod.EventBusSubscriber(modid=PixelStrike.MOD_ID,value=Dist.CLIENT)
 public final class RadarView {
     private static final int PLANTED_C4=-1;
-    private record Dot(double x,double z,int kind,long tick,double height) {
+    private record Dot(double x,double z,int kind,long tick) {
         int alpha(float partial) {
             return (int)(255*Mth.clamp((24-(world.getGameTime()-tick+partial))/20f,0,1));
         }
@@ -82,7 +82,7 @@ public final class RadarView {
                 || map.getBoolean("broadcast")!=n.getBoolean("broadcast")) {
             clear(); layout(mc,n);
         }
-        if (map!=null && n.getInt("round")!=map.getInt("round")) dots.clear();
+        if (map!=null && n.getInt("replayRound")!=map.getInt("replayRound")) dots.clear();
         received=world.getGameTime();
         map=n;
         loot.clear();
@@ -97,7 +97,12 @@ public final class RadarView {
         TacticalReplay.capture(n,left,top,size,received);
         for(int i=0;i<list.size();i++) {
             int[] d=list.getIntArray(i);
-            dots.put(d[0],new Dot(d[1]/8.0,d[2]/8.0,d[3],received,d.length>4?d[4]/8.0:Double.NaN));
+            dots.put(d[0],new Dot(d[1]/8.0,d[2]/8.0,d[3],received));
+        }
+        var deaths=n.getList("deaths",11);
+        for(int i=0;i<deaths.size();i++) {
+            int[] d=deaths.getIntArray(i);
+            if(d.length>0) dots.remove(d[0]);
         }
     }
 
@@ -113,6 +118,7 @@ public final class RadarView {
         for(int candidate:loot) {
             var e=world.getEntity(candidate);
             if(!(e instanceof net.minecraft.world.entity.item.ItemEntity item) || !e.isAlive()) continue;
+            if(map.getBoolean("attack") && item.getItem().is(net.minecraft.world.item.Items.SHEARS)) continue;
             if(map.getBoolean("equipmentOnly") && !io.github.scsowo.pixelstrike.demo.RoundLoot.resultEquipment(item.getItem())) continue;
             if(!io.github.scsowo.pixelstrike.demo.RoundLoot.gun(item.getItem())
                     && mc.player.getInventory().getFreeSlot()<0
@@ -172,25 +178,23 @@ public final class RadarView {
         dots.values().removeIf(d->world.getGameTime()-d.tick>=24);
     }
 
-    // Remote allies may no longer have a client entity. Use only the current team snapshot.
-    private static void remoteAllies(GuiGraphics g,Minecraft mc) {
-        if(map.getBoolean("broadcast") || mc.player.isSpectator() || !dots.containsKey(mc.player.getId())) return;
-        var cam=mc.gameRenderer.getMainCamera();
-        var inv=new org.joml.Quaternionf(cam.rotation()).conjugate();
-        for(var entry:dots.entrySet()) {
-            var d=entry.getValue();
-            if(d.kind!=0 || !Double.isFinite(d.height) || d.tick!=received || entry.getKey()==mc.player.getId()) continue;
-            var offset=new net.minecraft.world.phys.Vec3(d.x,d.height+2.2,d.z).subtract(cam.getPosition());
-            if(offset.lengthSqr()<60*60 && world.getEntity(entry.getKey())!=null) continue;
-            var v=offset.toVector3f().rotate(inv);
-            if(v.z>=-.1f) continue;
-            var projected=mc.gameRenderer.getProjectionMatrix(mc.options.fov().get()).transformProject(v);
-            if(Math.abs(projected.x)>.98 || Math.abs(projected.y)>.96) continue;
-            int px=(int)((1+projected.x)*g.guiWidth()/2),py=(int)((1-projected.y)*g.guiHeight()/2);
-            int ink=map.getBoolean("attack")?0xffff9bbf:0xff9cddff;
-            for(int j=0;j<4;j++) g.fill(px-3+j,py+j,px+4-j,py+j+1,ink);
+    private static void drawDeaths(GuiGraphics g,RadarWindow view,int x,int y,int selfX,int selfY) {
+        var deaths=map.getList("deaths",11);
+        for(int i=0;i<deaths.size();i++) {
+            int[] d=deaths.getIntArray(i);
+            if(d.length<4) continue;
+            var pos=view.edge(view.x(d[1]/8.0),view.y(d[2]/8.0),selfX-x,selfY-y,5);
+            int u=x+pos.x(),v=y+pos.y();
+            int color=d[3]==1 && !map.getBoolean("broadcast") ? 0xffff514d
+                    : (d[3]==0)==map.getBoolean("attack") ? 0xffff9bbf : 0xff9cddff;
+            for(int r=1;r>=0;r--) for(int k=-3;k<=3;k++) {
+                int ink=r==0?color:0xff101920;
+                g.fill(u+k-r,v+k-r,u+k+r+1,v+k+r+1,ink);
+                g.fill(u+k-r,v-k-r,u+k+r+1,v-k+r+1,ink);
+            }
         }
     }
+
     static void drawZones(GuiGraphics g,CompoundTag map,RadarWindow view,int x,int y,boolean large,int selfX,int selfY) {
         int w=view.pixels();
         var labels=new ArrayList<RadarWindow.Icon>(4);
@@ -230,9 +234,9 @@ public final class RadarView {
 
     @SubscribeEvent public static void draw(RenderGuiEvent.Post e) {
         var mc=Minecraft.getInstance();
-        if(world==null || world!=mc.level || mc.player==null || mc.options.hideGui || mc.screen!=null) return;
+        if(world==null || world!=mc.level || mc.player==null || mc.options.hideGui
+                || mc.screen!=null && !MatchView.held(mc)) return;
         GuiGraphics g=e.getGuiGraphics();
-        if(mc.screen==null && !MatchView.held(mc) && !MatchView.forced()) remoteAllies(g,mc);
         boolean large=map.getBoolean("broadcast") || MatchView.held(mc) || ArenaKeys.MAP.isDown();
         int w=Math.min(130,Math.min(g.guiHeight()/3,g.guiWidth()/4));
         int x=7,y=ShopScreen.enrolled() && !large?BoardLayout.playerRadarY(g.guiWidth(),g.guiHeight(),w,ShopScreen.paused()):23;
@@ -248,49 +252,27 @@ public final class RadarView {
                 view.span(),view.span(),size,size);
         g.enableScissor(x,y,x+w,y+w);
         drawZones(g,map,view,x,y,large,selfX,selfY);
+        drawDeaths(g,view,x,y,selfX,selfY);
         int carrier=map.getInt("carrierId");
         for(var entry:dots.entrySet()) {
             if(entry.getKey()==focus.getId() || entry.getKey()==PLANTED_C4) continue;
             Dot d=entry.getValue();
-            int u=x+view.x(d.x),v=y+view.y(d.z);
+            var pos=view.edge(view.x(d.x),view.y(d.z),selfX-x,selfY-y,4);
+            int u=x+pos.x(),v=y+pos.y();
             int alpha=d.alpha(mc.getFrameTime());
-            int col=d.kind==2 || entry.getKey()==carrier ? 0xffca42 : ((d.kind==0)==map.getBoolean("attack") ? 0xff9bbf : 0x9cddff);
-            if(!large && (u<x+4 || u>x+w-4 || v<y+4 || v>y+w-4)) {
-                var edge=view.edge(u-x,v-y,selfX-x,selfY-y,4);
-                int ex=x+edge.x(),ey=y+edge.y();
-                var pose=g.pose();
-                pose.pushPose();
-                pose.translate(ex,ey,0);
-                pose.mulPose(com.mojang.math.Axis.ZP.rotation((float)Math.atan2(v-selfY,u-selfX)));
-                for(int i=0;i<4;i++) g.fill(i-2,i-3,i-1,4-i,alpha<<24|col);
-                pose.popPose();
-                continue;
-            }
-            if(entry.getKey()==carrier) continue;
-            int r=d.kind==2 ? 3 : 2;
+            boolean bomb=d.kind==2 || entry.getKey()==carrier;
+            int col=bomb ? 0xffca42 : ((d.kind==0)==map.getBoolean("attack") ? 0xff9bbf : 0x9cddff);
+            int r=bomb ? 3 : 2;
             if(!large && d.kind==2 && Math.abs(selfX-u)<8 && Math.abs(selfY-v)<8) {
                 g.renderOutline(u-6,v-6,13,13,alpha<<24|col);
                 continue;
             }
             g.fill(u-r-1,v-r-1,u+r+1,v+r+1,alpha<<24|0x101920);
             g.fill(u-r,v-r,u+r,v+r,alpha<<24|col);
-            if(d.kind==2) g.fill(u-1,v-1,u+1,v+1,alpha<<24|0x412307);
+            if(bomb) g.fill(u-1,v-1,u+1,v+1,alpha<<24|0x412307);
         }
         // Draw the planted objective above other dots, then the focus arrow above its stem.
         boolean arrow=dots.containsKey(focus.getId());
-        Dot holder=dots.get(carrier);
-        if(holder!=null && carrier!=0) {
-            int px=carrier==focus.getId()?selfX-x:view.x(holder.x);
-            int py=carrier==focus.getId()?selfY-y:view.y(holder.z);
-            if(large || px>=4 && py>=4 && px<w-4 && py<w-4) {
-                var icon=arrow?view.plantedIcon(px,py,selfX-x,selfY-y):new RadarWindow.Icon(px,py);
-                int u=x+icon.x(),v=y+icon.y();
-                if(icon.y()!=py) g.fill(u,Math.min(v,y+py),u+1,Math.max(v,y+py),0xffffca42);
-                g.fill(u-4,v-4,u+4,v+4,0xff101920);
-                g.fill(u-3,v-3,u+3,v+3,0xffffca42);
-                g.fill(u-1,v-1,u+1,v+1,0xff412307);
-            }
-        }
         Dot c4=dots.get(PLANTED_C4);
         if(c4!=null) {
             int px=view.x(c4.x),py=view.y(c4.z);

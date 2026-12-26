@@ -51,17 +51,24 @@ public final class RoundLoot {
         return gun(stack) || stack.is(UTILITY) || stack.is(Items.SHEARS);
     }
 
-    private static int category(ItemStack s) {
+    private static int category(ItemStack s,boolean kitSlot) {
         if(s.isEmpty()) return -1;
         if(current(s)) return 3;
+        if(s.is(Items.SHEARS)) return kitSlot?3:4;
         if(gun(s)) return Shop.sidearm(s)?1:0;
         if(blade(s)) return 2;
-        return s.is(UTILITY) || s.is(Items.SHEARS) ? 4 : -1;
+        return s.is(UTILITY) ? 4 : -1;
     }
     // Move whole stacks only. Never discard personal items to make room.
     static void arrange(ServerPlayer p) {
         var inv=p.getInventory();
         var items=inv.items;
+        // Solo practice can have both objectives. The bomb takes priority until planted.
+        boolean kitSlot=!RoundDemo.attacker(p) || RoundDemo.soloMode() && !carries(p);
+        if(category(inv.offhand.get(0),kitSlot)==3 && category(items.get(3),kitSlot)!=3) {
+            inv.offhand.set(0,items.set(3,inv.offhand.get(0)));
+            inv.setChanged();
+        }
         // An equipped match knife takes slot 3 even when a personal sword is already there.
         for(int i=0;i<items.size();i++) {
             var stack=items.get(i);
@@ -75,12 +82,13 @@ public final class RoundLoot {
         }
         for(int dst=0;dst<8;dst++) {
             int wanted=Math.min(dst,4);
-            if(category(items.get(dst))==wanted) continue;
+            if(category(items.get(dst),kitSlot)==wanted) continue;
             int src=-1,empty=-1;
             for(int i=0;i<items.size();i++) {
                 if(i>=8 && items.get(i).isEmpty()) empty=i;
-                if(i==dst || (i<dst && category(items.get(i))==Math.min(i,4))) continue;
-                if(category(items.get(i))==wanted) { src=i; break; }
+                int kind=category(items.get(i),kitSlot);
+                if(i==dst || (i<dst && kind==Math.min(i,4))) continue;
+                if(kind==wanted) { src=i; break; }
             }
             if(src<0 && !items.get(dst).isEmpty()) src=empty;
             if(src>=0) {
@@ -158,7 +166,10 @@ public final class RoundLoot {
         if(!RoundDemo.attacker(p) || !current(pending)) return;
         var stack=pending;
         pending=ItemStack.EMPTY;
-        if(p.getInventory().add(stack)) initialHolder=p.getUUID();
+        if(p.getInventory().add(stack)) {
+            initialHolder=p.getUUID();
+            arrange(p);
+        }
         else spawn(p,stack);
     }
 
@@ -179,6 +190,7 @@ public final class RoundLoot {
             if(p.getInventory().getFreeSlot()<0) continue;
             if (p.getInventory().add(stack)) {
                 initialHolder=p.getUUID();
+                arrange(p);
                 return;
             }
         }
@@ -436,10 +448,18 @@ public final class RoundLoot {
         launch(p,item);
     }
 
+    private static boolean blockedKit(ServerPlayer p,ItemStack stack) {
+        if(!stack.is(Items.SHEARS) || !RoundDemo.participant(p)) return false;
+        if(!RoundDemo.soloMode() && RoundDemo.attacker(p)) return true;
+        var inv=p.getInventory();
+        for(int i=0;i<inv.getContainerSize();i++) if(inv.getItem(i).is(Items.SHEARS)) return true;
+        return false;
+    }
     @SubscribeEvent(priority=EventPriority.HIGHEST)
     public static void touch(EntityItemPickupEvent e) {
         if(!(e.getEntity() instanceof ServerPlayer p)) return;
         ItemEntity item=e.getItem();
+        if(blockedKit(p,item.getItem())) {e.setCanceled(true);return;}
         if(RoundDemo.participant(p) && !item.getPersistentData().hasUUID(FLOOR) && !current(item.getItem())) {
             e.setCanceled(true); return;
         }
@@ -476,7 +496,8 @@ public final class RoundLoot {
         if(bomb) {
             if(!RoundDemo.attacker(p) || DemoC4.isActive() || carries(p)) return;
         } else if(!item.getPersistentData().getBoolean(MANUAL)) return;
-        if (!RoundDemo.canTakeLoot(p,resultEquipment(item.getItem())) || Shop.stale(item.getItem())) return;
+        if (!RoundDemo.canTakeLoot(p,resultEquipment(item.getItem())) || Shop.stale(item.getItem())
+                || blockedKit(p,item.getItem())) return;
         Vec3 eye=p.getEyePosition();
         var box=item.getBoundingBox().inflate(.24);
         var hit=box.clip(eye,eye.add(p.getLookAngle().scale(3.5)));

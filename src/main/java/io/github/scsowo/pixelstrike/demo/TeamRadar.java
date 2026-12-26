@@ -3,11 +3,43 @@ package io.github.scsowo.pixelstrike.demo;
 import io.github.scsowo.pixelstrike.network.ArenaPackets;
 import net.minecraft.nbt.*;
 import net.minecraft.server.level.*;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.*;
 import java.util.*;
 
 final class TeamRadar {
+    private record Death(int id,Vec3 pos,boolean attack,boolean witnessed) {}
+    private static final Map<Integer,Death> deaths=new LinkedHashMap<>();
+
+    static void clear() {deaths.clear();}
+
+    static void died(List<ServerPlayer> viewers,LivingEntity victim,boolean attack) {
+        // Capture once, before a respawn, camera change or a guard's removal can move the marker.
+        boolean seen=!victim.isInvisible() && viewers.stream().anyMatch(p->
+                RoundDemo.participant(p) && !RoundDemo.eliminated(p) && p.isAlive() && !p.isSpectator()
+                && RoundDemo.attacker(p)!=attack && visible(p,victim));
+        deaths.put(victim.getId(),new Death(victim.getId(),victim.position(),attack,seen));
+    }
+
+    static ListTag markers(boolean attack,boolean broadcast) {
+        var result=new ListTag();
+        for(var death:deaths.values()) {
+            boolean enemy=death.attack!=attack;
+            if(broadcast || !enemy || death.witnessed) {
+                boolean secondColor=broadcast?death.attack:enemy;
+                add(result,death.id,death.pos,secondColor?1:0);
+            }
+            // Retire a fading dot without sending an unwitnessed opponent's coordinates.
+            else result.add(new IntArrayTag(new int[]{death.id}));
+        }
+        return result;
+    }
+
+    private static boolean visible(ServerPlayer p,LivingEntity other) {
+        return sees(p,other.getEyePosition()) || sees(p,other.position().add(0,.95,0));
+    }
+
     static boolean sees(ServerPlayer p,Vec3 target) {
         Vec3 eye=p.getEyePosition();
         Vec3 delta=target.subtract(eye);
@@ -43,6 +75,7 @@ final class TeamRadar {
         var data=geometry(arena);
         capture(data,round);
         data.putBoolean("broadcast",true);
+        data.put("deaths",markers(false,true));
         if(carrier!=0) data.putInt("carrierId",carrier);
         data.putIntArray("loot",RoundLoot.manualIds());
         data.putBoolean("locked",true);
@@ -66,15 +99,14 @@ final class TeamRadar {
             for (var other:alive) {
                 boolean ally=solo || teams.get(other.getUUID())==t;
                 if(ally && (t || solo) && RoundLoot.carries(other)) carrier=other.getId();
-                if (ally || (!other.isInvisible() && viewers.stream().anyMatch(v ->
-                        sees(v,other.getEyePosition()) || sees(v,other.position().add(0,0.95,0)))))
+                if (ally || (!other.isInvisible() && viewers.stream().anyMatch(v -> visible(v,other))))
                     add(dots,other.getId(),other.position(),ally ? 0 : 1);
             }
             for(var id:Guards.ids) if(Guards.alive(id)) {
                 var bot=Guards.body(id);
                 boolean ally=teams.get(id)==t;
                 if(t && ally && bot instanceof Guards.Guard g && RoundLoot.current(g.pack)) carrier=g.getId();
-                if(ally || viewers.stream().anyMatch(v->sees(v,bot.getEyePosition())))
+                if(ally || !bot.isInvisible() && viewers.stream().anyMatch(v->visible(v,bot)))
                     add(dots,bot.getId(),bot.position(),ally?0:1);
             }
             if(live && pack!=null && alive.stream().anyMatch(p->p.getBoundingBox().inflate(48,24,48).intersects(pack.getBoundingBox()))
@@ -85,6 +117,7 @@ final class TeamRadar {
             var data=geometry(arena);
             capture(data,round);
             data.putBoolean("attack",t);
+            data.put("deaths",markers(t,false));
             if(carrier!=0 && !planted) data.putInt("carrierId",carrier);
             if((t || solo) && !planted && !RoundDemo.resultPhase()) {
                 if(pack!=null) data.putInt("pickupC4",pack.getId());

@@ -22,8 +22,19 @@ final class ReviewStats {
         return history.isEmpty()?game.getInt("ct")+game.getInt("t"):history.length();
     }
 
+    private static boolean finalAttack(CompoundTag game,Team team) {
+        if(game.contains("surrenderedBy")) return (team==Team.A)!=game.getBoolean("swapped");
+        return team.attacking(game,length(game));
+    }
     static Team team(CompoundTag game,CompoundTag row) {
-        return row.getBoolean("attack")==Team.A.attacking(game,length(game))?Team.A:Team.B;
+        return row.getBoolean("attack")==finalAttack(game,Team.A)?Team.A:Team.B;
+    }
+
+    static boolean won(CompoundTag game,CompoundTag row) {
+        Team team=team(game,row);
+        int loser=game.getInt("surrenderedBy");
+        if(loser!=0) return team!=(loser==1?Team.A:Team.B);
+        return (team==Team.A)==(score(game,Team.A,0,0)>score(game,Team.B,0,0));
     }
 
     static int stat(CompoundTag row,int part,int round,int index) {
@@ -42,7 +53,7 @@ final class ReviewStats {
     static boolean attackWon(char reason) {return reason=='T' || reason=='B';}
 
     static int score(CompoundTag game,Team team,int part,int round) {
-        if(round==0 && part==0) return game.getInt(team.attacking(game,length(game))?"t":"ct");
+        if(round==0 && part==0) return game.getInt(finalAttack(game,team)?"t":"ct");
         var history=game.getString("history");
         if(history.isEmpty()) return -1;
         int from=round==0 && part==2?RoundClock.HALF:0;

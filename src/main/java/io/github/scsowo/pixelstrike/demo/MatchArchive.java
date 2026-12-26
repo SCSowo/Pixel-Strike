@@ -129,6 +129,10 @@ public final class MatchArchive {
         game.putString("history",history);
         game.putInt("ct",clock.ctScore);
         game.putInt("t",clock.tScore);
+        if(clock.surrenderedBy()!=0) {
+            game.putInt("surrenderedBy",clock.surrenderedBy());
+            game.putBoolean("swapped",clock.switched());
+        }
         var list=new ListTag();
         for(var r:rows) {
             var n=new CompoundTag();

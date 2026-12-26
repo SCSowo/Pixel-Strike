@@ -58,6 +58,18 @@ public class ReviewStatsTest {
         assert ReviewStats.rating(game,row,0,0)==100;
         row.putIntArray("total",new int[]{14,14,4,1500,3});
         assert ReviewStats.rating(game,row,0,0)>100;
+        assert ReviewStats.won(game,row);
+        game.putInt("surrenderedBy",2);
+        game.putBoolean("swapped",true);
+        assert !ReviewStats.won(game,row);
+        game.putString("history","T".repeat(9)+"C".repeat(3));
+        game.putInt("ct",9);game.putInt("t",3);
+        assert ReviewStats.score(game,Team.A,0,0)==9;
+        assert ReviewStats.team(game,row)==Team.B;
+        game.putInt("surrenderedBy",1);
+        assert ReviewStats.won(game,row);
+        game.putBoolean("swapped",false);
+        assert !ReviewStats.won(game,row) && ReviewStats.team(game,row)==Team.A;
         System.out.println("Match review, team continuity and rating tests passed");
     }
 }

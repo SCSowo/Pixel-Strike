@@ -865,7 +865,11 @@ public final class Shop {
         tag.putInt("cash",accounts.get(p.getUUID()).cash);
         tag.put("board",RoundDemo.boardInfo(p));
         RoundDemo.report(p,tag);
-        tag.putInt("ticks",RoundDemo.buyTime(p));
+        var access=RoundDemo.shopAccess(p);
+        tag.putInt("ticks",access.ticks());
+        tag.putBoolean("inBuyZone",access.inZone());
+        // Check the server position on every open, even if the client's last snapshot is stale.
+        open=open && access.inZone();
         tag.putString("team",RoundDemo.team(p));
         var a=armor.computeIfAbsent(p.getUUID(),id->new KitRules.Armor());
         tag.putInt("armor",a.points);

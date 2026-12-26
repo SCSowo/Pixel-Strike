@@ -10,7 +10,11 @@ import net.minecraftforge.network.PacketDistributor;
 import java.util.*;
 import static io.github.scsowo.pixelstrike.demo.RoundClock.MAX_ROUNDS;
 
-public record MatchBoard(int ct,int t,int seconds,boolean result,boolean planted,boolean solo,String history,List<Row> rows) {
+public record MatchBoard(int ct,int t,int seconds,boolean result,boolean planted,boolean solo,String history,List<Row> rows,
+                         int surrenderedBy,boolean switched) {
+    public MatchBoard(int ct,int t,int seconds,boolean result,boolean planted,boolean solo,String history,List<Row> rows) {
+        this(ct,t,seconds,result,planted,solo,history,rows,0,false);
+    }
     public record Row(UUID id,String name,boolean attacker,boolean alive,int kills,int deaths,int assists,
                       int damage,int awards) {}
     public static final MatchBoard EMPTY=new MatchBoard(0,0,0,false,false,false,"",List.of());
@@ -19,7 +23,7 @@ public record MatchBoard(int ct,int t,int seconds,boolean result,boolean planted
         PixelStrikeNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> p),this);
     }
 
-    private void write(FriendlyByteBuf b) {
+    void write(FriendlyByteBuf b) {
         b.writeVarInt(ct); b.writeVarInt(t); b.writeVarInt(seconds);
         b.writeBoolean(result); b.writeBoolean(planted); b.writeBoolean(solo); b.writeUtf(history,MAX_ROUNDS);
         b.writeCollection(rows,(buf,r) -> {
@@ -27,12 +31,17 @@ public record MatchBoard(int ct,int t,int seconds,boolean result,boolean planted
             buf.writeVarInt(r.kills); buf.writeVarInt(r.deaths); buf.writeVarInt(r.assists);
             buf.writeVarInt(r.damage); buf.writeVarInt(r.awards);
         });
+        if(surrenderedBy!=0) {
+            b.writeByte(surrenderedBy);
+            b.writeBoolean(switched);
+        }
     }
 
-    private static MatchBoard read(FriendlyByteBuf b) {
+    static MatchBoard read(FriendlyByteBuf b) {
         return new MatchBoard(b.readVarInt(),b.readVarInt(),b.readVarInt(),b.readBoolean(),b.readBoolean(),b.readBoolean(),
                 b.readUtf(MAX_ROUNDS),b.readList(buf -> new Row(buf.readUUID(),buf.readUtf(),buf.readBoolean(),
-                buf.readBoolean(),buf.readVarInt(),buf.readVarInt(),buf.readVarInt(),buf.readVarInt(),buf.readVarInt())));
+                buf.readBoolean(),buf.readVarInt(),buf.readVarInt(),buf.readVarInt(),buf.readVarInt(),buf.readVarInt())),
+                b.isReadable()?b.readUnsignedByte():0,b.isReadable() && b.readBoolean());
     }
 
     public static void register() {
