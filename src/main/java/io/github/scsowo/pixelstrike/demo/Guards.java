@@ -297,8 +297,9 @@ public final class Guards {
         }
         return best;
     }
-    static void issue(ItemStack pack) {
-        for(var g:live.values()) if(g.t) {g.pack=pack; return;}
+    static boolean issue(ItemStack pack) {
+        for(var g:live.values()) if(g.t) {g.pack=pack; return true;}
+        return false;
     }
     static void heardPlant(net.minecraft.server.level.ServerLevel level,Vec3 pos) {
         if(!RoundDemo.botPlay()) return;

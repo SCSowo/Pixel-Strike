@@ -153,6 +153,15 @@ public final class RoundLoot {
         item.getPersistentData().putLong("pixelstrike:safe",g.blockPosition().asLong());
         if(world.addFreshEntity(item)) dropped(g.getName().getString());
     }
+    private static ItemStack pending=ItemStack.EMPTY;
+    static void issuePending(ServerPlayer p) {
+        if(!RoundDemo.attacker(p) || !current(pending)) return;
+        var stack=pending;
+        pending=ItemStack.EMPTY;
+        if(p.getInventory().add(stack)) initialHolder=p.getUUID();
+        else spawn(p,stack);
+    }
+
     static void start(ServerLevel level) {
         consume();
         clearFloor();
@@ -164,7 +173,7 @@ public final class RoundLoot {
         token=UUID.randomUUID();
         var stack=new ItemStack(PixelStrikeItems.C4.get());
         stack.getOrCreateTag().putUUID(TOKEN,token);
-        if(attackers.isEmpty()) { Guards.issue(stack); return; }
+        if(attackers.isEmpty()) { if(!Guards.issue(stack)) pending=stack; return; }
         Collections.shuffle(attackers);
         for (var p:attackers) {
             if(p.getInventory().getFreeSlot()<0) continue;
@@ -188,6 +197,7 @@ public final class RoundLoot {
         if (Shop.stale(cursor) || temporary(cursor) && !current(cursor)) p.containerMenu.setCarried(ItemStack.EMPTY);
     }
     static void consume() {
+        pending=ItemStack.EMPTY;
         initialHolder=null;
         token=null;
         if(world!=null) for(var p:world.players()) purge(p);

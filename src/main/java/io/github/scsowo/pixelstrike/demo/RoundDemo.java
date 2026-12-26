@@ -151,7 +151,6 @@ public final class RoundDemo {
         for(var p:level.players()) if(enrolled(p)) MusicKit.play(p,cue);
     }
     private static MatchPause pause=new MatchPause();
-    private static final Map<UUID,Vec3> anchors=new HashMap<>();
     public static boolean paused() { return pause.active(); }
 
     // The death camera returns to the in-match mode. The lobby mode must also survive offline stops.
@@ -261,16 +260,22 @@ public final class RoundDemo {
             leave(p);
             return;
         }
-        if (!paused()) {
-            for (var a:level.players()) if (enrolled(a)) {
-                anchors.put(a.getUUID(),a.position());
-                a.stopUsingItem();
-            }
+        if(solo) {
+            previous.put(p.getUUID(),p.position());
+            pause.soloDisconnect(p.getUUID());
+            Defuse.leave(p);
+            changed=true;
+            return;
         }
-        anchors.putIfAbsent(p.getUUID(),p.position());
-        for(var listener:level.players()) if(listener!=p && enrolled(listener)) MusicKit.stop(listener);
-        pause.disconnect(p.getUUID());
-        if (DemoC4.isActive()) Defuse.sync();
+        boolean before=paused();
+        pause.disconnect(p.getUUID(),attacker(p),clock.switched(),clock.phase);
+        if(!before && paused()) for(var listener:level.players())
+            if(listener!=p && enrolled(listener)) MusicKit.stop(listener);
+        RoundLoot.disconnect(p);
+        if(clock.phase!=READY) {
+            boolean newlyOut=out.add(p.getUUID());
+            if(newlyOut && clock.phase!=RESULT) Shop.died(p);
+        }
         Defuse.leave(p);
         changed=true;
     }
@@ -280,22 +285,38 @@ public final class RoundDemo {
         else { watching.remove(p.getUUID()); changed=true; }
         if(!participant(p)) restoreMode(p);
         else if(!out.contains(p.getUUID())) p.setGameMode(playModes.get(p.getUUID()));
-        if (participant(p) && paused()) {
-            pause.reconnect(p.getUUID());
+        if(participant(p) && pause.reconnect(p.getUUID())) {
+            var id=p.getUUID();
+            if(!solo && clock.phase==READY) {
+                boolean missedStart=!previous.containsKey(id);
+                out.remove(id);
+                exitWatch(p);
+                p.setGameMode(playModes.get(id));
+                spawnPlayer(p,spawns.get(id));
+                if(missedStart) Shop.prepare(p);
+                RoundLoot.issuePending(p);
+            }
             changed=true;
         }
     }
 
     private static void pauseTick() {
-        if (clock.phase==LIVE || clock.phase==PLANTED) events.pauseTick();
-        for (var p:level.players()) if (enrolled(p) && !out.contains(p.getUUID())) {
-            Vec3 pos=anchors.get(p.getUUID());
-            if (pos!=null && p.position().distanceToSqr(pos)>.0001) p.teleportTo(pos.x,pos.y,pos.z);
+        for(var p:level.players()) if(enrolled(p) && !out.contains(p.getUUID())) {
+            Vec3 pos=solo?previous.getOrDefault(p.getUUID(),p.position()):spawns.get(p.getUUID()).pos();
+            if(p.position().distanceToSqr(pos)>.0001) p.teleportTo(pos.x,pos.y,pos.z);
             p.setDeltaMovement(Vec3.ZERO);
             p.stopUsingItem();
         }
-        if (pause.expired()) { stop(); return; }
-        if (!paused()) { anchors.clear(); changed=true; if (DemoC4.isActive()) Defuse.sync(); }
+        if(solo) {
+            if(clock.phase==LIVE || clock.phase==PLANTED) events.pauseTick();
+            pause.soloTick();
+            if(!paused() && pause.absent(spawns.keySet().iterator().next())) {stop();return;}
+        } else pause.tick();
+        if(!paused()) {
+            changed=true;
+            if(DemoC4.isActive()) Defuse.sync();
+            if(clock.phase==READY) music(Cue.READY);
+        }
         if (changed || pause.left()%10==0) {
             Shop.syncAll(level);
             changed=true;
@@ -680,6 +701,20 @@ public final class RoundDemo {
         return level.getServer().getPlayerList().getPlayer(id);
     }
 
+    private static void spawnPlayer(ServerPlayer p,SpawnPoints.Spawn s) {
+        var id=p.getUUID();
+        previous.put(id,s.pos());
+        double moved=p.position().distanceTo(s.pos());
+        p.setDeltaMovement(Vec3.ZERO);
+        p.fallDistance=0;
+        p.teleportTo(level,s.pos().x,s.pos().y,s.pos().z,s.yaw(),s.pitch());
+        p.connection.resetPosition();
+        PixelStrike.LOGGER.info("Round start round={} player={} team={} moved={} spawn={}",clock.tScore+clock.ctScore+1,p.getGameProfile().getName(),team(p),Math.round(moved),p.blockPosition());
+        p.setHealth(p.getMaxHealth());
+        p.getFoodData().setFoodLevel(20);
+        p.clearFire();
+    }
+
     private static boolean begin() {
         RoundUtility.clear(level);
         if(DemoC4.isActive()) DemoC4.cancel();
@@ -722,9 +757,10 @@ public final class RoundDemo {
         restored = false;
         previous.clear();
         clock.begin();
+        pause.freeze();
         BehaviorLog.begin(clock.tScore+clock.ctScore+1);
         anthem=null;
-        music(clock.tScore+clock.ctScore==0 ? Cue.INTRO : Cue.READY);
+        if(!paused()) music(clock.tScore+clock.ctScore==0 ? Cue.INTRO : Cue.READY);
         stats.begin();
         changed=true;
         if (swap) {
@@ -737,17 +773,8 @@ public final class RoundDemo {
                 Component.empty(),clock.decider() ? 80 : 30));
         spawns.forEach((id,s) -> {
             ServerPlayer p = player(id);
-            if (p==null) return;
-            previous.put(id,s.pos());
-            double moved=p.position().distanceTo(s.pos());
-            p.setDeltaMovement(Vec3.ZERO);
-            p.fallDistance=0;
-            p.teleportTo(level,s.pos().x,s.pos().y,s.pos().z,s.yaw(),s.pitch());
-            p.connection.resetPosition();
-            PixelStrike.LOGGER.info("Round start round={} player={} team={} moved={} spawn={}",clock.tScore+clock.ctScore+1,p.getGameProfile().getName(),team(p),Math.round(moved),p.blockPosition());
-            p.setHealth(p.getMaxHealth());
-            p.getFoodData().setFoodLevel(20);
-            p.clearFire();
+            if (p==null) {if(!Guards.isBot(id)) out.add(id);return;}
+            spawnPlayer(p,s);
         });
         if (swap || clock.tScore+clock.ctScore==0) Shop.beginHalf(level,spawns.keySet());
         if(clock.tScore+clock.ctScore==0) Guards.map(level,arena,Arena.get(level).selected);
@@ -1079,8 +1106,8 @@ public final class RoundDemo {
                 ArenaPackets.send(p,new ArenaPackets.Watch(-2));
             }
             if (!enrolled(p) || !p.isAlive()) {
-                changed |= out.add(entry.getKey());
-                ready=false;
+                if(clock.phase!=READY || !pause.absent(entry.getKey())) changed |= out.add(entry.getKey());
+                if(!pause.absent(entry.getKey())) ready=false;
                 continue;
             }
             if(!p.isUsingItem() && p.containerMenu==p.inventoryMenu && p.inventoryMenu.getCarried().isEmpty() && level.getGameTime()%5==0) RoundLoot.arrange(p);
@@ -1113,6 +1140,7 @@ public final class RoundDemo {
         clock.tick(solo,t,ct);
         if (was!=clock.phase) changed=true;
         if (was==READY && clock.phase==LIVE) {
+            for(var id:spawns.keySet()) if(pause.absent(id)) out.add(id);
             events.begin(level.getGameTime());
             announce(level,new Notice(ui("start"),Component.empty(),25));
             music(Cue.ACTION);
@@ -1194,7 +1222,7 @@ public final class RoundDemo {
         viewers.clear();
         BehaviorLog.finish();
         releaseViews();
-        pause=new MatchPause(); anchors.clear(); halfPositions.clear();
+        pause=new MatchPause(); halfPositions.clear();
         anthem=null;
         anthemCounts.clear();
         MusicKit.clearMatch();
