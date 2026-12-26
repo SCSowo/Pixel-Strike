@@ -5,6 +5,7 @@
   "compatibilityLevel": "JAVA_17",
   "client": ["JourneyHudMixin", "JourneyRadarMixin", "AllyMixin", "OutlineColorMixin", "GroundGunMixin", "KillIconHudMixin", "ObjectiveArmMixin", "ObjectiveItemMixin"],
   "mixins": [
+    "BodyHitMixin",
     "CapacityMixin",
     "RefitMixin",
     "ReserveMixin",

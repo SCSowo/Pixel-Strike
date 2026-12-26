@@ -53,4 +53,23 @@ final class BotRules {
         if(candidate<=current || distance>12 || pistol && armed) return 0;
         return (candidate-current)/(1+distance);
     }
+
+    // Use the same scale for both weapons, so a dropped gun cannot win a swap back.
+    static int keepValue(int price,BotTactics.Role role,BotTactics.GunKind kind,int rounds) {
+        if(price<=0 || rounds<=0) return 0;
+        int fit=switch(role) {
+            case SNIPER -> kind==BotTactics.GunKind.SNIPER?1100:0;
+            case ENTRY -> kind==BotTactics.GunKind.SMG?450:0;
+            case RIFLE,LURKER -> kind==BotTactics.GunKind.RIFLE?550:0;
+        };
+        int usable=kind==BotTactics.GunKind.SNIPER?2:6;
+        return (price+fit)*Math.min(rounds,usable)/usable;
+    }
+
+    static final int LOOT_RANGE=24;
+    static double resultUpgrade(int current,int candidate,boolean pistol,double distance,int ticks) {
+        // Allow an immediate pickup even on the final tick, but don't start a hopeless run.
+        if(ticks<=0 || candidate<=current || distance>LOOT_RANGE || (distance-1.7)*4>ticks-1) return 0;
+        return (candidate-current)*(pistol?.5:1)/(1+distance*.1);
+    }
 }

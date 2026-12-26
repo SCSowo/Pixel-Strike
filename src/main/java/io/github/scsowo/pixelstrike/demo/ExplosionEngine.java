@@ -77,6 +77,7 @@ public final class ExplosionEngine {
         RoundUtility.blast(center);
         damagePlayers(level, center, log, wave);
         Guards.blast(level,wave);
+        RoundBodies.impulse(level,center,Math.min(18,wave.radius),1.1);
         int queued = queueBreak(level, center);
         log.add("[PixelStrike] 待破坏方块 " + queued + " 个，快照共 " + BlockSnapshot.size() + " 个");
     }

@@ -508,7 +508,8 @@ public final class RoundDemo {
         if (!running() || !inPlay(victim)) return;
         ServerPlayer killer=source instanceof ServerPlayer p?p:null;
         BehaviorLog.event(victim,"death","");
-        TeamRadar.died(level.players(),victim,attacker(victim));
+        boolean seen=TeamRadar.died(level.players(),victim,attacker(victim));
+        RoundBodies.died(level,victim,attacker(victim),source==null?null:source.position(),seen);
         Shop.died(victim);
         if(clock.phase==LIVE && clock.remaining>200 || clock.phase==PLANTED && DemoC4.ticksLeft()>200)
             MusicKit.play(victim,Cue.DEATH);
@@ -828,6 +829,7 @@ public final class RoundDemo {
     }
 
     private static boolean begin() {
+        RoundBodies.clear();
         RoundUtility.clear(level);
         if(DemoC4.isActive()) DemoC4.cancel();
         Director.clear();
@@ -1049,14 +1051,16 @@ public final class RoundDemo {
         changed=true;
         var body=Guards.body(id);
         if(body!=null) {
-            TeamRadar.died(level.players(),body,Boolean.TRUE.equals(teams.get(id)));
+            boolean attack=Boolean.TRUE.equals(teams.get(id));
+            boolean seen=TeamRadar.died(level.players(),body,attack);
             var origin=Guards.body(killer);
             Vec3 source=origin!=null?origin.position():null;
             if(source==null && killer!=null) {
                 var kp=level.getPlayerByUUID(killer);
                 if(kp!=null) source=kp.position();
             }
-            Guards.alertNear(level,body.position(),Boolean.TRUE.equals(teams.get(id)),source);
+            RoundBodies.died(level,body,attack,source,seen);
+            Guards.alertNear(level,body.position(),attack,source);
         }
         if(clock.phase==RESULT) return;
         if(killer!=null) {
@@ -1191,6 +1195,7 @@ public final class RoundDemo {
 
     private static boolean restoreStep() {
         if(!restoring) {
+            RoundBodies.clear();
             DemoC4.endAnimation();
             Defuse.clearModel();
             ExplosionEngine.clearFlyingDisplays(level);
@@ -1209,6 +1214,7 @@ public final class RoundDemo {
 
     public static void tick() {
         if (!running()) { updateBar(0,0); return; }
+        RoundBodies.tick(level);
         if(!clock.finished() && (teamA.active() || teamB.active())) {
             boolean sideA=!clock.switched();
             long now=level.getGameTime();
@@ -1368,6 +1374,7 @@ public final class RoundDemo {
     }
 
     public static void reset() {
+        RoundBodies.clear();
         teamA.clear();
         teamB.clear();
         RoundUtility.clear(level);

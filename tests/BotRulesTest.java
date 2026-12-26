@@ -4,6 +4,29 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.util.RandomSource;
 
 public class BotRulesTest {
+    private static void resultLoot() {
+        var rifle=BotTactics.GunKind.RIFLE;
+        var sniper=BotTactics.GunKind.SNIPER;
+        var job=BotTactics.Role.RIFLE;
+        int full=BotRules.keepValue(2700,job,rifle,30);
+        int low=BotRules.keepValue(2700,job,rifle,2);
+        assert BotRules.keepValue(4750,job,sniper,0)==0;
+        assert BotRules.keepValue(2700,job,rifle,90)==full;
+        assert BotRules.keepValue(2700,job,sniper,10)<full;
+        assert BotRules.keepValue(2700,BotTactics.Role.SNIPER,sniper,10)>full;
+        assert BotRules.keepValue(1800,BotTactics.Role.ENTRY,BotTactics.GunKind.SMG,16)>1800;
+        assert BotRules.resultUpgrade(low,full,false,18,160)>0;
+        assert BotRules.resultUpgrade(full,low,false,0,160)==0;
+        assert BotRules.resultUpgrade(full,full,false,1,160)==0;
+        assert BotRules.resultUpgrade(0,full,false,25,160)==0;
+        assert BotRules.resultUpgrade(0,full,false,18,20)==0;
+        assert BotRules.resultUpgrade(0,full,false,1,1)>0;
+        assert BotRules.resultUpgrade(0,full,false,1,0)==0;
+        assert BotRules.resultUpgrade(0,full,false,8,160)>BotRules.resultUpgrade(0,full,false,16,160);
+        assert BotRules.resultUpgrade(0,full,false,8,160)>BotRules.resultUpgrade(0,full,true,8,160);
+        assert BotRules.resultUpgrade(200,700,true,6,160)>0;
+    }
+
     private static void support() {
         int[] a={-2,2,70,72,-2,2},b={23,27,70,72,-2,2},upper={-2,2,75,76,-2,2};
         var post=new BlockPos(-6,70,1);
@@ -26,6 +49,7 @@ public class BotRulesTest {
     }
     public static void main(String[] args) {
         support();
+        resultLoot();
         var plan=new BotRules.AttackPlan();
         assert !plan.choose(true,false);
         assert !plan.choose(false,false);

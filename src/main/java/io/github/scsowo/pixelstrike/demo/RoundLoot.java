@@ -133,13 +133,7 @@ public final class RoundLoot {
         ItemEntity best=null;
         double score=0;
         for(var e:moving.keySet()) {
-            if(!e.isAlive() || e.level()!=bot.level() || !e.onGround() || bot.distanceToSqr(e)>144) continue;
-            var gun=e.getItem();
-            if(!Shop.issued(gun) || Shop.stale(gun) || !gun(gun) || !Shop.botMayPickUp(bot.t,gun)) continue;
-            boolean pistol=Shop.sidearm(gun);
-            var old=pistol?bot.loadout.pistol():bot.loadout.primary();
-            double value=BotRules.upgrade(Shop.weaponValue(old),Shop.weaponValue(gun),pistol,
-                    !RoundDemo.resultPhase() && Shop.weaponValue(bot.loadout.primary())>0,bot.distanceTo(e));
+            double value=bot.upgradeScore(e);
             if(value>score && bot.hasLineOfSight(e)) {best=e;score=value;}
         }
         return best;

@@ -238,6 +238,7 @@ public final class RoundUtility {
                         if(ticks>0) blind.merge(target.getUUID(),time+ticks,Math::max);
                     }
                 }
+                if(he) RoundBodies.impulse(level,at,7,.72);
             }
         }
     }

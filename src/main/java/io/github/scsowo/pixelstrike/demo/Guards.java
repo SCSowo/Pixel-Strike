@@ -4,6 +4,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.*;
+import net.minecraft.world.entity.item.ItemEntity;
 import io.github.scsowo.pixelstrike.PixelStrike;
 import net.minecraftforge.registries.*;
 import net.minecraft.world.level.Level;
@@ -380,7 +381,9 @@ public final class Guards {
         private Vec3 lastEnemyPos, prefireAt;
         private int lastEnemyHidden, repeekCount, previousSeen, reactionTicks, nextRepick, prefireLeft, prefireNext;
         private String task="spawn";
-        private net.minecraft.world.entity.item.ItemEntity loot;
+        private ItemEntity loot;
+        private boolean searchedResult;
+        private final Set<Integer> unreachableLoot=new HashSet<>();
         private boolean entered,escort,supporting;
         private Vec3 enemyBase,escape;
         private int nextEscape;
@@ -931,7 +934,7 @@ public final class Guards {
             return RoundUtility.sees(this,target.getEyePosition()) && super.hasLineOfSight(target);
         }
         public boolean canHit(LivingEntity target) {
-            return RoundDemo.botPlay() && (target instanceof Guard g && t!=g.t ||
+            return RoundDemo.botCombat() && (target instanceof Guard g && t!=g.t ||
                     target instanceof ServerPlayer p && RoundDemo.participant(p) && RoundDemo.inPlay(p) && RoundDemo.attacker(p)!=t);
         }
         @Override public boolean hurt(net.minecraft.world.damagesource.DamageSource source,float amount) {
@@ -1069,7 +1072,10 @@ public final class Guards {
                         rotateAttack();
                     }
                     if(mode.equals("sweep") || mode.equals("guard") || mode.equals("cover")) patrol=null;
-                    if(mode.equals("upgrade")) {loot=null;skipLoot=tickCount+100;}
+                    if(mode.equals("upgrade")) {
+                        if(RoundDemo.resultPhase()) {skipUnreachable();return;}
+                        loot=null;skipLoot=tickCount+100;
+                    }
                     nav.stop();
                     if(mode.equals("search")) {clue=null;until=0;}
                     var detour=mode.equals("retake")?defuseStand():null;
@@ -1094,6 +1100,10 @@ public final class Guards {
             nextPath=tickCount+12;
             nav.setMaxVisitedNodesMultiplier(stalls>0?4f:1.75f);
             var path=nav.createPath(BlockPos.containing(dest),0);
+            if(mode.equals("upgrade") && RoundDemo.resultPhase() && (path==null || !path.canReach())) {
+                skipUnreachable();
+                return;
+            }
             if(path!=null && (path.canReach() || path.getNodeCount()>1)) nav.moveTo(path,speed);
             else if(mode.equals("search")) {clue=null;until=0;}
         }
@@ -1138,11 +1148,43 @@ public final class Guards {
                 if(moved>.16 && moved<36) sound(p,RoundDemo.attacker(p),p.isSprinting()?18:10);
             }
         }
+        private void skipUnreachable() {
+            if(loot!=null) unreachableLoot.add(loot.getId());
+            loot=null;
+            hold("result");
+        }
+        private int keepValue(ItemStack stack) {
+            var tag=stack.getTag();
+            if(tag==null) return 0;
+            int rounds=tag.getInt("GunCurrentAmmoCount")+tag.getInt("DummyAmmo")+(tag.getBoolean("HasBulletInBarrel")?1:0);
+            return BotRules.keepValue(Shop.weaponValue(stack),role,gunKind(stack),rounds);
+        }
+        double upgradeScore(ItemEntity e) {
+            boolean result=RoundDemo.resultPhase();
+            int radius=result?BotRules.LOOT_RANGE:12;
+            if(!e.isAlive() || e.level()!=level() || !e.onGround() || distanceToSqr(e)>radius*radius) return 0;
+            var candidate=e.getItem();
+            if(!Shop.issued(candidate) || Shop.stale(candidate) || !RoundLoot.gun(candidate)
+                    || !Shop.botMayPickUp(t,candidate) || RoundUtility.burning(e.position())) return 0;
+            boolean pistol=Shop.sidearm(candidate);
+            var old=pistol?loadout.pistol():loadout.primary();
+            if(!result) return BotRules.upgrade(Shop.weaponValue(old),Shop.weaponValue(candidate),pistol,
+                    Shop.weaponValue(loadout.primary())>0,distanceTo(e));
+            if(unreachableLoot.contains(e.getId()) || bounds!=null && bounds.length>0 && !Arena.inside(bounds,e.blockPosition(),true)) return 0;
+            for(var mate:live.values()) if(mate!=this && mate.t==t && mate.isAlive()
+                    && mate.loot==e && "upgrade".equals(mate.task)) return 0;
+            return BotRules.resultUpgrade(keepValue(old),keepValue(candidate),pistol,distanceTo(e),RoundDemo.resultTicks());
+        }
         private boolean scavenge() {
-            if(tickCount<skipLoot) return false;
-            if((tickCount+getId())%10==0 || (RoundDemo.resultPhase() && !"upgrade".equals(task) && !"result".equals(task))) loot=RoundLoot.upgrade(this);
-            if(loot==null || !loot.isAlive() || Shop.weaponValue(loot.getItem())<=0 || distanceToSqr(loot)>144 || !hasLineOfSight(loot)) return false;
+            boolean result=RoundDemo.resultPhase();
+            if(!result && tickCount<skipLoot) return false;
+            if((tickCount+getId())%10==0 || result && !searchedResult) {
+                loot=RoundLoot.upgrade(this);
+                searchedResult=result;
+            }
+            if(loot==null || !loot.isAlive() || !loot.onGround() || !hasLineOfSight(loot) || RoundUtility.burning(loot.position())) return false;
             if(distanceToSqr(loot)>3) {travel("upgrade",loot.position(),1.3);return true;}
+            if(upgradeScore(loot)<=0) return false;
             var next=loot.getItem().copy();
             var previous=Shop.exchange(this,next);
             loot.discard();loot=null;
@@ -1170,17 +1212,12 @@ public final class Guards {
                 evacuate(fire,bomb);
                 return;
             }
-            if(RoundDemo.resultPhase()) {
-                boolean objective=RoundDemo.afterWin() && t && !DemoC4.isActive()
-                        && (RoundLoot.current(pack) || RoundLoot.onFloor()!=null);
-                if(!objective) {
-                    if(!scavenge()) hold("result");
-                    return;
-                }
-            }
+            boolean result=RoundDemo.resultPhase();
             listen(w);
             boolean planted=DemoC4.isActive();
-            var dropped=planted?null:RoundLoot.onFloor();
+            boolean canPlant=!result || t && RoundDemo.afterWin() && RoundDemo.resultTicks()>=C4Item.PLANT_TICKS-progress;
+            if(result && (!canPlant || planted)) progress=0;
+            var dropped=planted || !canPlant?null:RoundLoot.onFloor();
             if(dropped!=null && distanceToSqr(dropped)<48*48 && hasLineOfSight(dropped)) {
                 if(t && pack.isEmpty() && distanceToSqr(dropped)<3.24) {
                     pack=dropped.getItem().copy();
@@ -1195,10 +1232,10 @@ public final class Guards {
                 }
             }
             if(planted || (guardSpot!=null && distanceToSqr(guardSpot)<4 && dropped==null)) guardSpot=null;
-            boolean carrier=t && RoundLoot.current(pack) && !planted;
+            boolean carrier=t && canPlant && RoundLoot.current(pack) && !planted;
             boolean recovery=t && dropped!=null && runner(dropped.position(),true)==this;
-            boolean guard=!t && guardSpot!=null && tickCount<guardUntil && runner(guardSpot,false)==this;
-            boolean retake=!t && planted && retaking();
+            boolean guard=!result && !t && guardSpot!=null && tickCount<guardUntil && runner(guardSpot,false)==this;
+            boolean retake=!result && !t && planted && retaking();
             if(retake && closeToBomb()) {
                 int need=(loadout.kit()?HoldClock.KIT_DURATION:HoldClock.DURATION)-progress;
                 if(BotTactics.defuseSafe(seesEnemy(w),DemoC4.ticksLeft(),need)) {
@@ -1277,7 +1314,7 @@ public final class Guards {
                 }
                 seen=0;focus=null;
             }
-            if(p==null && planted && challengeTap()) return;
+            if(p==null && !result && planted && challengeTap()) return;
             Vec3 remembered=null;
             if(p==null && lastEnemy!=null && lastVisible!=null && tickCount-lastEnemyHidden<=60) {
                 var lastPlayer=w.getPlayerByUUID(lastEnemy);
@@ -1310,6 +1347,22 @@ public final class Guards {
                     cooldown=gun.fire(aim,skill);
                 return;
             }
+            // Ordinary round results still allow combat. A real threat or a viable post-win
+            // plant takes priority over saving a gun. Never start a new CT retake here.
+            if(result && !carrier && !recovery) {
+                if(remembered!=null && tickCount-lastEnemyHidden<16) {
+                    hold("cover");
+                    lookAtLane(remembered);
+                } else if(alertAt!=null && tickCount<alertUntil && RoundDemo.survivors(!t)>0) {
+                    hold("cover");
+                } else if(!scavenge()) {
+                    // Search only the last known contact; hidden drops are not navigation targets.
+                    if(clue!=null && tickCount<until && distanceToSqr(clue)>4
+                            && distanceToSqr(clue)<24*24 && !RoundUtility.burning(clue)) travel("search",clue,1.25);
+                    else hold("result");
+                }
+                return;
+            }
             if(retake && saveWeapon()) return;
             if(retake) {travel("retake",DemoC4.center(),1.42);return;}
             if(planted) {watch(DemoC4.center(),true);return;}
@@ -1330,10 +1383,6 @@ public final class Guards {
             if(recovery) {travel("recover",dropped.position(),1.42);return;}
             if(guard) {
                 if(distanceToSqr(guardSpot)>64 || !scavenge()) patrol(guardSpot,6,"guard");
-                return;
-            }
-            if(RoundDemo.resultPhase()) {
-                if(!scavenge()) hold("result");
                 return;
             }
             if(!supporting && coordinated(RoundUtility.now())) return;

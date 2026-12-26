@@ -14,12 +14,13 @@ final class TeamRadar {
 
     static void clear() {deaths.clear();}
 
-    static void died(List<ServerPlayer> viewers,LivingEntity victim,boolean attack) {
+    static boolean died(List<ServerPlayer> viewers,LivingEntity victim,boolean attack) {
         // Capture once, before a respawn, camera change or a guard's removal can move the marker.
         boolean seen=!victim.isInvisible() && viewers.stream().anyMatch(p->
                 RoundDemo.participant(p) && !RoundDemo.eliminated(p) && p.isAlive() && !p.isSpectator()
                 && RoundDemo.attacker(p)!=attack && visible(p,victim));
         deaths.put(victim.getId(),new Death(victim.getId(),victim.position(),attack,seen));
+        return seen;
     }
 
     static ListTag markers(boolean attack,boolean broadcast) {
