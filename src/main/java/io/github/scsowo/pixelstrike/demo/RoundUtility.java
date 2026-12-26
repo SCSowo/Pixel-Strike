@@ -34,7 +34,7 @@ public final class RoundUtility {
     private static final UtilityFrames<net.minecraft.server.network.ServerGamePacketListenerImpl> audience=new UtilityFrames<>();
     private record Flame(LivingEntity owner,Vec3 pos,int end) {}
 
-    private record Throw(LivingEntity owner,ThrowFlight flight) {
+    private record Throw(LivingEntity owner,ThrowFlight flight,Vec3 planned) {
         boolean advance(ServerLevel level) {
             var state=flight.advance();
             if(flight.impact()) sound(level,flight.position(),SoundEvents.STONE_HIT,.45f);
@@ -52,27 +52,35 @@ public final class RoundUtility {
                 || !p.isAlive() || p.isSpectator() || flying.size()>=24) return false;
         var level=p.serverLevel();
         var flight=ThrowFlight.start(p,kind,power,pos->RoundDemo.arenaGlass(level,pos),RoundUtility::burning);
-        release(level,p,flight);
+        release(level,p,flight,null);
         return true;
     }
 
-    private static void release(ServerLevel level,LivingEntity owner,ThrowFlight flight) {
-        flying.add(new Throw(owner,flight));
+    private static void release(ServerLevel level,LivingEntity owner,ThrowFlight flight,Vec3 planned) {
+        flying.add(new Throw(owner,flight,planned));
         if(flight.kind==Kind.SMOKE) PixelStrike.LOGGER.debug("[Pixel Strike] smoke launched");
         sound(level,owner.position(),SoundEvents.SNOWBALL_THROW,.55f);
         dirty=true;
     }
 
     private static final int[] teamThrowAt=new int[2];
+    private static final int[] teamPlanAt=new int[2];
     static int now() {return time;}
+    // At most one trajectory search per team per tick, including failed attempts.
+    static boolean reservePlan(Guards.Guard bot) {
+        int side=bot.t?0:1;
+        if(!canThrow(bot) || teamPlanAt[side]>time) return false;
+        teamPlanAt[side]=time+1;
+        return true;
+    }
     static boolean canThrow(Guards.Guard bot) {
         return RoundDemo.botPlay() && time>=teamThrowAt[bot.t?0:1] && flying.size()<24
                 && bot.isAlive() && Guards.body(bot.key)==bot && !blind.containsKey(bot.key);
     }
-    static boolean launch(Guards.Guard bot,ThrowFlight flight) {
+    static boolean launch(Guards.Guard bot,ThrowFlight flight,Vec3 landing) {
         if(!canThrow(bot) || !bot.loadout.utilities().remove(flight.kind)) return false;
         teamThrowAt[bot.t?0:1]=time+36;
-        release((ServerLevel)bot.level(),bot,flight);
+        release((ServerLevel)bot.level(),bot,flight,landing);
         bot.swing(net.minecraft.world.InteractionHand.MAIN_HAND,true);
         PixelStrike.LOGGER.debug("AI throw #{} {}",Guards.number(bot.key),flight.kind);
         return true;
@@ -94,8 +102,50 @@ public final class RoundUtility {
         return !blind.containsKey(viewer.getUUID()) && !obscured(viewer.getEyePosition(),target);
     }
 
+    static boolean clearLine(Guards.Guard bot,Vec3 from,Vec3 to) {
+        return clip((ServerLevel)bot.level(),from,to,bot).getType()==HitResult.Type.MISS;
+    }
+
+    // Never use the position of a hidden opponent. Aim at the smoke along the last known sightline.
+    static Vec3 blockingSmoke(Guards.Guard bot,Vec3 aim) {
+        var eye=bot.getEyePosition();
+        if(smoke.isEmpty() || !obscured(eye,aim) || !clearLine(bot,eye,aim)) return null;
+        Vec3 best=null;
+        for(var cloud:smoke) {
+            if(cloud.opticalDepth(eye,aim)<=0) continue;
+            var point=BotUtility.onLine(eye,aim,cloud.center);
+            if(best==null || eye.distanceToSqr(point)<eye.distanceToSqr(best)) best=point;
+        }
+        return best;
+    }
+
+    record FlashThreat(Vec3 at,int ticks) {}
+    static FlashThreat incomingFlash(Guards.Guard bot,int window) {
+        var eye=bot.getEyePosition();
+        FlashThreat best=null;
+        for(var thrown:flying) {
+            var f=thrown.flight;
+            if(f.kind!=Kind.FLASH || f.kind.fuse-f.age>window || thrown.owner instanceof Guards.Guard ally && ally.t==bot.t) continue;
+            var pos=f.position();
+            if(pos.distanceToSqr(eye)>30*30 || bot.getLookAngle().dot(pos.subtract(eye).normalize())<.35
+                    || !sees(bot,pos) || !clearLine(bot,eye,pos)) continue;
+            var hit=f.preview();
+            if(hit==null || hit.end().distanceToSqr(eye)>=18*18 || !clearLine(bot,eye,hit.end()) || obscured(eye,hit.end())) continue;
+            if(best==null || hit.ticks()<best.ticks) best=new FlashThreat(hit.end(),hit.ticks());
+        }
+        return best;
+    }
+
     static boolean smothered(Vec3 point) {
         for(var cloud:smoke) if(cloud.extinguishes(point)) return true;
+        return false;
+    }
+
+    // A teammate's long smoke can still be in the air when the team cooldown ends.
+    static boolean screened(Guards.Guard bot,Vec3 point) {
+        if(smothered(point)) return true;
+        for(var t:flying) if(t.flight.kind==Kind.SMOKE && t.owner instanceof Guards.Guard mate
+                && mate.t==bot.t && t.planned!=null && t.planned.distanceToSqr(point)<25) return true;
         return false;
     }
     static boolean hasFire() {return !fire.isEmpty();}
@@ -115,6 +165,8 @@ public final class RoundUtility {
         Vec3 nearest=null;
         double range=10*10;
         for(var f:fire.values()) {
+            // Don't immediately extinguish the entrance a teammate just closed.
+            if(!DemoC4.isActive() && f.owner instanceof Guards.Guard mate && mate.t==bot.t) continue;
             double d=bot.distanceToSqr(f.pos);
             if(d<range && sees(bot,f.pos) && clip((ServerLevel)bot.level(),bot.getEyePosition(),f.pos,bot).getType()==HitResult.Type.MISS) {
                 nearest=f.pos;
@@ -304,6 +356,7 @@ public final class RoundUtility {
         audience.clear();
         time=0;
         Arrays.fill(teamThrowAt,0);
+        Arrays.fill(teamPlanAt,0);
         dirty=sent=false;
     }
 

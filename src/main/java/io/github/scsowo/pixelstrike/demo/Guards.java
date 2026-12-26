@@ -2,12 +2,15 @@ package io.github.scsowo.pixelstrike.demo;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.*;
 import net.minecraft.world.entity.item.ItemEntity;
 import io.github.scsowo.pixelstrike.PixelStrike;
 import net.minecraftforge.registries.*;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.item.*;
 import net.minecraft.world.phys.Vec3;
 import java.util.*;
@@ -34,6 +37,10 @@ public final class Guards {
     }
     private static final Map<UUID,Guard> live=new LinkedHashMap<>();
     private static final BotRules.AttackPlan attackPlan=new BotRules.AttackPlan();
+    private static final BotCommand command=new BotCommand();
+    private static final BotCommand.Playbook playbook=new BotCommand.Playbook();
+    private static Vec3 carrierOrigin;
+    private static UUID humanCarrier;
     private static boolean attackB,firstDefendsB;
     private static final BotAngles attackAngles=new BotAngles(),defenseAngles=new BotAngles();
     static final BotTactics tactics=new BotTactics();
@@ -41,6 +48,7 @@ public final class Guards {
     static BotPosts posts=new BotPosts();
     private static BotTactics.Style style=BotTactics.Style.BALANCED;
     private static final Map<UUID,BotTactics.Role> roles=new HashMap<>();
+    static BotTactics.Style style() {return style;}
     static BotTactics.Role role(UUID id) {return roles.getOrDefault(id,BotTactics.Role.RIFLE);}
 
     /** Internal only: never shown to players, no UI or name uses these values. */
@@ -59,6 +67,7 @@ public final class Guards {
     static void resetMinds() {minds.clear();}
     static void halftimeMinds() {minds.values().forEach(BotMind::halftime);}
     static void afterRound(Map<UUID,Boolean> teams,boolean solo,RoundClock clock) {
+        if(!solo) playbook.finish(clock.won(false,true));
         for(var g:live.values())
             g.mind.round(clock.won(solo,g.t),g.t?clock.tScore-clock.ctScore:clock.ctScore-clock.tScore,!g.isAlive());
     }
@@ -79,6 +88,11 @@ public final class Guards {
             posts.record(g.post,3);
     }
     static void forgetAngles() {
+        playbook.clear();
+        command.reset(false);
+        humanCarrier=null;
+        carrierOrigin=null;
+        lastHelp=-100;
         tactics.reset();
         seenByT.round(true);
         seenByCT.round(true);
@@ -96,6 +110,8 @@ public final class Guards {
     }
     static void plan(net.minecraft.server.level.ServerLevel world,CompoundTag arena,boolean newHalf) {
         if(newHalf) {
+            playbook.clear();
+            lastHelp=-100;
             tactics.reset();
             style=BotTactics.Style.values()[world.random.nextInt(BotTactics.Style.values().length)];
         }
@@ -105,6 +121,9 @@ public final class Guards {
         seenByT.round(newHalf);
         seenByCT.round(newHalf);
         attackB=attackPlan.choose(newHalf,seenByT.chooseB(true,world.random.nextInt(100)));
+        command.reset(attackB);
+        humanCarrier=null;
+        carrierOrigin=null;
         firstDefendsB=seenByCT.chooseB(false,world.random.nextInt(100));
         bounds=arena.getIntArray("bounds");
     }
@@ -136,6 +155,7 @@ public final class Guards {
             g.discard();
         }
         live.clear();
+        BotChunks.clear();
     }
     static void spawn(net.minecraft.server.level.ServerLevel w,UUID id,boolean t,SpawnPoints.Spawn spawn,CompoundTag arena,String name) {
         var pos=spawn.pos();
@@ -159,7 +179,11 @@ public final class Guards {
         g.siteB=b;
         var zone=arena.getIntArray(b?"b":"a");
         var otherZone=arena.getIntArray(b?"a":"b");
-        if(zone.length==6) {
+        if(zone.length!=6 && otherZone.length==6) {
+            g.siteB=!b;
+            g.site=otherZone;
+            g.goal=Arena.spawn(w,otherZone,new HashSet<>());
+        } else if(zone.length==6) {
             g.site=zone;
             if(otherZone.length==6) {
                 g.alternate=Arena.spawn(w,otherZone,new HashSet<>());
@@ -173,6 +197,7 @@ public final class Guards {
             if(g.goal==null && otherZone.length==6) {
                 g.goal=Arena.spawn(w,otherZone,new HashSet<>());
                 g.site=otherZone;
+                g.siteB=!b;
                 g.alternate=null;
             }
         }
@@ -180,6 +205,7 @@ public final class Guards {
         g.moveTo(pos.x,pos.y,pos.z,spawn.yaw(),spawn.pitch());
         g.setYHeadRot(spawn.yaw());
         g.setYBodyRot(spawn.yaw());
+        BotChunks.enter(w,g.chunkPosition());
         if(w.addFreshEntity(g)) {
             live.put(id,g);
             g.gun=new BotGun(g);
@@ -204,42 +230,95 @@ public final class Guards {
                 if(chooseB!=bot.siteB) bot.changeSite();
             }
         }
-        var plan=BotTactics.select(style,attackers.size(),attackers.stream().allMatch(Guard::twoSites),
-                world.random.nextInt(100));
+        boolean both=attackers.stream().allMatch(Guard::twoSites);
+        var plan=playbook.choose(BotTactics.select(style,attackers.size(),both,world.random.nextInt(100)),
+                BotTactics.attack(attackers.size(),both,world.random.nextInt(100)),world.random.nextInt(100));
+        var wings=new ArrayList<>(attackers);
+        wings.removeIf(bot->RoundLoot.current(bot.pack));
+        wings.sort(Comparator.comparingInt(g->g.role==BotTactics.Role.LURKER?0:g.role==BotTactics.Role.ENTRY?2:1));
         int index=0;
-        for(var bot:attackers) {
-            if(RoundLoot.current(bot.pack)) continue;
+        for(var bot:wings) {
             if(index==0 || plan==BotTactics.Route.DEFAULT && index%2==0
                     || plan==BotTactics.Route.SPLIT && index<attackers.size()/2) {
                 bot.route=plan;
                 bot.wing=BotTactics.wing(plan,index);
             }
-            if(bot.role==BotTactics.Role.LURKER && bot.twoSites()) {
-                bot.route=BotTactics.Route.LURK;
-                bot.wing=BotTactics.wing(bot.route,index);
-            }
+            bot.escort=bot.route==BotTactics.Route.DIRECT && bot.role!=BotTactics.Role.ENTRY;
             index++;
         }
+        if(!wings.isEmpty()) {
+            var lead=wings.get(wings.size()-1);
+            lead.pointMan=true;
+            lead.escort=false;
+        }
+        Shop.shareWeapons(attackers,tBuy);
+        Shop.shareWeapons(defenders,ctBuy);
+        // Send one spare defender for a short information peek; never empty the site.
+        if(bet==BotTactics.Side.NONE && !matchPoint && defenders.size()>=4 && world.random.nextInt(100)<28)
+            defenders.stream().filter(g->g.twoSites() && g.role!=BotTactics.Role.SNIPER &&
+                    defenders.stream().anyMatch(m->m!=g && m.siteB==g.siteB)).findFirst()
+                    .ifPresent(g->g.probeUntil=155);
         PixelStrike.LOGGER.debug("AI round defense={} light={} style={} attack={}",bet,light,style,plan);
     }
 
-    // Roll once per defender on the death event, never on a navigation tick.
     static void reinforce(BlockPos casualty) {
+        reinforce(casualty,false);
+    }
+
+    // Only a confirmed death triggers the 75% rolls. A heard shot can draw one scout.
+    private static void reinforce(BlockPos casualty,boolean sound) {
+        if(!RoundDemo.botPlay() || DemoC4.isActive()) return;
+        var candidates=new ArrayList<Guard>();
+        int home=0;
+        var event=Vec3.atCenterOf(casualty);
         for(var bot:live.values()) {
-            if(bot.t || !bot.isAlive() || bot.alternate==null || bot.goal==null || bot.supporting) continue;
-            if(!BotRules.guarding(bot.site,bot.alternateSite,bot.blockPosition())
+            if(bot.t || !bot.isAlive() || !bot.twoSites()) continue;
+            if(!sound && bot.scoutUntil>0 && BotRules.guarding(bot.site,bot.alternateSite,casualty))
+                bot.scoutUntil=0; // A casualty confirmed the scout's call.
+            if(bot.supporting || !BotRules.guarding(bot.site,bot.alternateSite,bot.blockPosition())
                     || !BotRules.guarding(bot.alternateSite,bot.site,casualty)) continue;
-            if(bot.getRandom().nextInt(100)<BotTactics.reinforceChance(bot.aggression())) {
-                bot.changeSite();
-                bot.supporting=true;
-                bot.clue=null;
+            home++;
+            if(bot.focus!=null || bot.guardSpot!=null && bot.tickCount<bot.guardUntil ||
+                    bot.clue!=null && bot.tickCount<bot.until &&
+                    BotRules.guarding(bot.site,bot.alternateSite,BlockPos.containing(bot.clue))) continue;
+            if(sound) {
+                if(bot.scoutUntil>0 || bot.clue==null || bot.tickCount>=bot.until || bot.clue.distanceToSqr(event)>36) continue;
+            } else if(!BotRules.reinforce(bot.site,bot.alternateSite,bot.blockPosition(),casualty,bot.getRandom())) {
+                continue;
             }
+            candidates.add(bot);
+        }
+        if(candidates.isEmpty()) return;
+        // Human death callbacks can precede the scoreboard update. Count living teammates here.
+        var sample=candidates.get(0);
+        int alive=(int)countAlive(false);
+        for(var p:((net.minecraft.server.level.ServerLevel)sample.level()).players())
+            if(RoundDemo.inPlay(p) && !RoundDemo.attacker(p) && p.isAlive() && !p.isSpectator()) {
+                alive++;
+                if(BotRules.guarding(sample.site,sample.alternateSite,p.blockPosition())) home++;
+            }
+        int slots=CtTactics.rotations(home,alive,sound);
+        candidates.sort(Comparator.comparingDouble(g->CtTactics.rotateCost(g.role,g.position().distanceTo(event))));
+        for(int i=0;i<Math.min(slots,candidates.size());i++) {
+            var bot=candidates.get(i);
+            bot.changeSite();
+            bot.supporting=true;
+            bot.scoutUntil=sound?RoundUtility.now()+90:0;
+            bot.clue=null;
         }
     }
 
     private static long lastHelp;
 
     static void alertNear(net.minecraft.server.level.ServerLevel w,Vec3 at,boolean team,Vec3 source) {
+        if(team && RoundDemo.botPlay() && !DemoC4.isActive()) {
+            for(var bot:live.values()) if(bot.t && bot.twoSites()) {
+                var pos=BlockPos.containing(at);
+                if(BotRules.guarding(bot.site,bot.alternateSite,pos)) command.down(bot.siteB,RoundUtility.now());
+                else if(BotRules.guarding(bot.alternateSite,bot.site,pos)) command.down(!bot.siteB,RoundUtility.now());
+                break;
+            }
+        }
         for(var g:live.values()) if(g.isAlive() && g.t==team && g.level()==w && g.distanceToSqr(at)<=24*24) {
             g.alert(at,60);
         }
@@ -263,6 +342,29 @@ public final class Guards {
         return BotTactics.GunKind.OTHER;
     }
 
+    private static HitResult trace(LivingEntity viewer,Vec3 from,Vec3 to) {
+        return viewer.level().clip(new ClipContext(from,to,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,viewer));
+    }
+
+    // A second ray from the other side distinguishes one barrier from layered cover.
+    private static Vec3 hearing(Guard g,LivingEntity source,double radius) {
+        var from=g.getEyePosition();
+        var to=source.getEyePosition();
+        var hit=trace(g,from,to);
+        int walls=0;
+        if(hit.getType()!=HitResult.Type.MISS) {
+            var back=trace(g,to,from);
+            walls=hit.getLocation().distanceToSqr(back.getLocation())>2.25?2:1;
+        }
+        double distance=g.distanceTo(source);
+        boolean floor=walls>0 && Math.abs(source.getY()-g.getY())>=2;
+        if(distance>BotContact.hearing(radius,walls,floor)) return null;
+        double error=Math.min(3,distance*.08)+walls*.85;
+        var pos=Vec3.atBottomCenterOf(source.blockPosition());
+        return new Vec3(pos.x+(g.getRandom().nextDouble()*2-1)*error,floor?g.getY():pos.y,
+                pos.z+(g.getRandom().nextDouble()*2-1)*error);
+    }
+
     // Remember a sound position, never the emitting entity.
     static void sound(LivingEntity source,boolean team,double radius) {
         var pos=source.blockPosition();
@@ -272,10 +374,10 @@ public final class Guards {
                 && g.distanceToSqr(source)<=radius*radius) {
             int expires=BotRules.memory(g.tickCount,radius,g.loudUntil);
             if(expires==0) continue;
+            var clue=hearing(g,source,radius);
+            if(clue==null) continue;
             if(radius>=20) g.loudUntil=g.tickCount+30;
-            double error=Math.min(3,Math.sqrt(g.distanceToSqr(source))*.08);
-            g.clue=Vec3.atBottomCenterOf(pos).add((g.getRandom().nextDouble()*2-1)*error,0,
-                    (g.getRandom().nextDouble()*2-1)*error);
+            g.clue=clue;
             g.until=expires;
             g.heard++;
             if(kind!=null) {g.heardGun=kind;g.heardGunUntil=g.tickCount+120;}
@@ -283,8 +385,80 @@ public final class Guards {
         }
         if(call && source.level() instanceof net.minecraft.server.level.ServerLevel w && w.getGameTime()>=lastHelp+100) {
             lastHelp=w.getGameTime();
-            reinforce(pos);
+            reinforce(pos,true);
         }
+    }
+    static void reload(LivingEntity source,boolean team) {
+        if(!RoundDemo.botPlay()) return;
+        Guard cover=null;
+        double nearest=12*12;
+        for(var g:live.values()) {
+            if(g==source || !g.isAlive() || g.level()!=source.level() || g.distanceToSqr(source)>16*16) continue;
+            if(g.t!=team) {
+                var clue=hearing(g,source,16);
+                if(clue==null) continue;
+                g.reloadAt=clue;
+                g.reloadUntil=g.tickCount+26;
+                if(g.focus==null) g.alert(clue,24);
+            } else if(g.distanceToSqr(source)<nearest && g.progress==0 && g!=defuser && !g.supporting
+                    && !RoundLoot.current(g.pack) && g.tickCount>=g.coverUntil && hearing(g,source,12)!=null) {
+                cover=g;
+                nearest=g.distanceToSqr(source);
+            }
+        }
+        if(cover==null) return;
+        var lane=source instanceof Guard bot && bot.focus!=null?bot.lastVisible:null;
+        if(lane==null) lane=source.position().add(source.getLookAngle().multiply(1,0,1).scale(9));
+        cover.coverUntil=cover.tickCount+30;
+        if(cover.focus==null && cover.tickCount>=cover.until) cover.alert(lane,30);
+    }
+    // One order per squad, on the live round clock. Only teammates and recent sightings are inputs.
+    static void direct(net.minecraft.server.level.ServerLevel level,int remaining) {
+        int now=RoundUtility.now();
+        if(now%5!=0 || live.isEmpty()) return;
+        var attackers=live.values().stream().filter(g->g.t && g.isAlive() && g.goal!=null).toList();
+        if(attackers.isEmpty()) return;
+        var lead=attackers.get(0);
+        var holder=attackers.stream().filter(g->RoundLoot.current(g.pack)).findFirst().orElse(null);
+        var human=holder==null?level.players().stream().filter(p->RoundDemo.inPlay(p) && RoundDemo.attacker(p)
+                && RoundLoot.carries(p)).findFirst().orElse(null):null;
+        if(holder==null && human==null) return;
+        if(human==null) {humanCarrier=null;carrierOrigin=null;}
+        else if(!human.getUUID().equals(humanCarrier)) {
+            humanCarrier=human.getUUID();
+            carrierOrigin=human.position();
+        }
+        var origin=human!=null?human.position():holder.position();
+        int ready=0,burst=0;
+        boolean breach=false,sealed=false;
+        for(var bot:attackers) {
+            if(bot.twoSites() && bot.focus==null && Arena.inside(bot.alternateSite,bot.blockPosition(),false))
+                command.clearLane(!bot.siteB,now);
+            if(bot.route==BotTactics.Route.FAKE || bot.route==BotTactics.Route.LURK) continue;
+            if(bot.distanceToSqr(bot.goal)<=16*16) {
+                ready++;
+                if(bot.atTargetSite() || bot.focus!=null) breach=true;
+                var sight=bot.goal.add(0,1,0);
+                if(RoundUtility.clearLine(bot,bot.getEyePosition(),sight)
+                        && (RoundUtility.burning(bot.goal) || RoundUtility.obscured(bot.getEyePosition(),sight))) sealed=true;
+                burst=Math.max(burst,bot.flashUntil);
+            }
+        }
+        if(lead.twoSites()) {
+            double other=origin.distanceTo(lead.alternate);
+            boolean intent=human!=null && (Arena.inside(lead.alternateSite,human.blockPosition(),false)
+                    || origin.distanceToSqr(carrierOrigin)>36 && other+5<origin.distanceTo(lead.goal)
+                    && other+3<carrierOrigin.distanceTo(lead.alternate));
+            boolean committed=holder!=null && (holder.progress>0 || holder.atTargetSite());
+            if(command.rotate(now,remaining,other,human!=null,intent,sealed,committed)) {
+                attackB=!attackB;
+                for(var bot:attackers) if(bot.twoSites() && bot.siteB!=attackB) bot.changeSite();
+                if(human!=null) carrierOrigin=origin;
+                PixelStrike.LOGGER.debug("AI rotate target={} human={} remaining={}",attackB?"B":"A",human!=null,remaining);
+                return;
+            }
+        }
+        command.assemble(now,remaining,attackers.size(),ready,breach,burst);
     }
     private static long countAlive(boolean team) {
         return live.values().stream().filter(g->g.t==team && g.isAlive()).count();
@@ -304,8 +478,10 @@ public final class Guards {
     }
     static void heardPlant(net.minecraft.server.level.ServerLevel level,Vec3 pos) {
         if(!RoundDemo.botPlay()) return;
-        for(var g:live.values()) if(!g.t && g.isAlive() && g.level()==level && g.distanceToSqr(pos)<24*24)
+        for(var g:live.values()) if(!g.t && g.isAlive() && g.level()==level && g.distanceToSqr(pos)<24*24) {
             g.alert(pos,30);
+            g.utility.heardObjective(pos);
+        }
     }
 
     // A tap sounds identical to a committed defuse. Only nearby attackers hear it.
@@ -316,6 +492,7 @@ public final class Guards {
         for(var g:live.values()) {
             if(!g.t || !g.isAlive() || g.level()!=level || g.distanceToSqr(bomb)>=C4Sound.TAP_RANGE*C4Sound.TAP_RANGE) continue;
             g.alert(bomb,30);
+            g.utility.heardObjective(bomb);
             if(nearest==null || g.distanceToSqr(bomb)<nearest.distanceToSqr(bomb)) nearest=g;
         }
         if(nearest!=null && nearest.tickCount>=nearest.tapCooldown) {
@@ -326,12 +503,14 @@ public final class Guards {
     }
 
     static boolean defuse(boolean free) {
+        if(!free) defuser=null;
         for(var g:live.values()) if(!g.t && g.isAlive()) {
             int duration=g.loadout.kit()?HoldClock.KIT_DURATION:HoldClock.DURATION;
             int need=duration-g.progress;
             if(!free || g!=defuser || !g.closeToBomb() || RoundUtility.burning(g.position())
-                    || DemoC4.ticksLeft()<need
-                    || !BotTactics.defuseSafe(g.seesEnemy((net.minecraft.server.level.ServerLevel)g.level()),DemoC4.ticksLeft(),need)) {
+                    || !("defuse".equals(g.task) || "bait".equals(g.task))
+                    || !g.commit(DemoC4.ticksLeft(),need,g.defuseThreat())) {
+                if(g==defuser && g.progress>0) defuser=null;
                 g.progress=0;
                 g.baitUntil=0;
                 continue;
@@ -366,10 +545,14 @@ public final class Guards {
         BotTactics.Role role=BotTactics.Role.RIFLE;
         private BotTactics.Personality persona=BotTactics.Personality.BALANCED;
         BotMind mind=new BotMind();
-        private Vec3 lastPosition;
+        private final BotContact.Route routeProgress=new BotContact.Route();
+        private int reloadUntil,coverUntil,blockedUntil,shiftUntil,nextShift;
+        private Vec3 reloadAt,shiftTo;
+        private final Map<LivingEntity,Vec3> visiblePoints=new IdentityHashMap<>();
+        private int sampleTick=-1;
         private int retakePenaltyUntil, settleUntil;
-        private int stuckTicks, retryAfter, until, loudUntil, heard, searches, pickups, swaps;
-        private int skipLoot,nextPath, nextPatrol, guardUntil, lastCheck, detourUntil;
+        private int retryAfter, until, loudUntil, heard, searches, pickups, swaps;
+        private int skipLoot,nextPath, nextPatrol, guardUntil, detourUntil;
         private Vec3 clue, patrol, guardSpot, destination, alertAt, sprayAt;
         private int alertUntil, nextSpray, sprayLeft;
         private BotTactics.GunKind heardGun=BotTactics.GunKind.OTHER;
@@ -466,7 +649,148 @@ public final class Guards {
         private Vec3 peek,reported,flashAt,lastVisible;
         private int swingAt,swingEnd,nextCall,flashUntil,nextCheck;
         private Guard partner;
-        private boolean flashCalled,saving;
+        private boolean pointMan,saving,plantFeint;
+        private int probeUntil,fakeStart=-1,checkLaneAt,chooseBy,feintUntil,knifeUntil;
+        private Vec3 probe,approach,plantSpot;
+        private ItemStack holstered=ItemStack.EMPTY;
+        private LivingEntity knifeTarget;
+        private int knifeReady,nextKnife;
+
+        boolean silentStep() {
+            if(!holstered.isEmpty()) return true;
+            return t && focus==null && !DemoC4.isActive() && RoundDemo.botPlay()
+                    && (task.equals("lurk") || task.equals("split") && goal!=null && distanceToSqr(goal)<18*18
+                    || task.equals("advance") && role==BotTactics.Role.LURKER && RoundUtility.now()<500);
+        }
+        private boolean knifeOpening(LivingEntity target) {
+            if(!target.isAlive() || target.level()!=level() || target.isSpectator() || !canHit(target)
+                    || !spot(target) || !BotKnife.approach(target.getX()-getX(),target.getY()-getY(),
+                    target.getZ()-getZ(),target.getYRot(),target.getYHeadRot(),facing(target))
+                    || !visiblePoint(target.getEyePosition()) || RoundUtility.burning(target.position())
+                    || friendlyInLine(target.getEyePosition().subtract(getEyePosition()))) return false;
+            // Don't put the gun away in front of a second opponent.
+            for(var p:((ServerLevel)level()).players())
+                if(p!=target && p.isAlive() && !p.isSpectator() && canHit(p) && spot(p)) return false;
+            for(var g:live.values()) if(g!=target && g.t!=t && g.isAlive() && spot(g)) return false;
+            return true;
+        }
+
+        private boolean startKnife(LivingEntity target) {
+            if(seen!=1 || tickCount<nextKnife || tickCount<alertUntil || hurtTime>0 || !onGround()
+                    || boost!=null || RoundUtility.now()<swingEnd || RoundUtility.now()<flashUntil
+                    || ObjectiveAction.busy(this) || distanceToSqr(target)>16 || !knifeOpening(target)) return false;
+            nextKnife=tickCount+60; // A brief loss of sight must not reroll the same encounter.
+            if(!BotKnife.attempt(seen,random.nextInt(10)) || !gun.canHolster()) return false;
+            nextKnife=tickCount+180;
+            knifeTarget=target;
+            knifeUntil=tickCount+32;
+            knifeReady=tickCount+BotKnife.drawTicks(reactionTicks);
+            holstered=getMainHandItem();
+            setItemSlot(EquipmentSlot.MAINHAND,RoundLoot.startingKnife());
+            hold("knife");
+            return true;
+        }
+
+        private boolean knifeStep() {
+            if(tickCount>=knifeUntil || !RoundDemo.botPlay() || DemoC4.isActive() || RoundLoot.current(pack)
+                    || ObjectiveAction.busy(this) || RoundUtility.burning(position()) || hurtTime>0
+                    || tickCount<alertUntil || supporting || boost!=null) return false;
+            if(knifeTarget==null) return true; // Let the swing finish before drawing the gun.
+            if(!knifeOpening(knifeTarget)) return false;
+            var aim=knifeTarget.getEyePosition().add(0,-.12,0);
+            getLookControl().setLookAt(aim.x,aim.y,aim.z,28,24);
+            if(distanceToSqr(knifeTarget)>2.3*2.3) {
+                var rear=knifeTarget.position().subtract(Vec3.directionFromRotation(0,knifeTarget.getYRot()).scale(1.2));
+                var stand=GuardPosts.stand(this,BlockPos.containing(rear),bounds);
+                if(stand==null || Math.abs(stand.y-knifeTarget.getY())>1 || !GuardPosts.visible(this,stand,aim)) return false;
+                travel("knife",stand,.68);
+            } else {
+                hold("knife");
+                if(tickCount>=knifeReady && KnifeCombat.backstab(this,knifeTarget)) {
+                    knifeTarget=null;
+                    knifeUntil=tickCount+7;
+                }
+            }
+            return true;
+        }
+
+        private Vec3 lane(Vec3 site) {
+            if(tickCount>=checkLaneAt) {
+                approach=entryFor(site);
+                checkLaneAt=tickCount+50;
+            }
+            return approach;
+        }
+        private boolean probe(int now) {
+            if(t || now>=probeUntil || supporting || goal==null || enemyBase==null) return false;
+            if(clue!=null && tickCount<until || tickCount<alertUntil || distanceToSqr(goal)>18*18 && now>90) {
+                probeUntil=0;
+                return false;
+            }
+            if(probe==null) {
+                var door=lane(goal);
+                if(door!=null) probe=GuardPosts.reachable(this,door,bounds);
+                if(probe==null) {probeUntil=0;return false;}
+            }
+            if(distanceToSqr(probe)>2) travel("scout",probe,1.24);
+            else {hold("probe");lookAtLane(enemyBase);}
+            return true;
+        }
+
+        private boolean entry(int now,boolean carrier) {
+            if(goal==null || atTargetSite() || now>=RoundClock.PLAY-200) return false;
+            double d=distanceToSqr(goal);
+            if(d>26*26) return false;
+            if(!carrier && d>64 && !command.executing(now) && !loadout.utilities().isEmpty()
+                    && utility.execute(this,goal,lane(goal),false)) {
+                hold("execute");
+                return true;
+            }
+            if(d>(carrier?16*16:12*12) || !command.waitForTeam(now,carrier,pointMan)) return false;
+            hold(carrier?"wait-entry":"stage");
+            lookAtLane(goal);
+            return true;
+        }
+
+        private void plant(net.minecraft.server.level.ServerLevel w,boolean result) {
+            int now=RoundUtility.now();
+            boolean hurry=result || RoundClock.PLAY-now<C4Item.PLANT_TICKS+60;
+            if(hurry && progress==0 && twoSites() && !atTargetSite() && Arena.inside(alternateSite,blockPosition(),false))
+                changeSite();
+            if(!result && progress==0 && !hurry && !atTargetSite() && entry(now,true)) return;
+            boolean danger=tickCount<alertUntil || tickCount<until || command.defenders(siteB,now)>0;
+            if(!hurry && progress==0 && site!=null && goal!=null && plantSpot==null && distanceToSqr(goal)<144) {
+                var friends=RoundUtility.targets(w).stream().filter(e->e instanceof Guard g?g.t:
+                        e instanceof ServerPlayer human && RoundDemo.attacker(human)).toList();
+                plantSpot=BotPlant.choose(this,lane(goal),bounds,friends,danger);
+                chooseBy=now+50;
+            }
+            boolean adjust=plantSpot!=null && !hurry && (!danger || !atTargetSite()) && progress==0 && now<chooseBy
+                    && !RoundUtility.burning(plantSpot) && distanceToSqr(plantSpot)>1.5;
+            if(!atTargetSite() || adjust) {
+                progress=0;
+                travel("plant-route",adjust?plantSpot:goal,1.4);
+                return;
+            }
+            if(progress==0 && now<feintUntil && !hurry) {
+                hold("bait-plant");
+                lookAtLane(clue!=null?clue:enemyBase!=null?enemyBase:position());
+                return;
+            }
+            hold("plant");
+            if(progress==0) {
+                ObjectiveAction.start(this);
+                C4Sound.plant(w,position());
+                if(!plantFeint && !hurry && danger && RoundDemo.survivors(false)>0
+                        && RoundDemo.survivors(false)<=2 && now<RoundClock.PLAY-260 && nearbySupport()!=null
+                        && random.nextInt(100)<25) {
+                    plantFeint=true;
+                    feintUntil=now+24;
+                }
+            }
+            if(++progress>=C4Item.PLANT_TICKS) DemoC4.plant(w,key,position().add(0,.5,0),DemoC4.DEFAULT_SECONDS);
+            else if(feintUntil>now && now+16>=feintUntil) progress=0;
+        }
         private int clearStep;
         private Vec3 corner;
 
@@ -505,11 +829,15 @@ public final class Guards {
             nextCall=swingEnd+32;
         }
 
-        void callFlash(Vec3 at,int burst) {
-            partner=nearbySupport();
+        Guard flashSupport() {return nearbySupport();}
+
+        void callFlash(Vec3 at,int burst,Guard support) {
+            utility.prepareTurn(at,burst);
+            partner=support;
             if(partner==null || partner.distanceToSqr(at)>32*32) {partner=null;return;}
             partner.flashAt=at;
             partner.flashUntil=burst+4;
+            partner.utility.prepareTurn(at,burst);
         }
 
         void flashBurst(Vec3 at) {
@@ -523,7 +851,7 @@ public final class Guards {
         private boolean coordinated(int now) {
             if(flashAt!=null && now<flashUntil) {
                 hold("wait-flash");
-                lookAtLane(flashAt);
+                if(!utility.turnAway(this)) lookAtLane(flashAt);
                 return true;
             }
             if(peek==null || now>=swingEnd) return false;
@@ -539,7 +867,7 @@ public final class Guards {
             boolean fake=route==BotTactics.Route.FAKE;
             boolean lurk=route==BotTactics.Route.LURK;
             int limit=BotTactics.deadline(route);
-            if(now>=limit || countAlive(true)<2 || atTargetSite()) {
+            if(now>=limit || RoundDemo.survivors(true)<2 || atTargetSite()) {
                 route=BotTactics.Route.DIRECT;
                 return false;
             }
@@ -554,19 +882,28 @@ public final class Guards {
                 staging=GuardPosts.reachable(this,spot,bounds);
                 if(staging==null) {route=BotTactics.Route.DIRECT;return false;}
             }
+            if(fake && distanceToSqr(alternate)<25*25 && !loadout.utilities().isEmpty()
+                    && utility.execute(this,alternate,lane(alternate),true)) {
+                hold("fake-utility");return true;
+            }
             if(distanceToSqr(staging)>4) {
                 travel(fake?"fake":lurk?"lurk":route==BotTactics.Route.SPLIT?"split":"default",staging,1.35);
                 return true;
             }
             if(fake) {
-                if(!flashCalled) {
-                    flashCalled=true;
-                    if(utility.setup(this,UtilityItem.Kind.SMOKE,alternate)) {
-                        route=BotTactics.Route.DIRECT;
-                        hold("fake-smoke");
-                        return true;
-                    }
+                if(fakeStart<0) fakeStart=now;
+                if(now-fakeStart<40 && !command.executing(now)) {
+                    hold("fake-contact");
+                    var angle=lane(alternate);
+                    var at=(angle==null?alternate:angle).add(0,1.35,0);
+                    lookAtLane(alternate);
+                    if((now-fakeStart)%14==0 && RoundUtility.clearLine(this,getEyePosition(),at)
+                            && at.distanceToSqr(getEyePosition())>16) gun.fireAt(at,.25,1,skill);
+                    return true;
                 }
+                if(focus==null && distanceToSqr(alternate)<256 && GuardPosts.visible(this,position(),alternate.add(0,1,0)))
+                    command.clearLane(!siteB,now);
+                checkLaneAt=0;
                 route=BotTactics.Route.DIRECT;
                 return false;
             }
@@ -590,8 +927,11 @@ public final class Guards {
         }
 
         private boolean saveWeapon() {
-            if(progress>0 || closeToBomb()) return false;
-            if(!saving && tickCount%10==0) saving=RoundDemo.shouldSave(loadout.kit(),
+            if(progress>0 || closeToBomb() || Defuse.humanWorking() || RoundDemo.survivors(false)>1) {
+                saving=false;
+                return false;
+            }
+            if(tickCount%10==0) saving=RoundDemo.shouldSave(loadout.kit(),
                     position().distanceTo(DemoC4.center()),Shop.weaponValue(loadout.primary()));
             if(!saving) return false;
             if(tickCount>=nextEscape) {
@@ -606,6 +946,18 @@ public final class Guards {
         }
 
         private void changeSite() {
+            if(t) {
+                clue=null;
+                until=prefireLeft=sprayLeft=0;
+                prefireAt=null;
+                plantFeint=false;
+                feintUntil=0;
+            }
+            plantSpot=null;
+            approach=null;
+            probe=null;
+            probeUntil=0;
+            checkLaneAt=0;
             siteB=!siteB;
             route=BotTactics.Route.DIRECT;
             staging=null;
@@ -618,14 +970,43 @@ public final class Guards {
             post=null;
         }
         private void rotateAttack() {
-            for(var mate:live.values()) if(mate.t && mate.alternate!=null) mate.changeSite();
+            command.blocked(RoundUtility.now());
         }
         private boolean atTargetSite() {
             return site==null || Arena.inside(site,blockPosition(),false);
         }
+        private int scoutUntil,repickAt,groupUntil,smokeRecovery;
+
         private boolean canFinish() {
             return !RoundUtility.burning(position()) && BotTactics.canFinish(DemoC4.ticksLeft(),
                     loadout.kit(),progress,getEyePosition().distanceTo(Defuse.modelCenter(DemoC4.center())));
+        }
+
+        private LivingEntity defuseThreat() {
+            LivingEntity nearest=null;
+            var w=(net.minecraft.server.level.ServerLevel)level();
+            for(var p:w.players()) if(canHit(p) && p.isAlive() && !p.isSpectator() && spot(p)
+                    && (nearest==null || distanceToSqr(p)<distanceToSqr(nearest))) nearest=p;
+            for(var g:live.values()) if(g.t!=t && g.isAlive() && spot(g)
+                    && (nearest==null || distanceToSqr(g)<distanceToSqr(nearest))) nearest=g;
+            return nearest;
+        }
+
+        private boolean covered(LivingEntity threat) {
+            for(var mate:live.values())
+                if(mate!=this && !mate.t && mate.isAlive() && mate.distanceToSqr(this)<=14*14
+                        && !RoundUtility.burning(mate.position()) && mate.spot(threat)) return true;
+            for(var p:((net.minecraft.server.level.ServerLevel)level()).players())
+                if(RoundDemo.participant(p) && !RoundDemo.attacker(p) && RoundDemo.inPlay(p)
+                        && p.isAlive() && !p.isSpectator() && p.distanceToSqr(this)<=14*14
+                        && TeamRadar.sees(p,threat.getEyePosition())) return true;
+            return false;
+        }
+
+        private boolean commit(int left,int need,LivingEntity threat) {
+            if(RoundUtility.now()<smokeRecovery) return false;
+            return BotTactics.defuseSafe(threat==null?Double.POSITIVE_INFINITY:distanceTo(threat),
+                    left,need,progress,threat!=null && covered(threat));
         }
 
         boolean seesEnemy(net.minecraft.server.level.ServerLevel w) {
@@ -771,7 +1152,10 @@ public final class Guards {
         }
 
         private boolean giveUpDefuse() {
-            if(canFinish()) return false;
+            if(canFinish() || Defuse.humanCanFinish(DemoC4.ticksLeft())) return false;
+            // A CT without a kit can still protect a successful teammate's attempt.
+            for(var mate:live.values())
+                if(mate!=this && !mate.t && mate.isAlive() && mate.canFinish()) return false;
             int need=(loadout.kit()?HoldClock.KIT_DURATION:HoldClock.DURATION)-progress;
             int margin=switch(persona) {
                 case CONSERVATIVE -> 1000;
@@ -832,21 +1216,101 @@ public final class Guards {
         }
 
         private boolean retaking() {
-            if(defuser==null || !defuser.isAlive() || !defuser.canFinish()) {
+            if(Defuse.humanWorking()) {
                 defuser=null;
-                double best=Double.MAX_VALUE;
-                for(var mate:live.values()) {
-                    if(mate.t || !mate.isAlive() || !mate.canFinish()) continue;
-                    double cost=BotTactics.defuseCost(mate.position().distanceTo(DemoC4.center()),mate.loadout.kit(),
-                            mate.tickCount<mate.retakePenaltyUntil,mate.closeToBomb(),
-                            mate.seesEnemy((net.minecraft.server.level.ServerLevel)mate.level()));
-                    if(cost<best) {best=cost;defuser=mate;}
+                return false;
+            }
+            int now=RoundUtility.now();
+            if(defuser!=null && defuser.isAlive() && defuser.canFinish() &&
+                    (defuser.progress>0 || defuser.baitUntil>defuser.tickCount || now<defuser.repickAt))
+                return defuser==this;
+            Guard next=null;
+            double best=Double.MAX_VALUE;
+            for(var mate:live.values()) {
+                if(mate.t || !mate.isAlive() || !mate.canFinish()) continue;
+                double cost=CtTactics.cost(mate.role,mate==defuser,mate.position().distanceTo(DemoC4.center()),
+                        mate.loadout.kit(),mate.tickCount<mate.retakePenaltyUntil,mate.closeToBomb(),
+                        mate.seesEnemy((net.minecraft.server.level.ServerLevel)mate.level()));
+                if(cost<best) {best=cost;next=mate;}
+            }
+            if(defuser!=null && defuser!=next) defuser.progress=defuser.baitUntil=0;
+            defuser=next;
+            if(next!=null) next.repickAt=now+6;
+            return defuser==this;
+        }
+
+        private void returnToBomb() {
+            var center=DemoC4.center();
+            double distance=position().distanceTo(center);
+            int left=DemoC4.ticksLeft(),now=RoundUtility.now();
+            int duration=loadout.kit()?HoldClock.KIT_DURATION:HoldClock.DURATION;
+            if(CtTactics.smoke(left,duration,UtilityItem.Kind.SMOKE.fuse,distance)
+                    && RoundDemo.survivors(true)>0 && !RoundUtility.smothered(center)
+                    && utility.setup(this,UtilityItem.Kind.SMOKE,center)) {
+                smokeRecovery=now+10;
+                hold("throw");
+                return;
+            }
+            if(groupUntil>=0 && clue!=null && tickCount<until) {
+                double backup=Double.MAX_VALUE;
+                for(var mate:live.values()) if(!mate.t && mate!=this && mate.isAlive()
+                        && mate.tickCount>=mate.retakePenaltyUntil && mate.distanceToSqr(this)<=9*9)
+                    backup=Math.min(backup,mate.position().distanceTo(center));
+                for(var p:((net.minecraft.server.level.ServerLevel)level()).players())
+                    if(RoundDemo.inPlay(p) && !RoundDemo.attacker(p) && p.isAlive()
+                            && !p.isSpectator() && p.distanceToSqr(this)<=9*9)
+                        backup=Math.min(backup,p.position().distanceTo(center));
+                if(CtTactics.group(left,duration,distance,backup,clue.distanceToSqr(center)<24*24)) {
+                    if(groupUntil==0) groupUntil=now+12;
+                    if(now<groupUntil) {
+                        hold("cover");
+                        lookAtLane(clue);
+                        return;
+                    }
                 }
             }
-            return defuser==this;
+            if(groupUntil>0) groupUntil=-1;
+            travel("retake",center,1.42);
+        }
+        private BotBoost boost;
+        private int boostAfter,boostCheck;
+        private boolean readyToBoost() {
+            return boost==null && tickCount>=boostAfter && isAlive() && onGround() && !supporting
+                    && focus==null && tickCount>=until && tickCount>=alertUntil
+                    && !isInWater() && !onClimbable() && !ObjectiveAction.busy(this)
+                    && !RoundUtility.burning(position()) && getPose()==Pose.STANDING;
+        }
+        private void tryBoost(Vec3 target,boolean planted,String mode) {
+            if(t!=planted || tickCount<boostCheck || !RoundDemo.botPlay() || !readyToBoost()) return;
+            boostCheck=tickCount+35;
+            var angle=lane(target);
+            if(!BotBoost.useful(this,angle)) return;
+            for(var mate:live.values()) {
+                if(mate==this || mate.t!=t || mate.level()!=level() || !mode.equals(mate.task)
+                        || mate.atBomb!=planted || !planted && siteB!=mate.siteB
+                        || !mate.readyToBoost() || distanceToSqr(mate)>25 || Math.abs(getY()-mate.getY())>.15
+                        || !hasLineOfSight(mate)) continue;
+                boost=mate.boost=new BotBoost(this,mate,angle);
+                setPose(Pose.CROUCHING);
+                break;
+            }
+        }
+        private void endBoost() {
+            var pair=boost;
+            pair.base.boost=pair.top.boost=null;
+            pair.base.boostAfter=pair.base.tickCount+240;
+            pair.top.boostAfter=pair.top.tickCount+240;
+            if(!ObjectiveAction.busy(pair.base)) pair.base.leaveCrouch();
         }
         private void watch(Vec3 target,boolean planted) {
             String mode=planted?"protect":"defend";
+            if(boost!=null && (t!=planted || supporting || distanceToSqr(target)>18*18)) endBoost();
+            if(boost!=null) {
+                hold("boost");
+                if(this==boost.top) boost.approach();
+                lookAtLane(boost.lane);
+                return;
+            }
             if(distanceToSqr(target)>18*18) {travel(mode,target,1.35);return;}
             if(atBomb!=planted) {post=null;atBomb=planted;}
             if(post!=null && tickCount>=checkPost) {
@@ -875,6 +1339,7 @@ public final class Guards {
                 travel(mode,post,1.28);return;
             }
             hold(mode);
+            tryBoost(target,planted,mode);
             var look=planted || enemyBase==null?target:enemyBase;
             if(clue!=null && tickCount<until && (!planted || clue.distanceToSqr(target)<36)) look=clue;
             else if(entry!=null && (!planted || (tickCount+getId()*7)%80<54)) {
@@ -922,6 +1387,26 @@ public final class Guards {
         void leaveCrouch() {
             if(isAlive() && !isRemoved() && getPose()==Pose.CROUCHING && canEnterPose(Pose.STANDING))
                 setPose(Pose.STANDING);
+        }
+        @Override public void push(Entity other) {
+            if(boost!=null && (other==boost.top || other==boost.base)) return;
+            super.push(other);
+        }
+        @Override public void move(MoverType type,Vec3 motion) {
+            if(type!=MoverType.SELF || boost==null || boost.top!=this || !boost.base.isAlive()
+                    || boost.base.getPose()!=Pose.CROUCHING || motion.y>=0) {
+                super.move(type,motion);
+                return;
+            }
+            var box=getBoundingBox();
+            double dy=BotBoost.supportedY(box,boost.base.getBoundingBox(),motion.y);
+            if(dy>0 && !level().noCollision(this,box.expandTowards(0,dy,0))) dy=motion.y;
+            super.move(type,new Vec3(motion.x,dy,motion.z));
+            if(boost!=null && boost.raised()) {
+                setOnGround(true);
+                fallDistance=0;
+                setDeltaMovement(getDeltaMovement().multiply(1,0,1));
+            }
         }
         @Override protected void registerGoals() {}
         @Override protected net.minecraft.world.entity.ai.navigation.PathNavigation createNavigation(Level level) {
@@ -975,11 +1460,10 @@ public final class Guards {
             RoundDemo.botDeath(key,killer,weapon);
         }
         private void hold(String mode) {
+            if(boost!=null && !mode.equals("boost") && !mode.equals("fight")) endBoost();
             if(running) setRunning(false);
             task=mode;
             destination=null;
-            lastPosition=null;
-            stuckTicks=0;
             detourUntil=0;
             getNavigation().stop();
         }
@@ -992,9 +1476,33 @@ public final class Guards {
             if(skill==3) return distanceToSqr(target);
             return BotTactics.threat(distanceToSqr(target),facing(target),target.getUUID().equals(focus));
         }
+        boolean visiblePoint(Vec3 point) {
+            return RoundUtility.sees(this,point) && trace(this,getEyePosition(),point).getType()==HitResult.Type.MISS;
+        }
+
         private boolean spot(LivingEntity target) {
-            return distanceToSqr(target)<(skill==3?128*128:48*48) && (skill==3 || BotRules.inView(facing(target),target.getUUID().equals(focus)))
-                    && hasLineOfSight(target);
+            if(distanceToSqr(target)>=(skill==3?128*128:48*48)
+                    || skill!=3 && !BotRules.inView(facing(target),target.getUUID().equals(focus))) return false;
+            if(sampleTick!=tickCount) {sampleTick=tickCount;visiblePoints.clear();}
+            if(!visiblePoints.containsKey(target)) visiblePoints.put(target,BotContact.aim(getEyePosition(),
+                    target.getEyePosition(),target.getBoundingBox(),skill==3,this::visiblePoint));
+            return visiblePoints.get(target)!=null;
+        }
+
+        boolean friendlyInLine(Vec3 shot) {
+            var start=getEyePosition();
+            var end=start.add(shot);
+            for(var mate:live.values()) if(mate!=this && mate.t==t && mate.isAlive()
+                    && BotContact.crosses(start,end,mate.getBoundingBox())) {
+                blockedUntil=tickCount+9;
+                return true;
+            }
+            for(var p:((ServerLevel)level()).players()) if(RoundDemo.inPlay(p) && RoundDemo.attacker(p)==t
+                    && BotContact.crosses(start,end,p.getBoundingBox())) {
+                blockedUntil=tickCount+9;
+                return true;
+            }
+            return false;
         }
 
         private static final UUID RUN_ID=UUID.fromString("2c1f7e6a-5b9d-4e3f-8a0b-7d6c5e4f3a21");
@@ -1035,8 +1543,57 @@ public final class Guards {
                 getJumpControl().jump();
         }
 
+        // Give the front player room on a ladder or in a doorway. A player never has
+        // to yield to a bot. A bounded wait still allows the usual stuck recovery.
+        boolean yieldToMate(Vec3 next,boolean ladder) {
+            if(RoundUtility.burning(position()) || task.equals("escape") || task.equals("evade-fire")) return false;
+            var course=next.subtract(position());
+            for(var mate:live.values()) {
+                if(mate==this || mate.t!=t || !mate.isAlive() || distanceToSqr(mate)>10) continue;
+                boolean opposed=mate.destination!=null && mate.destination.subtract(mate.position()).dot(course)<0;
+                if(BotContact.yieldLane(getId(),mate.getId(),ladder,opposed,course,mate.position().subtract(position()))) return true;
+            }
+            for(var p:((ServerLevel)level()).players()) {
+                if(RoundDemo.inPlay(p) && !p.isSpectator() && RoundDemo.attacker(p)==t && distanceToSqr(p)<=10
+                        && BotContact.yieldLane(getId(),p.getId(),ladder,false,course,p.position().subtract(position()))) return true;
+            }
+            return false;
+        }
+
+        private boolean changeAngle(Vec3 target,double pressure) {
+            if(onClimbable() || !onGround()) return false;
+            if(tickCount<shiftUntil && shiftTo!=null && distanceToSqr(shiftTo)>.7 && !RoundUtility.burning(shiftTo)) {
+                travel("sidestep",shiftTo,1.27);
+                return true;
+            }
+            boolean blocked=tickCount<blockedUntil;
+            if(tickCount<nextShift || !blocked && (seen<24+pressure*10 || tickCount<coverUntil)) return false;
+            nextShift=tickCount+(blocked?10:48+random.nextInt(24));
+            var toward=target.subtract(position()).multiply(1,0,1).normalize();
+            double side=random.nextBoolean()?1:-1;
+            var start=position().add(toward.scale(blocked?0:pressure*1.7));
+            var offset=new Vec3(-toward.z,0,toward.x).scale(side*(blocked?1.5:2.5));
+            for(var candidate:List.of(start.add(offset),start.subtract(offset))) {
+                var next=GuardPosts.reachable(this,candidate,bounds);
+                if(next==null || distanceToSqr(next)<1 || Math.abs(next.y-getY())>1.25) continue;
+                if(pressure>=0 && !GuardPosts.visible(this,next,target)) continue;
+                shiftUntil=tickCount+14;
+                shiftTo=next;
+                travel("sidestep",shiftTo,1.27);
+                return true;
+            }
+            return false;
+        }
+
         private void travel(String mode,Vec3 dest,double speed) {
+            if(boost!=null) endBoost();
             if(dest==null || distanceToSqr(dest)<.45) {hold(mode);return;}
+            if(tickCount<coverUntil && focus==null && clue!=null && !RoundLoot.current(pack)
+                    && (mode.equals("advance") || mode.equals("search") || mode.equals("scout"))) {
+                hold("cover-reload");
+                lookAtLane(clue);
+                return;
+            }
             var nav=getNavigation();
             // A moving escort target must not cancel the escape path on the next tick.
             if(mode.equals(task) && tickCount<detourUntil && !nav.isDone()) return;
@@ -1045,17 +1602,16 @@ public final class Guards {
                 if(mode.equals("search") && !task.equals(mode)) searches++;
                 task=mode;
                 destination=dest;
+                routeProgress.begin(tickCount,position(),dest);
                 nextAngle=tickCount;preaim=null;
                 nextPath=tickCount;
                 detourUntil=0;
                 nav.stop();
             }
-            if(tickCount-lastCheck>=20) {
-                if(lastPosition!=null && lastPosition.distanceToSqr(position())<.64) stuckTicks+=20;
-                else stuckTicks=0;
-                lastPosition=position();lastCheck=tickCount;
-                if(stuckTicks>=40) {
-                    stalls++;stuckTicks=0;
+            if(silentStep()) speed=.68;
+            nav.setSpeedModifier(speed);
+            if(routeProgress.stalled(tickCount,position(),dest)) {
+                    stalls++;
                     if(mode.equals("recover")) retryAfter=tickCount+100;
                     if(mode.equals("retake") && defuser==this) {
                         // Reassign if possible, but never disqualify the last viable CT.
@@ -1068,7 +1624,7 @@ public final class Guards {
                         post=null;
                     }
                     if(staging!=null && dest.distanceToSqr(staging)<1) route=BotTactics.Route.DIRECT;
-                    if(mode.equals("plant-route") && alternate!=null && stalls%3==0) {
+                    if(mode.equals("plant-route") && alternate!=null && routeProgress.failures()%3==0) {
                         rotateAttack();
                     }
                     if(mode.equals("sweep") || mode.equals("guard") || mode.equals("cover")) patrol=null;
@@ -1079,7 +1635,7 @@ public final class Guards {
                     nav.stop();
                     if(mode.equals("search")) {clue=null;until=0;}
                     var detour=mode.equals("retake")?defuseStand():null;
-                    if(detour==null) detour=GuardPosts.detour(this,dest,bounds,stalls);
+                    if(detour==null) detour=GuardPosts.detour(this,dest,bounds,routeProgress.failures());
                     if(detour==null) {
                         var randomStep=net.minecraft.world.entity.ai.util.DefaultRandomPos.getPos(this,8,4);
                         if(randomStep!=null) detour=GuardPosts.reachable(this,randomStep,bounds);
@@ -1090,7 +1646,6 @@ public final class Guards {
                         detourUntil=tickCount+25;
                         return;
                     }
-                }
             }
             if(detourUntil>0 && nav.isDone()) detourUntil=0;
             if(focus==null && tickCount>=alertUntil) clearCorner();
@@ -1098,7 +1653,7 @@ public final class Guards {
             if(detourUntil>0) {nav.stop();detourUntil=0;}
             if(!nav.isDone()) return;
             nextPath=tickCount+12;
-            nav.setMaxVisitedNodesMultiplier(stalls>0?4f:1.75f);
+            nav.setMaxVisitedNodesMultiplier(routeProgress.failures()>0?4f:1.75f);
             var path=nav.createPath(BlockPos.containing(dest),0);
             if(mode.equals("upgrade") && RoundDemo.resultPhase() && (path==null || !path.canReach())) {
                 skipUnreachable();
@@ -1138,7 +1693,7 @@ public final class Guards {
         }
         private void listen(net.minecraft.server.level.ServerLevel world) {
             if(tickCount%10!=0) return;
-            if(onGround() && getDeltaMovement().horizontalDistanceSqr()>.003) sound(this,t,13);
+            if(!silentStep() && onGround() && getDeltaMovement().horizontalDistanceSqr()>.003) sound(this,t,13);
             // Server player velocity does not reliably include client movement.
             if(live.values().stream().filter(Guard::isAlive).findFirst().orElse(null)!=this) return;
             for(var p:world.players()) if(p.isAlive() && RoundDemo.participant(p) && RoundDemo.inPlay(p)) {
@@ -1197,7 +1752,17 @@ public final class Guards {
         @Override public void tick() {
             super.tick();
             if(level().isClientSide || !isAlive() || gun==null) return;
-            if(isCrouching() && !ObjectiveAction.busy(this)) leaveCrouch();
+            if(boost!=null && (!boost.valid() || DemoC4.isActive()!=t || supporting)) endBoost();
+            if(boost==null && isCrouching() && !ObjectiveAction.busy(this)) leaveCrouch();
+            if(!holstered.isEmpty()) {
+                if(knifeStep()) {
+                    listen((ServerLevel)level());
+                    return;
+                }
+                gun.equip(holstered);
+                holstered=ItemStack.EMPTY;
+                knifeTarget=null;
+            }
             MatchSupply.tick(getMainHandItem());
             var w=(net.minecraft.server.level.ServerLevel)level();
             if(!RoundDemo.botCombat()) {hold("paused");setDeltaMovement(Vec3.ZERO);return;}
@@ -1233,12 +1798,27 @@ public final class Guards {
             }
             if(planted || (guardSpot!=null && distanceToSqr(guardSpot)<4 && dropped==null)) guardSpot=null;
             boolean carrier=t && canPlant && RoundLoot.current(pack) && !planted;
+            boolean urgent=carrier && (result || RoundClock.PLAY-RoundUtility.now()<C4Item.PLANT_TICKS+60);
+            if(urgent && (progress>0 || atTargetSite()) && RoundClock.PLAY-RoundUtility.now()<=C4Item.PLANT_TICKS-progress+10) {
+                plant(w,result);
+                return;
+            }
             boolean recovery=t && dropped!=null && runner(dropped.position(),true)==this;
             boolean guard=!result && !t && guardSpot!=null && tickCount<guardUntil && runner(guardSpot,false)==this;
+            if(!t && !planted && !result && scoutUntil>0) {
+                if(focus!=null) scoutUntil=0;
+                else if(RoundUtility.now()>=scoutUntil) {
+                    changeSite();
+                    supporting=false;
+                    scoutUntil=0;
+                    clue=null;
+                }
+            }
             boolean retake=!result && !t && planted && retaking();
+            LivingEntity threat=retake?defuseThreat():null;
             if(retake && closeToBomb()) {
                 int need=(loadout.kit()?HoldClock.KIT_DURATION:HoldClock.DURATION)-progress;
-                if(BotTactics.defuseSafe(seesEnemy(w),DemoC4.ticksLeft(),need)) {
+                if(commit(DemoC4.ticksLeft()-1,need,threat)) {
                     if(waitForPeek()) {
                         hold("bait");
                         if(tapElapsed()>=0) {
@@ -1257,6 +1837,11 @@ public final class Guards {
                     return;
                 }
             }
+            if(retake && threat!=null) {
+                if(progress>0) defuser=null;
+                retake=false;
+            }
+            else if(retake && RoundUtility.now()<smokeRecovery) {hold("throw");return;}
             // Leaving the hold to fight must break the CT channel before any shot.
             if(!t) progress=0;
             if(alertAt!=null && tickCount<alertUntil)
@@ -1280,6 +1865,7 @@ public final class Guards {
                     boolean here=BotRules.guarding(site,alternateSite,pos);
                     if(here || BotRules.guarding(alternateSite,site,pos)) {
                         (t?seenByT:seenByCT).see(p.getUUID(),here==siteB);
+                        if(t) command.seen(p.getUUID(),here==siteB,RoundUtility.now());
                         if(!t && tickCount-liveStart<=400) seenByCT.earlyContact();
                     }
                 }
@@ -1314,6 +1900,14 @@ public final class Guards {
                 }
                 seen=0;focus=null;
             }
+            if(!result) {
+                utility.observe(p,tickCount<until?clue:null);
+                if(p==null && progress==0 && !recovery && !retake && !urgent && !(carrier && atTargetSite())) {
+                    if(utility.avoidFlash(this,skill)) {hold("turn-flash");return;}
+                    if(utility.deny(this)) {hold("deny");return;}
+                    if(utility.coverBreach(this)) {hold("cover");return;}
+                }
+            }
             if(p==null && !result && planted && challengeTap()) return;
             Vec3 remembered=null;
             if(p==null && lastEnemy!=null && lastVisible!=null && tickCount-lastEnemyHidden<=60) {
@@ -1323,7 +1917,7 @@ public final class Guards {
                         && !lastHuman.isSpectator() && RoundDemo.inPlay(lastHuman))
                         || (lastBot!=null && lastBot.isAlive())) remembered=lastVisible;
             }
-            if(p==null && !retake && !recovery && !(carrier && atTargetSite()) && (remembered==null || tickCount-lastEnemyHidden>=16)
+            if(p==null && !retake && !recovery && !urgent && !(carrier && atTargetSite()) && (remembered==null || tickCount-lastEnemyHidden>=16)
                     && RoundDemo.botPlay() && RoundUtility.now()>=flashUntil && RoundUtility.now()>=swingEnd
                     && progress==0
                     && utility.act(this,remembered,skill)) {
@@ -1331,17 +1925,26 @@ public final class Guards {
                 return;
             }
             if(p!=null) {
-                var aim=gun.track(p,skill);
-                if(skill==3) getLookControl().setLookAt(p,180,180);
+                if(!result && !planted && !carrier && !recovery && !guard && !supporting && startKnife(p)) return;
+                var aim=gun.track(p,visiblePoints.get(p),skill);
+                if(skill==3) getLookControl().setLookAt(aim.x,aim.y,aim.z,180,180);
                 else getLookControl().setLookAt(aim.x,aim.y,aim.z,
                         turnYaw(7+skill*3),turnPitch(9+skill*2));
-                if(recovery && range>144) travel("recover",dropped.position(),1.42);
+                boolean opening=tickCount<reloadUntil && reloadAt!=null && reloadAt.distanceToSqr(p.position())<25;
+                double pressure=BotContact.pressure(aggression(),getHealth()/getMaxHealth(),
+                        RoundDemo.survivors(t),RoundDemo.survivors(!t),opening);
+                if(boost!=null && boost.raised()) hold("fight");
+                else if(recovery && range>144) travel("recover",dropped.position(),1.42);
                 else if(retake && !saving) travel("retake",DemoC4.center(),1.4);
                 else if(!planted && !carrier && !guard && !recovery && peek!=null
                         && RoundUtility.now()>=swingAt && RoundUtility.now()<swingEnd
                         && !RoundUtility.burning(peek) && distanceToSqr(peek)>.7) travel("double-peek",peek,1.32);
-                else if(range>144 && range<chaseLimit() && !guard && !carrier && !planted && !supporting && (t || !entered && runner(p.position(),false)==this))
-                    travel("contact",p.position(),1.1);
+                else if(!carrier && !recovery && changeAngle(aim,pressure)) {
+                    // Keep firing while changing angle.
+                } else if(pressure>-.35 && tickCount>=coverUntil && range>(opening?36:144)
+                        && range<(opening?24*24:chaseLimit()) && !guard && !carrier && !planted && !supporting
+                        && (t || !entered && runner(p.position(),false)==this))
+                    travel("contact",p.position(),1.1+.24*pressure);
                 else hold("fight");
                 if((skill==3 || seen>=reactionTicks && BotRules.linedUp(facing(p))) && --cooldown<=0)
                     cooldown=gun.fire(aim,skill);
@@ -1364,19 +1967,20 @@ public final class Guards {
                 return;
             }
             if(retake && saveWeapon()) return;
-            if(retake) {travel("retake",DemoC4.center(),1.42);return;}
-            if(planted) {watch(DemoC4.center(),true);return;}
+            if(retake) {returnToBomb();return;}
+            if(planted) {
+                watch(DemoC4.center(),true);
+                if(!t && (defuser!=null || Defuse.humanWorking()) && "protect".equals(task)
+                        && getNavigation().isDone()) {
+                    var lane=clue!=null && tickCount<until?clue:entry;
+                    if(lane!=null) lookAtLane(lane);
+                }
+                return;
+            }
             if(carrier) {
-                if(!RoundDemo.resultPhase() && progress==0 && Shop.weaponValue(loadout.primary())==0 && !RoundDemo.atSite(blockPosition())
+                if(!urgent && progress==0 && Shop.weaponValue(loadout.primary())==0 && !RoundDemo.atSite(blockPosition())
                         && scavenge()) return;
-                if(atTargetSite()) {
-                    hold("plant");
-                    if(progress==0) {
-                        ObjectiveAction.start(this);
-                        C4Sound.plant(w,position());
-                    }
-                    if(++progress>=C4Item.PLANT_TICKS) DemoC4.plant(w,key,position().add(0,.5,0),DemoC4.DEFAULT_SECONDS);
-                } else {progress=0;travel("plant-route",goal,1.4);}
+                plant(w,result);
                 return;
             }
             if(t) progress=0;
@@ -1407,19 +2011,15 @@ public final class Guards {
             if(clue!=null && tickCount<until)
                 getLookControl().setLookAt(clue.x,getEyeY(),clue.z,turnYaw(16),turnPitch(14));
             else clue=null;
+            if(!t && !guard && dropped==null && probe(RoundUtility.now())) return;
             if(t && dropped==null && (clue==null || tickCount>=until)) {
                 int now=RoundUtility.now();
                 if(openingMove(now)) return;
-                if(goal!=null && !flashCalled && distanceToSqr(goal)>100 && distanceToSqr(goal)<24*24
-                        && now%12==0 && nearbySupport()!=null && loadout.utilities().contains(UtilityItem.Kind.FLASH)) {
-                    if(utility.setup(this,UtilityItem.Kind.FLASH,goal.add(0,1,0))) {
-                        flashCalled=true;hold("setup-flash");return;
-                    }
-                }
+                if(entry(now,false)) return;
                 if(clearSite(now)) return;
             }
             if(scavenge()) return;
-            if(t && (escort || dropped!=null || countAlive(true)<=2)) {
+            if(t && (escort || dropped!=null || RoundDemo.survivors(true)<=2 && !pointMan)) {
                 for(var mate:live.values()) if(mate.isAlive() && RoundLoot.current(mate.pack)) {
                     patrol(mate.position(),10,"escort");return;
                 }

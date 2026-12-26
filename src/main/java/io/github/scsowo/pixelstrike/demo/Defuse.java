@@ -74,6 +74,10 @@ public final class Defuse {
     }
 
     static boolean working(ServerPlayer p) { return owner==p && clock.active(); }
+    static boolean humanWorking() {return owner!=null && clock.active() && valid(owner);}
+    static boolean humanCanFinish(int ticks) {
+        return humanWorking() && ticks>clock.duration()-clock.progress();
+    }
 
     private static void release() {
         owner = null;

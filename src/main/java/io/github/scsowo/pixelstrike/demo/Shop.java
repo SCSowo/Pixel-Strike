@@ -291,7 +291,7 @@ public final class Shop {
         }
         products.add(new Product("gear","vest",650,"",new ItemStack(Items.IRON_CHESTPLATE)));
         products.add(new Product("gear","full",1000,"",new ItemStack(Items.IRON_HELMET)));
-        products.add(new Product("gear","kit",400,"CT",new ItemStack(Items.SHEARS)));
+        products.add(new Product("gear","kit",BotMarket.KIT_PRICE,"CT",new ItemStack(Items.SHEARS)));
         for(var kind:UtilityItem.Kind.values())
             products.add(new Product("gear",kind.key,kind.price,"",kind.stack()));
     }
@@ -342,13 +342,80 @@ public final class Shop {
         var gun=findGun(gunKey(stack));
         return gun!=null && allowed.contains(gun.key) && pool.accepts(gun.team,gun.group);
     }
-    private static ItemStack buyFromPool(Wallet w,boolean t,Pool pool) {
+    private static List<BotMarket.Gun> offers(boolean t,boolean pistol,ItemStack current) {
+        var pool=Pool.of(t,pistol);
         var allowed=catalogData.pool(pool);
-        var options=products.stream().filter(g->pool.accepts(g.team,g.group)
-                && allowed.contains(g.key) && g.price<=w.cash).toList();
-        if(options.isEmpty()) return ItemStack.EMPTY;
-        var chosen=options.get(java.util.concurrent.ThreadLocalRandom.current().nextInt(options.size()));
-        return order(w,t,chosen.key,pool.pistol && chosen.key.equals(t?"glock_17":"m1911"));
+        String held=gunKey(current);
+        if(!current.isEmpty() && (!pistol || allowed.contains(held)
+                || allowed.isEmpty() && !held.equals(t?"glock_17":"m1911"))) return List.of();
+        return products.stream().filter(g->pool.accepts(g.team,g.group) && !g.key.equals(held)
+                && (allowed.isEmpty() || allowed.contains(g.key)))
+                .map(g->new BotMarket.Gun(g.key,g.price,g.group.equals("rifles"))).toList();
+    }
+
+    static BotMarket.Stock stock(ServerLevel level,Map<UUID,Boolean> teams,UUID self,boolean t) {
+        int kits=0,smoke=0,flash=0,rifles=0,snipers=0;
+        for(var entry:teams.entrySet()) {
+            var id=entry.getKey();
+            if(id.equals(self) || entry.getValue()!=t) continue;
+            var saved=bots.get(id);
+            if(saved!=null) {
+                if(saved.kit) kits++;
+                if(saved.utilities.contains(Kind.SMOKE)) smoke++;
+                if(saved.utilities.contains(Kind.FLASH)) flash++;
+                if(!saved.primary.isEmpty()) rifles++;
+                if(gunKey(saved.primary).contains("awp")) snipers++;
+            } else if(level!=null && level.getPlayerByUUID(id) instanceof ServerPlayer mate) {
+                for(var s:mate.getInventory().items) {
+                    if(s.is(Items.SHEARS)) kits++;
+                    if(s.getItem() instanceof UtilityItem u) {
+                        if(u.kind==Kind.SMOKE) smoke++;
+                        if(u.kind==Kind.FLASH) flash++;
+                    }
+                    if(RoundLoot.gun(s) && !sidearm(s)) {
+                        rifles++;
+                        if(gunKey(s).contains("awp")) snipers++;
+                    }
+                }
+            }
+        }
+        return new BotMarket.Stock(kits,smoke,flash,rifles,snipers);
+    }
+    // After initial equipment is issued. Only bots pay, one order per donor and no refund receipt.
+    static void shareWeapons(List<Guards.Guard> side,BotTactics.Buy plan) {
+        if(side.isEmpty() || (plan!=BotTactics.Buy.FULL && plan!=BotTactics.Buy.FORCE)) return;
+        boolean t=side.get(0).t;
+        var pool=Pool.of(t,false);
+        var allowed=catalogData.pool(pool);
+        var need=new ArrayList<net.minecraft.world.entity.LivingEntity>();
+        for(var p:((ServerLevel)side.get(0).level()).players()) {
+            if(!RoundDemo.participant(p) || RoundDemo.attacker(p)!=t || !p.isAlive()
+                    || p.getInventory().getFreeSlot()<0 || !accounts.containsKey(p.getUUID())) continue;
+            if(p.getInventory().items.stream().noneMatch(s->RoundLoot.gun(s) && !sidearm(s))) need.add(p);
+        }
+        for(var mate:side) if(mate.loadout.primary().isEmpty()) need.add(mate);
+        need.sort(Comparator.comparingInt(e->accounts.get(e.getUUID()).cash));
+        for(var donor:side) {
+            if(need.isEmpty() || donor.loadout.primary().isEmpty()) continue;
+            var payer=accounts.get(donor.key);
+            int budget=BotCommand.giftBudget(payer.cash,accounts.get(need.get(0).getUUID()).cash,plan);
+            if(budget<=0) continue;
+            var choice=products.stream().filter(v->pool.accepts(v.team,v.group) && v.price>0 && v.price<=budget
+                    && (allowed.isEmpty() || allowed.contains(v.key))).max(Comparator.comparingInt(Product::price));
+            if(choice.isEmpty()) continue;
+            var receiver=need.remove(0);
+            var gun=order(payer,t,choice.get().key,false);
+            if(gun.isEmpty()) continue;
+            MatchSupply.refill(gun,half);
+            if(receiver instanceof Guards.Guard mate) {
+                exchange(mate,gun);
+                mate.gun.equip(gun);
+            } else if(receiver instanceof ServerPlayer p) {
+                p.getInventory().setItem(p.getInventory().getFreeSlot(),gun);
+                RoundLoot.arrange(p);
+                p.inventoryMenu.broadcastChanges();
+            }
+        }
     }
     static BotLoadout equipBot(UUID id,boolean t) {
         return equipBot(id,t,BotTactics.Buy.FULL);
@@ -379,43 +446,24 @@ public final class Shop {
         var a=armor.computeIfAbsent(id,k->new KitRules.Armor());
         var primary=old==null?ItemStack.EMPTY:old.primary;
         var pistol=old==null?order(w,t,t?"glock_17":"m1911",true):old.pistol;
-        int role=Guards.number(id)%5;
-        var job=Guards.role(id);
-        var main=Pool.of(t,false);
-        var secondary=Pool.of(t,true);
-        if(primary.isEmpty() && !catalogData.pool(main).isEmpty()) {
-            primary=buyFromPool(w,t,main);
-        } else if(primary.isEmpty()) {
-            // Hidden job preference only: economy, gun pools and the team still decide.
-            String[] choices=switch(job) {
-                case SNIPER -> new String[]{"ai_awp","m700",t?"ak47":"m4a1","p90","hk_mp5a5","ump45"};
-                case ENTRY -> new String[]{"p90","hk_mp5a5",t?"ak47":"m4a1","ump45"};
-                case LURKER -> new String[]{"m700",t?"ak47":"m4a1","ump45"};
-                case RIFLE -> new String[]{role==0 && w.cash>=5750?"ai_awp":t?"ak47":role==3?"aug":"m4a1",
-                        role==2?"p90":"hk_mp5a5","ump45"};
-            };
-            for(String key:choices) {
-                primary=order(w,t,key,false);
-                if(!primary.isEmpty()) break;
-            }
+        boolean kit=!t && old!=null && old.kit;
+        var utilities=old==null?EnumSet.noneOf(Kind.class):old.utilities.clone();
+        var buyer=new BotMarket.Buyer(t,Guards.role(id),plan,Guards.style(),budget,!primary.isEmpty(),kit,
+                a,utilities,RoundDemo.stock(id,t));
+        var choice=BotMarket.choose(buyer,offers(t,false,primary),offers(t,true,pistol),
+                java.util.concurrent.ThreadLocalRandom.current());
+        if(!choice.primary().isEmpty()) primary=order(w,t,choice.primary(),false);
+        if(!choice.pistol().isEmpty()) {
+            var backup=order(w,t,choice.pistol(),false);
+            if(!backup.isEmpty()) pistol=backup;
         }
-        if(!catalogData.pool(secondary).isEmpty()) {
-            // Keep the free starter as a fallback, never hand out a paid pistol for free.
-            if(old==null || !catalogData.pool(secondary).contains(gunKey(pistol))) {
-                var choice=buyFromPool(w,t,secondary);
-                if(!choice.isEmpty()) pistol=choice;
-            }
-        } else if(primary.isEmpty() && role%2==0 && (old==null || w.cash>=700)) {
-            var upgrade=order(w,t,role==2?"cz75":"deagle",false);
-            if(!upgrade.isEmpty()) pistol=upgrade;
+        if(choice.armor()>0) {
+            boolean full=choice.armor()==2;
+            w.credit(-a.price(full));
+            a.equip(full);
         }
-        for(boolean full:new boolean[]{true,false}) {
-            int price=a.price(full);
-            if(price>0 && w.cash>=price) {w.credit(-price); a.equip(full);break;}
-        }
-        boolean kit=!t && (old!=null && old.kit || !order(w,false,"kit",false).isEmpty());
-        var utilities=old==null?EnumSet.noneOf(Kind.class):old.utilities;
-        BotUtility.buy(w,utilities,Guards.number(id));
+        if(choice.kit()) kit=!order(w,false,"kit",false).isEmpty();
+        BotUtility.buy(w,utilities,choice.utilities());
         MatchSupply.refill(primary,half);
         MatchSupply.refill(pistol,half);
         var result=new BotLoadout(primary,pistol,kit,utilities);

@@ -37,17 +37,32 @@ final class BotGun {
         try { if(!failed) draw(); }
         catch(ReflectiveOperationException | RuntimeException e) {fail(e);}
     }
+    // Queried only for a potential backstab. Unknown TaCZ states keep the current weapon out.
+    boolean canHolster() {
+        if(failed || bot.tickCount-lastShot<20 || !RoundLoot.gun(bot.getMainHandItem())) return false;
+        try {
+            var op=draw.getDeclaringClass();
+            var state=op.getMethod("getSynReloadState").invoke(bot);
+            var type=state.getClass().getMethod("getStateType").invoke(state);
+            return type instanceof Enum<?> phase && phase.name().equals("NOT_RELOADING")
+                    && Boolean.FALSE.equals(op.getMethod("getSynIsBolting").invoke(bot))
+                    && (long)op.getMethod("getSynDrawCoolDown").invoke(bot)<=0
+                    && (long)op.getMethod("getSynShootCoolDown").invoke(bot)<=0;
+        } catch(ReflectiveOperationException | RuntimeException | LinkageError e) {return false;}
+    }
     private LivingEntity tracked;
     private Vec3 aim;
     private int trackedAt, burst, lastShot;
 
-    Vec3 track(LivingEntity target,int skill) {
-        if(skill==3) return target.getEyePosition();
-        var point=target.position().add(0,target.getBbHeight()*.65,0);
+    Vec3 track(LivingEntity target,Vec3 point,int skill) {
+        if(skill==3) return point;
         if(target!=tracked || bot.tickCount-trackedAt>1) {
             tracked=target;
             aim=point;
-        } else aim=aim.lerp(point,.42+.16*skill);
+        } else {
+            var smooth=aim.lerp(point,.42+.16*skill);
+            aim=bot.visiblePoint(smooth)?smooth:point;
+        }
         trackedAt=bot.tickCount;
         return aim;
     }
@@ -72,10 +87,13 @@ final class BotGun {
         var rng=bot.getRandom();
         if(bot.tickCount-lastShot>=10) burst=0;
         double climb=waitAim?Math.min(4,burst)*(.34-.1*skill):0;
-        float pitch=(float)(-Math.toDegrees(Math.atan2(v.y,v.horizontalDistance()))-climb+rng.nextGaussian()*spread);
-        float yaw=(float)(Math.toDegrees(Math.atan2(-v.x,v.z))+rng.nextGaussian()*spread);
-        // Wait for LookControl to finish acquiring the target, including vertical aim.
-        if(waitAim && !BotAngles.aligned(bot.getYHeadRot(),bot.getXRot(),yaw,pitch)) return 1;
+        float targetPitch=(float)-Math.toDegrees(Math.atan2(v.y,v.horizontalDistance()));
+        float targetYaw=(float)Math.toDegrees(Math.atan2(-v.x,v.z));
+        // Test acquisition before sampling dispersion, or poor rolls get silently rerolled.
+        if(waitAim && !BotAngles.aligned(bot.getYHeadRot(),bot.getXRot(),targetYaw,targetPitch)) return 1;
+        float pitch=(float)(targetPitch-climb+rng.nextGaussian()*spread);
+        float yaw=(float)(targetYaw+rng.nextGaussian()*spread);
+        if(bot.friendlyInLine(v) || bot.friendlyInLine(Vec3.directionFromRotation(pitch,yaw).scale(v.length()))) return 2;
         bot.setXRot(pitch);
         bot.setYRot(yaw);
         bot.setYHeadRot(yaw);
@@ -98,7 +116,11 @@ final class BotGun {
                 case "NOT_DRAW" -> draw();
                 case "NO_AMMO" -> {
                     var gun=bot.getMainHandItem();
-                    if(gun.getOrCreateTag().getInt("DummyAmmo")>0) {reload.invoke(bot); bot.reloads++;}
+                    if(gun.getOrCreateTag().getInt("DummyAmmo")>0) {
+                        reload.invoke(bot);
+                        bot.reloads++;
+                        Guards.reload(bot,bot.t);
+                    }
                     else if(gun==bot.loadout.primary() && !bot.loadout.pistol().isEmpty()) {
                         bot.setItemSlot(EquipmentSlot.MAINHAND,bot.loadout.pistol()); draw();
                     }

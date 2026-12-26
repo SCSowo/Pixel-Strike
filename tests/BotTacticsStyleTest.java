@@ -44,21 +44,19 @@ public class BotTacticsStyleTest {
         assert stalled<Double.MAX_VALUE && stalled>BotTactics.defuseCost(6,false,false,false,false);
         assert BotTactics.defuseCost(3,false,true,true,false)==BotTactics.defuseCost(3,false,false,true,false);
 
-        // A visible enemy always blocks defusing.
-        assert BotTactics.defuseSafe(false, 800, 200);
-        assert BotTactics.defuseSafe(false, 100, 200);
-        assert !BotTactics.defuseSafe(true, 400, 200);
-        assert !BotTactics.defuseSafe(true, 200, 200);
-        assert !BotTactics.defuseSafe(true, 150, 200);
+        // An exposed CT may finish under actual cover with no time to clear a distant angle.
+        assert BotTactics.defuseSafe(Double.POSITIVE_INFINITY,200,200,0,false);
+        assert !BotTactics.defuseSafe(Double.POSITIVE_INFINITY,199,200,0,false);
+        assert !BotTactics.defuseSafe(12,400,200,0,true);
+        assert !BotTactics.defuseSafe(12,200,200,0,false);
+        assert BotTactics.defuseSafe(12,200,200,0,true);
+        assert BotTactics.defuseSafe(12,100,12,88,true);
+        assert !BotTactics.defuseSafe(6,12,12,88,true);
+        assert !BotTactics.defuseSafe(12,11,12,88,true);
 
         // deterministic across calls
         int hash = "AI test".hashCode();
         assert BotTactics.personality(hash) == BotTactics.personality(hash);
-
-        // rotation chance follows temperament and stays inside a sane range
-        assert BotTactics.reinforceChance(1f) > BotTactics.reinforceChance(0f);
-        assert BotTactics.reinforceChance(-1f) < BotTactics.reinforceChance(0f);
-        assert BotTactics.reinforceChance(1e6f) <= 100 && BotTactics.reinforceChance(-1e6f) >= 0;
 
         // heard gun kind changes how the bot leaves cover
         assert BotTactics.maneuver(BotTactics.GunKind.SNIPER, 0f, 75) == BotTactics.Maneuver.NONE;

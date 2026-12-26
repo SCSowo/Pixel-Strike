@@ -87,7 +87,8 @@ final class WatchFrame {
             }
             boolean pistol=kit.primary().isEmpty() || !kit.pistol().isEmpty() && bot.getMainHandItem()==kit.pistol();
             boolean planting=bot.t && bot.progress>0 && !bot.pack.isEmpty();
-            bar.putInt("selected",planting?OBJECTIVE_SLOT:pistol?PISTOL_SLOT:PRIMARY_SLOT);
+            boolean knife=RoundLoot.matchKnife(bot.getMainHandItem());
+            bar.putInt("selected",planting?OBJECTIVE_SLOT:knife?KNIFE_SLOT:pistol?PISTOL_SLOT:PRIMARY_SLOT);
         }
         return bar;
     }

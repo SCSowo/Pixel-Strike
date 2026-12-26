@@ -828,6 +828,7 @@ public final class RoundDemo {
         return begin() ? "close" : "spawn_short";
     }
 
+    static BotMarket.Stock stock(UUID id,boolean t) {return Shop.stock(level,teams,id,t);}
     private static ServerPlayer player(UUID id) {
         return level.getServer().getPlayerList().getPlayer(id);
     }
@@ -918,8 +919,8 @@ public final class RoundDemo {
         Guards.assignRoles(teams);
         for(var id:Guards.ids) Guards.spawn(level,id,teams.get(id),spawns.get(id),arena,names.get(id));
         RoundLoot.start(level);
-        Guards.deploy(level,clock.tScore>=RoundClock.TARGET-1 || clock.ctScore>=RoundClock.TARGET-1);
         for(var p:level.players()) if(enrolled(p)) Shop.prepare(p);
+        Guards.deploy(level,clock.tScore>=RoundClock.TARGET-1 || clock.ctScore>=RoundClock.TARGET-1);
         Shop.syncAll(level);
         syncRadar();
         return true;
@@ -1255,8 +1256,10 @@ public final class RoundDemo {
                 WatchFrame.send(viewer,subject,true,false);
         }
         if(level.getGameTime()%5==0) broadcastView();
+        BotChunks.tick(level);
         if (paused()) { pauseTick(); return; }
         RoundUtility.tick(level);
+        if(clock.phase==LIVE && !solo) Guards.direct(level,clock.remaining);
         BehaviorLog.sample(level,clock);
         int t=0,ct=0;
         boolean ready=true;

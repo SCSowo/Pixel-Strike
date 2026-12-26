@@ -12,6 +12,7 @@ import net.minecraft.world.level.pathfinder.*;
 
 /** Extend the walking graph only at ladders. The normal path finder chooses between stairs and rungs. */
 final class GuardNavigation extends GroundPathNavigation {
+    private int waited;
     GuardNavigation(Mob mob,Level level) {super(mob,level);}
 
     private static boolean rung(BlockGetter world,BlockPos p) {
@@ -79,6 +80,13 @@ final class GuardNavigation extends GroundPathNavigation {
                 return;
             }
         }
+        if(!isDone() && mob instanceof Guards.Guard guard && mob.onGround() && !mob.onClimbable()
+                && guard.yieldToMate(path.getNextEntityPos(mob),rung(level,path.getNextNodePos()))) {
+            if(++waited<=12) {
+                mob.getMoveControl().setWantedPosition(mob.getX(),mob.getY(),mob.getZ(),0);
+                return;
+            }
+        } else waited=0;
         if(!isDone() && climb()) return;
         super.tick();
     }

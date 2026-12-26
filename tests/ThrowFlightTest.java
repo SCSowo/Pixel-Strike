@@ -50,6 +50,19 @@ public class ThrowFlightTest {
         var wall=new ThrowFlight(SMOKE,Vec3.ZERO,aim,(a,b)->
                 new BlockHitResult(aim.scale(.75),Direction.NORTH,BlockPos.ZERO,false),p->p.getZ()<1,p->false);
         assert wall.advance()==FLYING && wall.impact() && wall.velocity.z<0;
+        var bank=new ThrowFlight(FLASH,Vec3.ZERO,aim,(a,b)->b.z>2
+                ?new BlockHitResult(a.lerp(b,(2-a.z)/(b.z-a.z)),Direction.NORTH,BlockPos.ZERO,false)
+                :clear(a,b),p->true,p->false);
+        var plan=bank.preview();
+        assert plan.banked() && plan.ticks()==FLASH.fuse;
+        assert bank.age==0 && bank.position().equals(Vec3.ZERO);
+        for(int i=0;i<FLASH.fuse-5;i++) assert bank.advance()==FLYING;
+        assert bank.position().equals(plan.approach());
+        var incoming=bank.preview();
+        assert incoming.ticks()==5 && incoming.end().equals(plan.end());
+        assert bank.age==FLASH.fuse-5;
+        while(bank.advance()==FLYING) {}
+        assert bank.position().equals(incoming.end());
         assert wall.normal().equals(new Vec3(0,0,-1));
         var lost=new ThrowFlight(FLASH,Vec3.ZERO,aim,ThrowFlightTest::clear,p->p.getZ()<1,p->false);
         assert lost.predictedEnd()==null && lost.age==0;

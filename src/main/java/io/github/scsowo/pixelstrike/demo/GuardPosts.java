@@ -43,14 +43,14 @@ final class GuardPosts {
                 ClipContext.Fluid.NONE,bot)).getType()==HitResult.Type.MISS;
     }
 
-    private static int walls(Mob bot,Vec3 feet) {
+    static int walls(Mob bot,Vec3 feet) {
         var chest=feet.add(0,1.05,0);
         boolean x=!clear(bot,chest,chest.add(-1.7,0,0)) || !clear(bot,chest,chest.add(1.7,0,0));
         boolean z=!clear(bot,chest,chest.add(0,0,-1.7)) || !clear(bot,chest,chest.add(0,0,1.7));
         return (x?1:0)+(z?1:0);
     }
 
-    private static Vec3 stand(Mob bot,BlockPos base,int[] bounds) {
+    static Vec3 stand(Mob bot,BlockPos base,int[] bounds) {
         var level=(ServerLevel)bot.level();
         if(!level.hasChunkAt(base) || bounds.length>0 && !Arena.inside(bounds,base,true)
                 || !level.getWorldBorder().isWithinBounds(base)) return null;
@@ -98,6 +98,7 @@ final class GuardPosts {
         var opening=entry==null?null:entry.add(0,1.48,0);
         var deeper=opening==null?null:opening.add(entry.subtract(target).multiply(1,0,1).normalize().scale(4));
         var partners=new ArrayList<Vec3>();
+        boolean offAngle=!planted && !bot.t && !occupied.isEmpty() && bot.getRandom().nextInt(5)==0;
         if(opening!=null) for(var mate:occupied)
             if(mate.distanceToSqr(target)<16*16 && visible(bot,mate,opening)) partners.add(mate);
         for(int x=-max;x<=max;x++) for(int z=-max;z<=max;z++) {
@@ -114,6 +115,10 @@ final class GuardPosts {
             int cover=walls(bot,feet);
             boolean seesSite=visible(bot,feet,target);
             double score=BotRules.postScore(seesSite,cover,Math.sqrt(spacing),Math.sqrt(r2),planted);
+            if(offAngle && seesSite && cover>0 && opening!=null && visible(bot,feet,opening)) {
+                var sight=opening.subtract(target).multiply(1,0,1).normalize();
+                if(Math.abs(sight.dot(feet.subtract(target).multiply(1,0,1).normalize()))<.48) score+=10;
+            }
             if(bot.role==BotTactics.Role.SNIPER && seesSite) score+=Math.sqrt(r2)*0.9;
             if(seesSite && opening!=null && visible(bot,feet,opening)) {
                 double angle=0;

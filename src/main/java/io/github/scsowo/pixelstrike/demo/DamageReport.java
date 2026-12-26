@@ -43,6 +43,7 @@ final class DamageReport {
         if(damage.getEntity() instanceof Guards.Guard g && g.getMainHandItem().hasTag()) weapon=g.getMainHandItem().getTag().getString("GunId");
         if(from==null && DemoC4.isActive() && weapon.equals("explosion")) weapon="C4";
         if(damage instanceof RoundUtility.Damage hit) weapon=hit.kind.key;
+        else if(KnifeCombat.knifeDamage(damage)) weapon="knife";
         else if(shot!=null) weapon=shot.gun;
         else if(from!=null) {
             var held=from.getMainHandItem();

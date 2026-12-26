@@ -14,6 +14,17 @@ final class TaczRoundEvents {
     }
     static void register() {
         try {
+            var type=event("common.GunReloadEvent");
+            var entity=type.getMethod("getEntity");
+            MinecraftForge.EVENT_BUS.addListener(EventPriority.LOWEST,false,type,e -> {
+                try {
+                    if(entity.invoke(e) instanceof ServerPlayer p && RoundDemo.botPlay()
+                            && RoundDemo.participant(p) && RoundDemo.inPlay(p))
+                        Guards.reload(p,RoundDemo.attacker(p));
+                } catch(ReflectiveOperationException ex) {PixelStrike.LOGGER.warn("Reload sound hook failed",ex);}
+            });
+        } catch(ReflectiveOperationException | LinkageError ex) {PixelStrike.LOGGER.warn("No TaCZ reload event",ex);}
+        try {
             var type=event("server.AmmoHitBlockEvent");
             var ammo=type.getMethod("getAmmo");
             var hit=type.getMethod("getHitResult");

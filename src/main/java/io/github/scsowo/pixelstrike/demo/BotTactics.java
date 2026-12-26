@@ -62,8 +62,9 @@ final class BotTactics {
     }
     static Route select(Style style,int count,boolean both,int roll) {
         if(!both || count<3) return Route.DIRECT;
-        if(style==Style.FAST && roll<30) return Route.DIRECT;
-        if(style==Style.CONTROL && roll>=80) return Route.DEFAULT;
+        // Bias the distribution without cutting off a route at either end of the roll.
+        if(style==Style.FAST) return roll<30?Route.DIRECT:attack(count,true,(roll-30)*100/70);
+        if(style==Style.CONTROL) return roll>=75?Route.DEFAULT:attack(count,true,roll*100/75);
         return attack(count,both,roll);
     }
     private Side last=Side.NONE,prior=Side.NONE;
@@ -165,14 +166,12 @@ final class BotTactics {
         };
     }
 
-    /** A visible live enemy always blocks defusing; bots never wait for a last-second attempt. */
-    static boolean defuseSafe(boolean visible,int remaining,int need) {
-        return !visible;
-    }
-
-    /** Rotating defenders bend toward aggression instead of a flat 75% dice roll. */
-    static int reinforceChance(float aggression) {
-        return (int)Math.round(75+20f*Math.max(-1f,Math.min(1f,aggression)));
+    /** The caller supplies ticks available for work, excluding the detonation tick. */
+    static boolean defuseSafe(double threat,int available,int need,int progress,boolean covered) {
+        if(available<need) return false;
+        if(threat==Double.POSITIVE_INFINITY) return true;
+        if(threat<=6 || !covered) return false;
+        return available-need<=20 || progress>0 && need<=12;
     }
 
     /** What kind of gun the enemy was last heard firing. */
