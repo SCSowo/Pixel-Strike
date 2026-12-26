@@ -171,16 +171,29 @@ public final class RoundDemo {
     public static void describeSurrender(ServerPlayer p,CompoundTag menu) {
         if(!voter(p)) return;
         var vote=ballot(attacker(p));
-        var online=voters(attacker(p));
-        var now=level.getGameTime();
-        vote.update(online,now);
+        var view=vote.view(p.getUUID(),level.getGameTime());
         menu.putInt("surrenderId",vote.revision());
-        menu.putInt("surrenderNeed",SurrenderVote.required(online.size()));
-        if(vote.active()) {
-            menu.putInt("surrenderTime",ObjectiveTime.seconds(vote.remaining(now)));
-            menu.putInt("surrenderYes",vote.yes());
-            menu.putBoolean("surrenderVoted",vote.voted(p.getUUID()));
+        menu.putInt("surrenderNeed",view==null?SurrenderVote.required(voters(attacker(p)).size()):view.need());
+        if(view!=null) {
+            menu.putInt("surrenderTime",ObjectiveTime.seconds(view.ticks()));
+            menu.putInt("surrenderYes",view.yes());
+            menu.putBoolean("surrenderVoted",view.voted());
         }
+    }
+
+    private static void surrenderHud(ServerPlayer p,CompoundTag tag) {
+        if(!(teamA.active() || teamB.active()) || !voter(p)) return;
+        var view=ballot(attacker(p)).view(p.getUUID(),level.getGameTime());
+        if(view==null) return;
+        var hud=new CompoundTag();
+        hud.putInt("id",view.id());
+        hud.putInt("yes",view.yes());
+        hud.putInt("need",view.need());
+        hud.putInt("total",view.total());
+        hud.putInt("ticks",view.ticks());
+        hud.putBoolean("mine",view.mine());
+        hud.putBoolean("voted",view.voted());
+        tag.put("surrender",hud);
     }
 
     public static void surrender(ServerPlayer p,int revision,String action) {
@@ -191,11 +204,16 @@ public final class RoundDemo {
         long now=level.getGameTime();
         if(!vote.cast(p.getUUID(),online,now,revision,action)) return;
         if(vote.update(online,now)) finishSurrender(attack);
-        else if(action.equals("start")) {
-            var message=Component.translatable("pixelstrike.menu.surrender")
-                    .append("  1 / "+SurrenderVote.required(online.size())+"   ").append(Component.keybind("key.pixelstrike.menu"));
-            for(var mate:level.players()) if(online.contains(mate.getUUID())) mate.displayClientMessage(message,true);
-        }
+        else changed=true;
+    }
+
+    // Disconnects, reconnects and votes mark the next Store sync dirty. Check the
+    // deadline even between regular HUD snapshots so an expired ballot disappears immediately.
+    private static boolean updateSurrender(SurrenderVote vote,boolean attack,long now) {
+        if(!vote.active() || (!changed && now%10!=0 && vote.remaining(now)>0)) return false;
+        if(vote.update(voters(attack),now)) return true;
+        if(!vote.active()) changed=true;
+        return false;
     }
 
     private static void finishSurrender(boolean attack) {
@@ -218,7 +236,7 @@ public final class RoundDemo {
                 p.stopUsingItem();
                 ArenaPackets.send(p,new ArenaPackets.Menu(close));
                 boolean won=clock.won(false,attacker(p));
-                new Notice(ui(won?"match_win":"match_loss"),detail,RoundClock.END,won?Kind.WIN:Kind.LOSS,
+                new Notice(ui(won?"match_win":"match_loss"),won?detail:ui("surrender_loss"),RoundClock.END,won?Kind.WIN:Kind.LOSS,
                         attacker(p)?Team.T:Team.CT,null).send(p);
                 MusicKit.play(p,won?Cue.WIN:Cue.LOSS);
             } else if(watchingArena(p)) {
@@ -465,6 +483,7 @@ public final class RoundDemo {
     }
 
     static void report(ServerPlayer p,CompoundTag tag) {
+        surrenderHud(p,tag);
         if(clock.phase==READY || clock.phase==RESULT || out.contains(p.getUUID()))
             tag.put("report",DamageReport.rows(p.getUUID()));
         if(clock.phase==READY) tag.putBoolean("previous",true);
@@ -1185,8 +1204,8 @@ public final class RoundDemo {
         if(!clock.finished() && (teamA.active() || teamB.active())) {
             boolean sideA=!clock.switched();
             long now=level.getGameTime();
-            if(teamA.active() && teamA.update(voters(sideA),now)) finishSurrender(sideA);
-            else if(teamB.active() && teamB.update(voters(!sideA),now)) finishSurrender(!sideA);
+            if(updateSurrender(teamA,sideA,now)) finishSurrender(sideA);
+            else if(updateSurrender(teamB,!sideA,now)) finishSurrender(!sideA);
         }
         if(botPlay()) for(var id:spawns.keySet()) if(!out.contains(id))
             Director.remember(Guards.isBot(id)?Guards.body(id):player(id));

@@ -7,6 +7,7 @@ import static io.github.scsowo.pixelstrike.client.UiStyle.*;
 
 /** Shared score strip. Only the public scoreboard is needed to count living players. */
 final class MatchHeader {
+    static final int TEAM_CENTER=99;
     private MatchHeader() {}
 
     record Pause(int ticks,int total,String missing) {
@@ -67,12 +68,13 @@ final class MatchHeader {
         ui.text(timer,planted?mid+6:mid,10,planted?48:64,1.45f,true,tint);
         if(pause!=null) pause.draw(ui,mid);
         int round=board.t()+board.ct()+(board.result()?0:1);
-        ui.text(ui.tr("tab.round",round),mid,28,64,.9f,true,MUTED);
+        String caption=board.surrenderedBy()!=0?ui.tr("menu.surrender"):ui.tr("tab.round",round);
+        ui.text(caption,mid,28,64,.9f,true,MUTED);
     }
 
     private static void team(ReviewPanel.Surface ui,int mid,boolean left,boolean attack,int score,int alive,int total) {
         int side=left?-1:1,ink=attack?T:CT;
-        int x=mid+side*99;
+        int x=mid+side*TEAM_CENTER;
         ui.fill(x-35,5,x+35,43,0x25000000|(ink&0xffffff));
         ui.fill(x-35,5,x+35,7,ink);
         ui.outcome(x+side*25,15,attack?'B':'D',.85f);

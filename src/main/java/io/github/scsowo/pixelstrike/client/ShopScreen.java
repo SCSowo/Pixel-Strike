@@ -15,6 +15,7 @@ public final class ShopScreen extends MenuPage {
     private static int delta;
     private static long deltaUntil;
     private static CompoundTag state=new CompoundTag();
+    private static SurrenderHud ballot;
     private static CombatReport report=new CombatReport(state);
     private record Card(int index,String key,int price,ItemStack stack,boolean gun,int col,int row) {}
     private final List<Card> cards=new ArrayList<>();
@@ -46,6 +47,13 @@ public final class ShopScreen extends MenuPage {
     public static boolean enrolled() { return world!=null && world==Minecraft.getInstance().level && !state.isEmpty(); }
     static CompoundTag boardInfo() {return state.getCompound("board");}
     static boolean paused() { return enrolled() && state.getBoolean("paused"); }
+    static SurrenderHud ballot() {
+        return ballot!=null && enrolled() && world.getGameTime()<ballot.expires()?ballot:null;
+    }
+    static int headerHeight() {
+        var vote=ballot();
+        return vote==null?BoardLayout.headerHeight(paused()):vote.bottom(paused());
+    }
     static boolean canOpen() {
         return enrolled() && (state.contains("inBuyZone")?state.getBoolean("inBuyZone"):state.getInt("ticks")>0);
     }
@@ -59,6 +67,7 @@ public final class ShopScreen extends MenuPage {
         }
         world=mc.level;
         state=tag;
+        ballot=world==null?null:SurrenderHud.read(tag,world.getGameTime());
         report=new CombatReport(tag);
         if(enrolled() && journey(mc.screen)) mc.setScreen(null);
         if (mc.screen instanceof ShopScreen screen && !canOpen()) screen.onClose();
@@ -66,7 +75,7 @@ public final class ShopScreen extends MenuPage {
             mc.setScreen(new ShopScreen(tag.getList("items",Tag.TAG_COMPOUND),mc.screen instanceof ArenaScreen));
     }
     static void tick(Minecraft mc) {
-        if (world!=mc.level) { state=new CompoundTag(); report=new CombatReport(state); world=mc.level; }
+        if (world!=mc.level) { state=new CompoundTag(); report=new CombatReport(state); ballot=null; world=mc.level; }
         while (ArenaKeys.BUY.consumeClick()) if (canOpen() && mc.screen==null)
             PixelStrikeNetwork.CHANNEL.sendToServer(new ArenaPackets.Request("shop",0,""));
     }

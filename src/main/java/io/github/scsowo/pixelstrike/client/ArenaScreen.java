@@ -344,8 +344,9 @@ public class ArenaScreen extends MenuPage {
     }
 
     private record Control(String key,int color,Runnable click) {}
-    private void voteSurrender(int revision,String action) {
+    static void voteSurrender(int revision,String action) {
         PixelStrikeNetwork.CHANNEL.sendToServer(new ArenaPackets.Request("surrender",revision,action));
+        if(Minecraft.getInstance().screen instanceof ArenaScreen room) room.onClose();
     }
     private void surrender(GuiGraphics g) {
         int id=n.getInt("surrenderId");

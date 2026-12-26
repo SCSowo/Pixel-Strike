@@ -59,7 +59,7 @@ final class RoundBanner {
         int awardWidth=n.mvp()==null ? w : Math.max(370,w+108);
         float scale=Math.min(1f,(g.guiWidth()-16f)/awardWidth);
         int headerBottom=Math.max(29,g.guiHeight()/7);
-        if(ShopScreen.enrolled()) headerBottom=Math.max(headerBottom,(int)Math.ceil(BoardLayout.headerHeight(ShopScreen.paused())*BoardLayout.playerScale(g.guiWidth(),g.guiHeight()))+4);
+        if(ShopScreen.enrolled()) headerBottom=Math.max(headerBottom,(int)Math.ceil(ShopScreen.headerHeight()*BoardLayout.playerScale(g.guiWidth(),g.guiHeight()))+4);
         var tv=MatchView.broadcastLayout(g);
         if(tv!=null) headerBottom=Math.max(headerBottom,(int)Math.ceil(64*tv.scale())+4);
         if (result) scale=Math.min(scale,(g.guiHeight()/2f-headerBottom-8)/(h+64));

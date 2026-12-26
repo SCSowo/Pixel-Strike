@@ -6,6 +6,8 @@ PixelStrikeNetwork 的 main 通道当前要求两端协议 16。ObjectivePackets
 
 多人投降复用 Request 的 `surrender`，slot 为本队投票轮次，value 为 start、yes 或 no。服务端按发包者所在队伍重新计算在线人数。Menu 未携带 surrenderId 时隐藏入口。投降结算时 MatchBoard 在原有行列表后附加投降队号（1 为 Team A，2 为 Team B）与是否换边，缺省为普通比赛。旧客户端只能读取原比分和胜负提示，不能投票或识别提前结束的回顾。协议号保持 16。
 
+投票期间仅向有投票资格的本队玩家发送 Store.surrender。id 与 Menu.surrenderId 共用，yes、need、total 和 ticks 分别表示同意数、门槛、在线真人数和剩余刻数。mine 表示发起人，voted 决定是否还能投票。投票变化随下一次 Store 同步刷新，子标签缺失或计时结束即隐藏弹窗。
+
 Radar 的可选 `deaths` 独立于实时 dots，使用同样的坐标格式。未目击敌方阵亡时只传实体编号以撤下旧点，不发送坐标。广播观众使用双方阵营色。新回合清空。
 
 `Store.inBuyZone` 控制 B 和 F6 的商店入口。旧服务器缺少该字段时，客户端用剩余购买时间判断。打开菜单时服务器按当前位置复查，区域外不下发商品列表。购买和退款仍逐次检查剩余时间。多人技术暂停冻结购买计时，单人断线暂停保持锁定。

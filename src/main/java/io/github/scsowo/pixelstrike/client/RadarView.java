@@ -239,6 +239,9 @@ public final class RadarView {
         GuiGraphics g=e.getGuiGraphics();
         boolean large=map.getBoolean("broadcast") || MatchView.held(mc) || ArenaKeys.MAP.isDown();
         int w=Math.min(130,Math.min(g.guiHeight()/3,g.guiWidth()/4));
+        var vote=ShopScreen.ballot();
+        if(!large && vote!=null && vote.left())
+            w=Math.min(w,g.guiWidth()/2-(int)Math.ceil(SurrenderHud.EDGE*BoardLayout.playerScale(g.guiWidth(),g.guiHeight()))-13);
         int x=7,y=ShopScreen.enrolled() && !large?BoardLayout.playerRadarY(g.guiWidth(),g.guiHeight(),w,ShopScreen.paused()):23;
         var broadcast=map.getBoolean("broadcast") && !MatchView.held(mc) && !MatchView.forced()
                 ?MatchView.broadcastLayout(g):null;

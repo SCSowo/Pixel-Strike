@@ -22,6 +22,7 @@ import net.minecraftforge.client.gui.overlay.VanillaGuiOverlay;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
+import org.lwjgl.glfw.GLFW;
 
 @Mod.EventBusSubscriber(modid=PixelStrike.MOD_ID,value=Dist.CLIENT)
 public final class MatchView {
@@ -130,6 +131,31 @@ public final class MatchView {
                 && ShopScreen.boardInfo().hasUUID("matchBar");
     }
 
+    private static boolean stripVisible(Minecraft mc) {
+        return mc.screen==null && !mc.options.hideGui && !held(mc) && !forced();
+    }
+
+    // F7 normally enlarges the radar. Consume only a new press while the choice is on screen,
+    // including repeats of that same press after the server has acknowledged the vote.
+    private static int capturedMapKey=GLFW.GLFW_KEY_UNKNOWN;
+    @SubscribeEvent public static void voteKey(net.minecraftforge.client.event.InputEvent.Key event) {
+        int key=event.getKey();
+        if(key!=GLFW.GLFW_KEY_F7 && key!=GLFW.GLFW_KEY_F8) return;
+        if(key==capturedMapKey) {
+            if(event.getAction()==GLFW.GLFW_REPEAT) WatchView.drain(ArenaKeys.MAP);
+            else capturedMapKey=GLFW.GLFW_KEY_UNKNOWN;
+        }
+        if(event.getAction()!=GLFW.GLFW_PRESS) return;
+        var mc=Minecraft.getInstance();
+        var vote=ShopScreen.ballot();
+        if(vote==null || vote.voted() || world!=mc.level || !playerHeader() || !stripVisible(mc)) return;
+        if(ArenaKeys.MAP.matches(key,event.getScanCode())) {
+            capturedMapKey=key;
+            WatchView.drain(ArenaKeys.MAP);
+        }
+        ArenaScreen.voteSurrender(vote.id(),key==GLFW.GLFW_KEY_F7?"yes":"no");
+    }
+
     @SubscribeEvent public static void scoreStrip(net.minecraftforge.client.event.CustomizeGuiOverlayEvent.BossEventProgress e) {
         var mc=Minecraft.getInstance();
         if(world!=mc.level || !playerHeader()) return;
@@ -138,17 +164,20 @@ public final class MatchView {
         if(!bar.getId().equals(info.getUUID("matchBar"))) return;
         var pause=MatchHeader.Pause.read(info);
         e.setCanceled(true);
-        if(mc.screen!=null || mc.options.hideGui || held(mc) || forced()) {
+        if(!stripVisible(mc)) {
             e.setIncrement(0);
             return;
         }
         var g=e.getGuiGraphics();
         float scale=BoardLayout.playerScale(g.guiWidth(),g.guiHeight());
-        e.setIncrement((int)Math.ceil(BoardLayout.headerHeight(ShopScreen.paused())*scale)+3);
+        e.setIncrement((int)Math.ceil(ShopScreen.headerHeight()*scale)+3);
         g.pose().pushPose();
         g.pose().translate(g.guiWidth()/2,e.getY()-12,0);
         g.pose().scale(scale,scale,1);
-        MatchHeader.draw(new ReviewPainter(g,mc),board,0,!info.getBoolean("swapped"),pause,pause!=null?info.getFloat("fuseFraction"):bar.getProgress());
+        var painter=new ReviewPainter(g,mc);
+        MatchHeader.draw(painter,board,0,!info.getBoolean("swapped"),pause,pause!=null?info.getFloat("fuseFraction"):bar.getProgress());
+        var vote=ShopScreen.ballot();
+        if(vote!=null) vote.draw(painter,pause!=null,world.getGameTime());
         if(pause==null && !board.planted()) {
             int half=BoardLayout.HEADER_HALF;
             g.fill(-half,43,half,45,0xff343e50);
@@ -188,8 +217,11 @@ public final class MatchView {
         int y=broadcast?6:width<600?36:6;
         if(!broadcast && playerHeader()) {
             float scaleHud=BoardLayout.playerScale(width,g.guiHeight());
-            if(width/2-BoardLayout.HEADER_HALF*scaleHud<2*limit+56)
-                y=(int)Math.ceil(BoardLayout.headerHeight(ShopScreen.paused())*scaleHud)+5;
+            var vote=ShopScreen.ballot();
+            boolean rightVote=vote!=null && !vote.left();
+            int edge=rightVote?SurrenderHud.EDGE:BoardLayout.HEADER_HALF;
+            if(width/2-edge*scaleHud<2*limit+56)
+                y=(int)Math.ceil((rightVote?vote.bottom(ShopScreen.paused()):BoardLayout.headerHeight(ShopScreen.paused()))*scaleHud)+5;
         }
         // Reserve the right wing for eliminations even with ten cards below it.
         if(broadcast) limit=layout.feedNameWidth(width);
@@ -276,7 +308,7 @@ public final class MatchView {
             var layout=broadcastLayout(event.getGuiGraphics());
             var g=event.getGuiGraphics();
             int top=layout!=null?Math.round(64*layout.scale()):playerHeader()?
-                    (int)Math.ceil(BoardLayout.headerHeight(ShopScreen.paused())*BoardLayout.playerScale(g.guiWidth(),g.guiHeight()))+3:0;
+                    (int)Math.ceil(ShopScreen.headerHeight()*BoardLayout.playerScale(g.guiWidth(),g.guiHeight()))+3:0;
             TeamLabels.draw(g,mc.font,top);
         }
     }

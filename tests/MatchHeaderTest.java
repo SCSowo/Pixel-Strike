@@ -6,6 +6,7 @@ import java.util.*;
 public class MatchHeaderTest {
     static class Probe extends ReviewPanelTest.Probe {
         final Map<Integer,String> labels=new HashMap<>();
+        String caption;
         int blocks;
         @Override public void redstone(int x,int y) {
             assert x==-31 && y==8;
@@ -26,7 +27,8 @@ public class MatchHeaderTest {
         }
         public void text(String s,int x,int y,int w,float scale,boolean center,int color) {
             if(y==10) timerColor=color;
-            if(y!=28) labels.put(x,s);
+            if(y==28) caption=s;
+            else labels.put(x,s);
         }
     }
 
@@ -79,5 +81,9 @@ public class MatchHeaderTest {
         var normal=new Probe();
         MatchHeader.draw(normal,new MatchBoard(7,9,84,false,false,false,"",rows),0,true,null,1);
         assert normal.blocks==0 && normal.labels.get(0).equals("1:24") && normal.barWidth==0;
+        assert normal.caption.equals("tab.round[17]");
+        var conceded=new Probe();
+        MatchHeader.draw(conceded,new MatchBoard(0,0,8,true,false,false,"",rows,2,false),0,true,null,1);
+        assert conceded.caption.equals("menu.surrender[]");
     }
 }
