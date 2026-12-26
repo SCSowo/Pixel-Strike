@@ -13,7 +13,7 @@ public class MatchHeaderTest {
                 if(color==UiStyle.CT || color==UiStyle.T) live++;
                 else dead++;
             }
-            if(y==43) barWidth=x2-x;
+            if(y==43 && y2==46 || y==59) barWidth=x2-x;
         }
         public String tr(String key,Object... args) {
             return key+Arrays.toString(args);
@@ -33,7 +33,7 @@ public class MatchHeaderTest {
         var snap=new MatchBoard(7,9,8,false,true,false,"",rows);
         for(boolean attacks:new boolean[]{true,false}) {
             var p=new Probe();
-            MatchHeader.draw(p,snap,0,attacks,false,.25f);
+            MatchHeader.draw(p,snap,0,attacks,null,.25f);
             assert p.labels.get(-49).equals(attacks?"9":"7");
             assert p.labels.get(49).equals(attacks?"7":"9");
             assert p.labels.get(-91).equals("Team A") && p.labels.get(91).equals("Team B");
@@ -42,10 +42,31 @@ public class MatchHeaderTest {
             assert p.live==3 && p.dead==1 && p.barWidth==67;
         }
         var paused=new Probe();
-        MatchHeader.draw(paused,snap,0,true,true,.25f);
-        assert paused.labels.get(0).startsWith("shop.pause") && paused.barWidth==0;
+        var info=new net.minecraft.nbt.CompoundTag();
+        assert MatchHeader.Pause.read(info)==null;
+        info.putInt("pauseTicks",1200);
+        info.putInt("pauseTotal",2400);
+        info.putString("missingPlayer","Player_1");
+        var waiting=MatchHeader.Pause.read(info);
+        MatchHeader.draw(paused,snap,0,true,waiting,.25f);
+        assert paused.labels.get(0).equals("C4 8") && paused.barWidth==134;
+        assert paused.labels.get(-110).startsWith("shop.pause") && paused.labels.get(-8).equals("Player_1");
+        assert paused.labels.get(111).equals("1:00") && paused.live==3 && paused.dead==1;
+        info.remove("missingPlayer");
+        info.putInt("pauseTotal",60);
+        for(int seconds=3;seconds>0;seconds--) {
+            info.putInt("pauseTicks",seconds*20-1);
+            var resume=MatchHeader.Pause.read(info);
+            assert !resume.waiting() && resume.ink()!=waiting.ink();
+            var ready=new Probe();
+            MatchHeader.draw(ready,snap,0,false,resume,1f);
+            assert ready.labels.get(6).equals("0:0"+seconds) && !ready.labels.containsKey(-8);
+            assert ready.labels.get(-49).equals("7");
+        }
+        info.putInt("pauseTicks",0);
+        assert MatchHeader.Pause.read(info)==null;
         var normal=new Probe();
-        MatchHeader.draw(normal,new MatchBoard(7,9,84,false,false,false,"",rows),0,true,false,1);
+        MatchHeader.draw(normal,new MatchBoard(7,9,84,false,false,false,"",rows),0,true,null,1);
         assert normal.labels.get(0).equals("1:24") && normal.barWidth==0;
     }
 }

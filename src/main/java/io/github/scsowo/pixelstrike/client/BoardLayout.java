@@ -11,9 +11,13 @@ record BoardLayout(int left,int top,float scale,int sidebar,int reportY) {
     static float playerScale(int width,int height) {
         return Math.min(.85f,Math.min(width/560f,height/360f));
     }
+    static int headerHeight(boolean paused) {return paused?61:46;}
     static int playerRadarY(int width,int height,int size) {
+        return playerRadarY(width,height,size,false);
+    }
+    static int playerRadarY(int width,int height,int size,boolean paused) {
         float scale=playerScale(width,height);
-        return size+13+HEADER_HALF*scale>width/2 ? (int)Math.ceil(46*scale)+6 : 23;
+        return size+13+HEADER_HALF*scale>width/2 ? (int)Math.ceil(headerHeight(paused)*scale)+6 : 23;
     }
     static Broadcast broadcast(int width,int height,int slots) {
         int radar=Math.min(130,Math.min(height/3,width/4));

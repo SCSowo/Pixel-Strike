@@ -228,7 +228,7 @@ public final class RadarView {
         if(mc.screen==null && !MatchView.held(mc) && !MatchView.forced()) remoteAllies(g,mc);
         boolean large=map.getBoolean("broadcast") || MatchView.held(mc) || ArenaKeys.MAP.isDown();
         int w=Math.min(130,Math.min(g.guiHeight()/3,g.guiWidth()/4));
-        int x=7,y=ShopScreen.enrolled() && !large?BoardLayout.playerRadarY(g.guiWidth(),g.guiHeight(),w):23;
+        int x=7,y=ShopScreen.enrolled() && !large?BoardLayout.playerRadarY(g.guiWidth(),g.guiHeight(),w,ShopScreen.paused()):23;
         var broadcast=map.getBoolean("broadcast") && !MatchView.held(mc) && !MatchView.forced()
                 ?MatchView.broadcastLayout(g):null;
         if(broadcast!=null) {w=broadcast.radarSize();y=broadcast.radarY();}

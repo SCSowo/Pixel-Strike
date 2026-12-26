@@ -296,7 +296,7 @@ public final class RoundDemo {
         }
         if (pause.expired()) { stop(); return; }
         if (!paused()) { anchors.clear(); changed=true; if (DemoC4.isActive()) Defuse.sync(); }
-        if (changed || level.getGameTime()%10==0) {
+        if (changed || pause.left()%10==0) {
             Shop.syncAll(level);
             changed=true;
             syncBoard();
@@ -336,6 +336,11 @@ public final class RoundDemo {
     static CompoundTag boardInfo(ServerPlayer viewer) {
         var info=new CompoundTag();
         MatchArchive.putMap(info,arena);
+        if(paused()) {
+            info.putInt("pauseTicks",pause.left());
+            info.putInt("pauseTotal",pause.waiting()?MatchPause.LIMIT:MatchPause.RESUME);
+            if(pause.waiting()) info.putString("missingPlayer",names.getOrDefault(pause.first(),"?"));
+        }
         if(bar!=null && enrolled(viewer)) {
             info.putUUID("matchBar",bar.getId());
             info.putBoolean("swapped",clock.switched());

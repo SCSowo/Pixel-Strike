@@ -13,6 +13,9 @@ public class DisplayTest {
                 int radarY=BoardLayout.playerRadarY(width,height,sizeRadar);
                 assert radarY>46*scale+2 || sizeRadar+10+BoardLayout.HEADER_HALF*scale<=width/2;
                 assert radarY+sizeRadar<height-60;
+                int pausedY=BoardLayout.playerRadarY(width,height,sizeRadar,true);
+                assert pausedY>61*scale+2 || sizeRadar+10+BoardLayout.HEADER_HALF*scale<=width/2;
+                assert pausedY+sizeRadar<height-60;
                 for(int slots=1;slots<=10;slots++) {
                     var tv=BoardLayout.broadcast(width,height,slots);
                     assert tv.scale()>0 && tv.top()*tv.scale()>tv.radarY()+tv.radarSize()+2;

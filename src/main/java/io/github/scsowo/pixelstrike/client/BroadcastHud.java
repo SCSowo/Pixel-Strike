@@ -43,10 +43,11 @@ final class BroadcastHud {
         }
 
         int fuse=data.getInt("fuseSeconds");
-        MatchHeader.draw(ui,board,mid,aAttacks,data.getBoolean("paused"),fuse>0?(float)board.seconds()/fuse:-1);
         var info=boardInfo();
+        var pause=MatchHeader.Pause.read(info);
+        MatchHeader.draw(ui,board,mid,aAttacks,pause,fuse>0?(float)board.seconds()/fuse:-1);
         String map=info.contains("slot")?ReviewPanel.mapName(ui,info):data.getString("map");
-        if(!map.isBlank()) {
+        if(pause==null && !map.isBlank()) {
             int y=board.planted()?46:43;
             g.fill(mid-56,y,mid+56,y+13,0xcc0d1523);
             ui.text(map,mid,y+2,106,.85f,true,MUTED);

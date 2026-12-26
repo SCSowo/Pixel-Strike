@@ -2,13 +2,41 @@ package io.github.scsowo.pixelstrike.client;
 
 import io.github.scsowo.pixelstrike.demo.ObjectiveTime;
 import io.github.scsowo.pixelstrike.network.MatchBoard;
+import net.minecraft.nbt.CompoundTag;
 import static io.github.scsowo.pixelstrike.client.UiStyle.*;
 
 /** Shared score strip. Only the public scoreboard is needed to count living players. */
 final class MatchHeader {
     private MatchHeader() {}
 
-    static void draw(ReviewPanel.Surface ui,MatchBoard board,int mid,boolean aAttacks,boolean paused,float progress) {
+    record Pause(int ticks,int total,String missing) {
+        static Pause read(CompoundTag info) {
+            int ticks=info.getInt("pauseTicks");
+            return ticks<=0?null:new Pause(ticks,Math.max(ticks,info.getInt("pauseTotal")),info.getString("missingPlayer"));
+        }
+        boolean waiting() {return !missing.isEmpty();}
+        int ink() {return waiting()?0xffffcb70:0xff88e5b5;}
+        String time() {return ObjectiveTime.display(ObjectiveTime.seconds(ticks));}
+
+        void draw(ReviewPanel.Surface ui,int mid) {
+            int half=BoardLayout.HEADER_HALF;
+            ui.fill(mid-half,43,mid+half,60,waiting()?0xfa322717:0xfa10372b);
+            int x=waiting()?mid-125:mid-27;
+            if(waiting()) {
+                ui.fill(x,47,x+3,56,ink());
+                ui.fill(x+5,47,x+8,56,ink());
+                ui.text(ui.tr("shop.pause"),mid-110,47,91,.95f,false,ink());
+                ui.fill(mid-15,47,mid-14,56,0x55ffffff);
+                ui.text(missing,mid-8,47,94,.95f,false,WHITE);
+            } else {
+                for(int i=0;i<5;i++) ui.fill(x+i,47+i,x+i+1,56-i,ink());
+            }
+            ui.text(time(),mid+(waiting()?111:6),46,40,1.15f,true,ink());
+            ui.fill(mid-half,59,mid-half+Math.max(1,Math.round(2f*half*ticks/total)),61,ink());
+        }
+    }
+
+    static void draw(ReviewPanel.Surface ui,MatchBoard board,int mid,boolean aAttacks,Pause pause,float progress) {
         int a=0,b=0,aliveA=0,aliveB=0;
         for(var row:board.rows()) {
             if(row.attacker()==aAttacks) {
@@ -23,18 +51,19 @@ final class MatchHeader {
         ui.fill(mid-half,5,mid+half,43,0xf509111d);
         team(ui,mid,true,aAttacks,aAttacks?board.t():board.ct(),aliveA,a);
         team(ui,mid,false,!aAttacks,aAttacks?board.ct():board.t(),aliveB,b);
-        boolean planted=board.planted() && !paused;
+        boolean planted=board.planted();
         int seconds=board.seconds();
-        int tint=paused?ACCENT:planted && seconds<=10?WARNING:planted?T:WHITE;
-        String timer=paused?ui.tr("shop.pause"):planted?"C4 "+seconds:ObjectiveTime.display(seconds);
+        int tint=planted && seconds<=10?WARNING:planted?T:WHITE;
+        String timer=planted?"C4 "+seconds:ObjectiveTime.display(seconds);
         if(planted) {
             ui.fill(mid-33,5,mid+33,43,0xff48202d);
-            if(progress>0) {
+            if(pause==null && progress>0) {
                 ui.fill(mid-half,43,mid+half,46,0xff382733);
                 ui.fill(mid-half,43,mid-half+Math.round(2f*half*Math.min(1f,progress)),46,tint);
             }
         }
-        ui.text(timer,mid,10,64,paused?1f:1.45f,true,tint);
+        ui.text(timer,mid,10,64,1.45f,true,tint);
+        if(pause!=null) pause.draw(ui,mid);
         int round=board.t()+board.ct()+(board.result()?0:1);
         ui.text(ui.tr("tab.round",round),mid,28,64,.9f,true,MUTED);
     }
@@ -43,6 +72,7 @@ final class MatchHeader {
         int side=left?-1:1,ink=attack?T:CT;
         int x=mid+side*99;
         ui.fill(x-35,5,x+35,43,0x25000000|(ink&0xffffff));
+        ui.fill(x-35,5,x+35,7,ink);
         ui.outcome(x+side*25,15,attack?'B':'D',.85f);
         ui.text((left?ReviewStats.Team.A:ReviewStats.Team.B).label(),x-side*8,11,46,1,true,WHITE);
         ui.text(ui.tr("tab.alive",alive,total),x,24,66,1,true,ink);

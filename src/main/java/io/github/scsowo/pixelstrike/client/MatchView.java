@@ -122,7 +122,7 @@ public final class MatchView {
         return BoardLayout.broadcast(g.guiWidth(),g.guiHeight(),Math.max(t,board.rows().size()-t));
     }
     private static boolean playerHeader() {
-        return board!=null && !board.solo() && ShopScreen.enrolled() && !ShopScreen.paused()
+        return board!=null && !board.solo() && ShopScreen.enrolled()
                 && ShopScreen.boardInfo().hasUUID("matchBar");
     }
 
@@ -131,8 +131,8 @@ public final class MatchView {
         if(world!=mc.level || !playerHeader()) return;
         var info=ShopScreen.boardInfo();
         var bar=e.getBossEvent();
-        if(!bar.getId().equals(info.getUUID("matchBar")) ||
-                bar.getColor()==net.minecraft.world.BossEvent.BossBarColor.YELLOW) return;
+        if(!bar.getId().equals(info.getUUID("matchBar"))) return;
+        var pause=MatchHeader.Pause.read(info);
         e.setCanceled(true);
         if(mc.screen!=null || mc.options.hideGui || held(mc) || forced()) {
             e.setIncrement(0);
@@ -140,12 +140,12 @@ public final class MatchView {
         }
         var g=e.getGuiGraphics();
         float scale=BoardLayout.playerScale(g.guiWidth(),g.guiHeight());
-        e.setIncrement((int)Math.ceil(46*scale)+3);
+        e.setIncrement((int)Math.ceil(BoardLayout.headerHeight(ShopScreen.paused())*scale)+3);
         g.pose().pushPose();
         g.pose().translate(g.guiWidth()/2,e.getY()-12,0);
         g.pose().scale(scale,scale,1);
-        MatchHeader.draw(new ReviewPainter(g,mc),board,0,!info.getBoolean("swapped"),false,bar.getProgress());
-        if(!board.planted()) {
+        MatchHeader.draw(new ReviewPainter(g,mc),board,0,!info.getBoolean("swapped"),pause,bar.getProgress());
+        if(pause==null && !board.planted()) {
             int half=BoardLayout.HEADER_HALF;
             g.fill(-half,43,half,45,0xff343e50);
             g.fill(-half,43,-half+Math.round(2*half*bar.getProgress()),45,switch(bar.getColor()) {
@@ -185,7 +185,7 @@ public final class MatchView {
         if(!broadcast && playerHeader()) {
             float scaleHud=BoardLayout.playerScale(width,g.guiHeight());
             if(width/2-BoardLayout.HEADER_HALF*scaleHud<2*limit+56)
-                y=(int)Math.ceil(46*scaleHud)+5;
+                y=(int)Math.ceil(BoardLayout.headerHeight(ShopScreen.paused())*scaleHud)+5;
         }
         // Reserve the right wing for eliminations even with ten cards below it.
         if(broadcast) limit=layout.feedNameWidth(width);
@@ -271,8 +271,8 @@ public final class MatchView {
         if(world!=null && world==mc.level && mc.screen==null && !mc.options.hideGui && !visible(mc)) {
             var layout=broadcastLayout(event.getGuiGraphics());
             var g=event.getGuiGraphics();
-            int top=layout!=null?Math.round(60*layout.scale()):playerHeader()?
-                    (int)Math.ceil(46*BoardLayout.playerScale(g.guiWidth(),g.guiHeight()))+3:0;
+            int top=layout!=null?Math.round(64*layout.scale()):playerHeader()?
+                    (int)Math.ceil(BoardLayout.headerHeight(ShopScreen.paused())*BoardLayout.playerScale(g.guiWidth(),g.guiHeight()))+3:0;
             TeamLabels.draw(g,mc.font,top);
         }
     }
@@ -413,8 +413,17 @@ public final class MatchView {
         g.fill(W/2,0,W,1,T);
         var info=ShopScreen.enrolled()?ShopScreen.boardInfo():tv==null?new CompoundTag():tv.boardInfo();
         heading(g,mc,b.solo(),info);
-        g.drawCenteredString(font,finalScore(b)?"—":b.planted() ? "C4 "+b.seconds() : ObjectiveTime.display(b.seconds()),
-                242,16,b.planted() ? T : WHITE);
+        var pause=MatchHeader.Pause.read(info);
+        if(pause==null) {
+            g.drawCenteredString(font,finalScore(b)?"—":b.planted() ? "C4 "+b.seconds() : ObjectiveTime.display(b.seconds()),
+                    242,16,b.planted() ? T : WHITE);
+        } else {
+            var ui=new ReviewPainter(g,mc);
+            ui.fill(179,3,305,37,0xcc08121d);
+            ui.text((pause.waiting()?"II  ":">  ")+pause.time(),242,6,120,1.2f,true,pause.ink());
+            ui.text(pause.waiting()?ui.tr("shop.pause")+"  "+pause.missing():ObjectiveTime.display(b.seconds()),
+                    242,23,120,.8f,true,WHITE);
+        }
         int number=b.t()+b.ct()+(b.result() ? 0 : 1);
         var round=Math.max(b.t(),b.ct())>=RoundClock.TARGET ? text("final")
                 : number==RoundClock.MAX_ROUNDS ? text("decider") : text("round",number);
