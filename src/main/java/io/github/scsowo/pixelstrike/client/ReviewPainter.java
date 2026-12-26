@@ -13,6 +13,12 @@ record ReviewPainter(GuiGraphics graphics,Minecraft mc) implements ReviewPanel.S
     @Override public void fill(int x,int y,int x2,int y2,int color) {
         graphics.fill(x,y,x2,y2,color);
     }
+    private static final net.minecraft.world.item.ItemStack REDSTONE =
+            new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.REDSTONE_BLOCK);
+
+    @Override public void redstone(int x,int y) {
+        graphics.renderItem(REDSTONE,x,y);
+    }
     @Override public void logo(int x,int y,int size) {
         UiStyle.logo(graphics,x,y,size);
     }

@@ -22,6 +22,7 @@ final class ReviewPanel {
     interface Surface {
         void fill(int x,int y,int x2,int y2,int color);
         void logo(int x,int y,int size);
+        void redstone(int x,int y);
         void art(int x,int y,int u,int v,int w,int h);
         void face(UUID id,int x,int y,int size);
         void outcome(int x,int y,char reason,float scale);

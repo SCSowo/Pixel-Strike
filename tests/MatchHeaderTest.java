@@ -6,6 +6,11 @@ import java.util.*;
 public class MatchHeaderTest {
     static class Probe extends ReviewPanelTest.Probe {
         final Map<Integer,String> labels=new HashMap<>();
+        int blocks;
+        @Override public void redstone(int x,int y) {
+            assert x==-31 && y==8;
+            blocks++;
+        }
         int live,dead,barWidth,timerColor,fuseWidth;
         public void fill(int x,int y,int x2,int y2,int color) {
             assert x>=-134 && x2<=134 && x<x2;
@@ -40,7 +45,7 @@ public class MatchHeaderTest {
             assert p.labels.get(-91).equals("Team A") && p.labels.get(91).equals("Team B");
             assert p.labels.get(attacks?-99:99).equals("tab.alive[1, 2]");
             assert p.labels.get(6).equals("0:08") && p.timerColor==UiStyle.WARNING;
-            assert p.live==3 && p.dead==1 && p.barWidth==0 && p.fuseWidth==16;
+            assert p.blocks==1 && p.live==3 && p.dead==1 && p.barWidth==0 && p.fuseWidth==16;
         }
         for(int ticks=0;ticks<=800;ticks++) {
             var p=new Probe();
@@ -73,6 +78,6 @@ public class MatchHeaderTest {
         assert MatchHeader.Pause.read(info)==null;
         var normal=new Probe();
         MatchHeader.draw(normal,new MatchBoard(7,9,84,false,false,false,"",rows),0,true,null,1);
-        assert normal.labels.get(0).equals("1:24") && normal.barWidth==0;
+        assert normal.blocks==0 && normal.labels.get(0).equals("1:24") && normal.barWidth==0;
     }
 }

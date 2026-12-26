@@ -13,6 +13,7 @@ public class ReviewPanelTest {
             assert x>=0 && y>=0 && x2<=ReviewPanel.W && y2<=ReviewPanel.H;
             assert x<x2 && y<y2;
         }
+        @Override public void redstone(int x,int y) {}
         @Override public void logo(int x,int y,int size) {
             assert x>=0 && y>=0 && x+size<=ReviewPanel.LEFT && y+size<=30;
         }
