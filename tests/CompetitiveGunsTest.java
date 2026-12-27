@@ -37,7 +37,8 @@ public final class CompetitiveGunsTest {
 
         float contact=Float.parseFloat(cue.getKey());
         float ready=data.get("draw_time").getAsFloat();
-        assert contact>0 && contact<ready && ready<action.get("animation_length").getAsFloat();
+        assert contact>=.20f && contact<=.30f : name+" draw sound out of sync";
+        assert ready<action.get("animation_length").getAsFloat();
         var bones=action.getAsJsonObject("bones");
         var bolt=bones.getAsJsonObject(M4.equals(id)?"m4a1_pull":"bolt").getAsJsonObject("position");
         var rest=bolt.get("0.0");
@@ -52,7 +53,10 @@ public final class CompetitiveGunsTest {
             }
             previous=key.getKey();
         }
-        assert pulled && Float.parseFloat(previous)<ready && rest.equals(bolt.get(previous));
+        assert pulled && rest.equals(bolt.get(previous));
+        // Keep the pull and return to the fore-end visible, even if the end pose is held.
+        float release=Float.parseFloat(previous);
+        assert release-contact>=.25f && ready-release>=.30f : name+" draw compressed";
     }
 
     static void presentation(String id,String name,JsonObject index,JsonObject data) throws Exception {
@@ -105,6 +109,21 @@ public final class CompetitiveGunsTest {
             var reload=actions.getAsJsonObject("reload_"+type);
             float length=reload.get("animation_length").getAsFloat();
             assert length==data.getAsJsonObject("reload").getAsJsonObject("cooldown").get(type).getAsFloat();
+            float feed=data.getAsJsonObject("reload").getAsJsonObject("feed").get(type).getAsFloat();
+            assert feed>0 && feed<length;
+            var bones=reload.getAsJsonObject("bones");
+            // No loose magazine or open bolt once the game has credited the new rounds.
+            for(String part:new String[]{"mag_and_bullet", M4.equals(id)?"m4a1_bolt":"bolt"}) {
+                if(!bones.has(part)) continue;
+                var track=bones.getAsJsonObject(part).getAsJsonObject("position");
+                var rest=JsonParser.parseString("[0,0,0]");
+                var position=track.get("0.0");
+                for(var key:track.entrySet()) {
+                    if(Float.parseFloat(key.getKey())<=feed) position=key.getValue();
+                    else assert rest.equals(key.getValue());
+                }
+                assert rest.equals(position) : name+" "+type+" feeds before "+part+" returns";
+            }
             var cues=reload.getAsJsonObject("sound_effects").entrySet().iterator();
             float previous=0;
             for(String part:new String[]{"magout","magin","charge"}) {
