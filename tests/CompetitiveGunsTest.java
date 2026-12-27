@@ -4,6 +4,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import net.minecraft.resources.ResourceLocation;
 import static io.github.scsowo.pixelstrike.demo.CompetitiveGuns.*;
 
 public final class CompetitiveGunsTest {
@@ -13,12 +14,57 @@ public final class CompetitiveGunsTest {
         }
     }
 
+    static void sound(String name,String actual) throws Exception {
+        assert actual.equals("pixelstrike:rifles/"+name) : actual;
+        try(var in=CompetitiveGunsTest.class.getResourceAsStream(ROOT+"/assets/pixelstrike/tacz_sounds/rifles/"+name+".ogg")) {
+            assert in!=null : name;
+            var header=in.readNBytes(40);
+            assert new String(header,0,4,StandardCharsets.US_ASCII).equals("OggS");
+            assert new String(header,29,6,StandardCharsets.US_ASCII).equals("vorbis");
+            assert header[39]==1 : "positional sounds must be mono";
+        }
+    }
+
+    static void sounds(String id,String name,JsonObject index) throws Exception {
+        assert index.get("display").getAsString().equals(id+"_display");
+        var sounds=json("assets/pixelstrike/display/guns/"+name+"_display.json").getAsJsonObject("sounds");
+        sound(name+"_draw",sounds.get("draw").getAsString());
+        sound(name+"_fire",sounds.get("shoot").getAsString());
+        assert sounds.get("shoot").equals(sounds.get("shoot_3p"));
+        if(M4.equals(id)) {
+            assert sounds.get("shoot").equals(sounds.get("silence"));
+            assert sounds.get("silence").equals(sounds.get("silence_3p"));
+        }
+        // Whole reload tracks would overlap the animation's individual mechanical sounds.
+        assert !sounds.has("reload_empty") && !sounds.has("reload_tactical");
+        String base=AK.equals(id)?"tacz:ak47/ak47_reload_":"tacz:m4a1/m4a1_reload_";
+        for(String part:new String[]{"magout","magin","charge"}) {
+            String action=part.equals("charge")&&AK.equals(id)?"chamber":part;
+            var cue=ResourceLocation.tryParse(base+"empty_"+action);
+            var mapped=animationSound(id,cue);
+            sound(name+"_"+part,mapped.toString());
+            assert animationSound("other:ak47",cue)==cue;
+            assert animationSound(AK.equals(id)?M4:AK,cue)==cue;
+            if(!part.equals("charge")) {
+                var tactical=ResourceLocation.tryParse(base+(AK.equals(id)?"":"tactical_")+part);
+                assert mapped.equals(animationSound(id,tactical));
+            }
+        }
+        var inspect=ResourceLocation.tryParse("tacz:ak47/ak47_inspect_magin");
+        assert animationSound(id,inspect)==inspect;
+        var extra=ResourceLocation.tryParse(AK.equals(id)?"minecraft:ar_akilo_drop":"minecraft:weap_iw9_mike4_fire_plr_02");
+        assert animationSound(id,extra)==null;
+        assert animationSound("tacz:ak47",extra)==extra;
+        assert animationSound(id,ResourceLocation.tryParse(base+(AK.equals(id)?"empty_up":"empty_raise")))==null;
+    }
+
     static void rifle(String id,String team,int price,int mag,int reserve) throws Exception {
         String name=id.substring(id.indexOf(':')+1);
         var index=json("data/pixelstrike/index/guns/"+name+".json");
         assert index.get("type").getAsString().equals("rifle");
         assert index.get("data").getAsString().equals(id+"_data");
         assert index.get("name").getAsString().equals("pixelstrike.gun."+name);
+        sounds(id,name,index);
         var data=json("data/pixelstrike/data/guns/"+name+"_data.json");
         assert data.get("ammo_amount").getAsInt()==mag;
         assert data.getAsJsonObject("bullet").get("bullet_amount").getAsInt()==1;

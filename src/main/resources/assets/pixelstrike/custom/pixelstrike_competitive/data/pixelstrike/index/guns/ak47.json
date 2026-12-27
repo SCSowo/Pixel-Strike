@@ -1,6 +1,6 @@
 {
   "name": "pixelstrike.gun.ak47",
-  "display": "tacz:ak47_display",
+  "display": "pixelstrike:ak47_display",
   "data": "pixelstrike:ak47_data",
   "type": "rifle",
   "sort": 1

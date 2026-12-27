@@ -14,7 +14,9 @@
 
 ## 内置竞技步枪
 
-装有 TaCZ 时，`CompetitiveGuns.register` 在首次扫描前通过 `ResourceManager.registerExportResource` 注册 `assets/pixelstrike/custom/pixelstrike_competitive`。枪包随 JAR 更新，显示、动作和声音引用 TaCZ 默认资源。未安装 TaCZ 时跳过注册。不要修改游戏目录中自动导出的副本。
+装有 TaCZ 时，`CompetitiveGuns.register` 在首次扫描前通过 `ResourceManager.registerExportResource` 注册 `assets/pixelstrike/custom/pixelstrike_competitive`。枪包随 JAR 更新。未安装 TaCZ 时跳过注册。不要修改游戏目录中自动导出的副本。
+
+两把步枪各用独立的 `display/guns` 配置，模型和动画仍引用 TaCZ。切枪、开火和换弹使用录制的单声道 OGG，位于枪包的 `assets/pixelstrike/tacz_sounds/rifles`。第一人称与第三人称共用单发采样，距离衰减由 TaCZ 处理。客户端 `RifleSoundMixin` 按持枪 ID 替换换弹动画的退匣、装匣和空仓上膛音效。不要再配整段换弹音轨，否则会叠播。
 
 | 阵营 | 比赛 ID | 替换的 TaCZ ID | 价格 | 弹匣含膛内弹 / 备弹 | 击杀奖励 |
 | --- | --- | --- | ---: | ---: | ---: |
