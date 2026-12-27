@@ -35,6 +35,7 @@ final class Wallet {
     void credit(int amount) { cash=Math.max(0,Math.min(16000,cash+amount)); }
     static int reward(String key) {
         return switch(key) {
+            case CompetitiveGuns.AK,CompetitiveGuns.M4 -> CompetitiveGuns.get(key).rules().reward();
             case "knife" -> 1500;
             case "tacz:ump45","tacz:hk_mp5a5" -> 600;
             case "tacz:ai_awp","tacz:cz75" -> 100;

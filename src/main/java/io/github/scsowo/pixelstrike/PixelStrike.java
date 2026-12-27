@@ -23,6 +23,7 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.config.ModConfig;
 import net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent;
+import net.minecraftforge.fml.event.lifecycle.FMLConstructModEvent;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import net.minecraftforge.server.ServerLifecycleHooks;
 import org.slf4j.Logger;
@@ -45,6 +46,9 @@ public final class PixelStrike {
     public PixelStrike(FMLJavaModLoadingContext context) {
         IEventBus modEventBus = context.getModEventBus();
 
+        // After parallel mod construction, before TaCZ's first resource discovery.
+        modEventBus.addListener((FMLConstructModEvent event) ->
+                event.enqueueWork(io.github.scsowo.pixelstrike.demo.CompetitiveGuns::register));
         modEventBus.addListener(this::commonSetup);
         io.github.scsowo.pixelstrike.demo.Guards.register(modEventBus);
         io.github.scsowo.pixelstrike.demo.C4Sound.register(modEventBus);

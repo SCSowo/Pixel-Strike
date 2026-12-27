@@ -112,15 +112,15 @@ public final class GunCatalog extends SavedData {
         for(var value:tag.getList("guns",Tag.TAG_COMPOUND)) {
             var n=(CompoundTag)value;
             if(!n.contains("team",Tag.TAG_STRING) || !n.contains("reserve",Tag.TAG_INT)) continue;
-            String key=n.getString("key");
+            String key=CompetitiveGuns.migrate(n.getString("key"));
             int reward=n.contains("reward",Tag.TAG_INT)?n.getInt("reward"):Wallet.reward(Shop.gunId(key));
             saved.put(new Entry(key,n.getString("team"),n.getInt("price"),n.getInt("reserve"),reward));
         }
         for(var pool:Pool.values()) for(var key:tag.getCompound("starters").getList(pool.name(),Tag.TAG_STRING))
-            saved.starter(pool,key.getAsString(),true);
+            saved.starter(pool,CompetitiveGuns.migrate(key.getAsString()),true);
         var pools=tag.getCompound("botPools");
         for(var pool:Pool.values()) for(var v:pools.getList(pool.name(),Tag.TAG_STRING)) {
-            String key=v.getAsString();
+            String key=CompetitiveGuns.migrate(v.getAsString());
             var e=saved.changes.get(key);
             if(e==null || e.team.isEmpty() || e.team.equals(pool.team)) saved.select(pool,key,true);
         }

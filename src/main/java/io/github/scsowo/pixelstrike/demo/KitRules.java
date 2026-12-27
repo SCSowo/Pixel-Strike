@@ -11,6 +11,7 @@ public final class KitRules {
     }
     public static Supply supply(String key) {
         return switch(key) {
+            case CompetitiveGuns.AK,CompetitiveGuns.M4 -> CompetitiveGuns.get(key).supply();
             case "tacz:glock_17" -> magazines(20,3);
             case "tacz:m1911","tacz:cz75" -> magazines(12,2);
             case "tacz:deagle" -> magazines(7,3);

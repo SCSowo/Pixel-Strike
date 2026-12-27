@@ -11,6 +11,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
@@ -18,13 +19,15 @@ import net.minecraft.world.phys.Vec3;
 public final class MatchMovement {
     private MatchMovement() {}
     private static final Map<ServerPlayer,Session> sessions=new IdentityHashMap<>();
+    // A client without negotiated movement can still fire a TaCZ weapon.
+    private static final Map<ServerPlayer,RifleAccuracy> bursts=new IdentityHashMap<>();
     private static int generation;
 
     private static final class Session {
         final int token=++generation;
         final MovementGuard guard=new MovementGuard();
         Vec3 from,delta=Vec3.ZERO;
-        long lastMove=-1;
+        long lastMove=-1,landing=-1;
         boolean takeoff;
     }
 
@@ -54,6 +57,7 @@ public final class MatchMovement {
     }
 
     public static void tick(MinecraftServer server) {
+        if(!bursts.isEmpty()) bursts.keySet().removeIf(p->p.isRemoved() || !RoundDemo.participant(p) || !RoundDemo.inPlay(p));
         if(sessions.isEmpty() && !RoundDemo.running()) return;
         sessions.keySet().removeIf(p->{
             if(eligible(p)) return false;
@@ -67,13 +71,14 @@ public final class MatchMovement {
     }
 
     static void begin(ServerPlayer p) {
+        bursts.remove(p);
         var session=new Session();
         sessions.put(p,session);
         sync(p,session);
     }
 
-    public static void disconnect(ServerPlayer p) {sessions.remove(p);}
-    public static void clear() {sessions.clear();}
+    public static void disconnect(ServerPlayer p) {sessions.remove(p);bursts.remove(p);}
+    public static void clear() {sessions.clear();bursts.clear();}
 
     public static void keys(ServerPlayer p,ArenaPackets.MotionKeys input) {
         var s=sessions.get(p);
@@ -122,6 +127,7 @@ public final class MatchMovement {
             return true;
         }
         s.takeoff=takeoff;
+        if(!ground && dy<0) s.landing=tick;
         s.from=p.position();
         return false;
     }
@@ -145,6 +151,19 @@ public final class MatchMovement {
         var s=sessions.get(p);
         if(s==null || !s.guard.ready() || !walking(p)) return fallback;
         return p.serverLevel().getGameTime()-s.lastMove<=1?s.delta:Vec3.ZERO;
+    }
+
+    public static float spread(ServerPlayer p,ItemStack gun,float nativeSpread) {
+        var rifle=gun.hasTag()?CompetitiveGuns.get(gun.getTag().getString("GunId")):null;
+        if(rifle==null || !RoundDemo.participant(p) || !RoundDemo.inPlay(p)) return nativeSpread;
+        long tick=p.serverLevel().getGameTime();
+        var session=sessions.get(p);
+        long landed=session==null || session.landing<0?Long.MAX_VALUE:tick-session.landing;
+        var delta=displacement(p,p.position().subtract(p.xOld,p.yOld,p.zOld));
+        boolean ground=walking(p) && supported(p,p.getBoundingBox());
+        double run=MovementRules.limit(false,p.getAttributeValue(Attributes.MOVEMENT_SPEED),false);
+        return bursts.computeIfAbsent(p,k->new RifleAccuracy()).fire(rifle,nativeSpread,tick,
+                delta.horizontalDistance(),run,ground,landed);
     }
 
     public static boolean silent(Player p) {

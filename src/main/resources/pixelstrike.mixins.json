@@ -8,6 +8,7 @@
     "BodyHitMixin",
     "CapacityMixin",
     "RefitMixin",
+    "RifleSpreadMixin",
     "ReserveMixin",
     "KillIconMixin",
     "StackMixin",

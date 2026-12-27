@@ -33,6 +33,17 @@ public final class Shop {
             w.lostWeapons=true;
         }
     }
+    // Capture personal slots before the C4 pickup can rearrange the hotbar.
+    static void loanRifles(ServerPlayer p) {
+        var inv=p.getInventory();
+        for(int i=0;i<inv.getContainerSize();i++) {
+            var stack=inv.getItem(i);
+            if(!RoundLoot.gun(stack) || !CompetitiveGuns.retired(stack)) continue;
+            var replacement=findGun(CompetitiveGuns.migrate(gunKey(stack)));
+            if(replacement!=null) RoundLoot.loanRifle(p,i,issue(replacement));
+        }
+    }
+
     static void prepare(ServerPlayer p) {
         var inv=p.getInventory();
         var wallet=accounts.get(p.getUUID());
@@ -49,6 +60,7 @@ public final class Shop {
         boolean primary=false,pistol=false,issuedKnife=false;
         for(int i=0;i<inv.getContainerSize();i++) {
             var s=inv.getItem(i);
+            if(CompetitiveGuns.retired(s)) continue;
             used(s);
             MatchSupply.refill(s,half);
             if(RoundLoot.gun(s)) {if(sidearm(s)) pistol=true; else primary=true;}
@@ -125,7 +137,7 @@ public final class Shop {
                     if(shooter.invoke(event) instanceof ServerPlayer p && RoundDemo.botPlay()
                             && RoundDemo.participant(p) && RoundDemo.inPlay(p)) {
                         used(p.getMainHandItem());
-                        Guards.sound(p,RoundDemo.attacker(p),52);
+                        Guards.sound(p,RoundDemo.attacker(p),CompetitiveGuns.hearing(p.getMainHandItem()));
                         BehaviorLog.event(p,"fire",BehaviorLog.item(p.getMainHandItem()));
                     }
                 } catch(ReflectiveOperationException ex) { PixelStrike.LOGGER.warn("AI hearing failed",ex); }
@@ -142,7 +154,8 @@ public final class Shop {
                     try {
                         if(shooter.invoke(event) instanceof net.minecraft.world.entity.LivingEntity actor
                                 && !actor.level().isClientSide && (ObjectiveAction.busy(actor)
-                                || actor instanceof ServerPlayer p && RoundDemo.isolated(p))) event.setCanceled(true);
+                                || actor instanceof ServerPlayer p && (RoundDemo.isolated(p)
+                                || RoundDemo.participant(p) && CompetitiveGuns.retired(p.getMainHandItem())))) event.setCanceled(true);
                     } catch(ReflectiveOperationException ex) {
                         PixelStrike.LOGGER.warn("TaCZ action hook failed",ex);
                     }
@@ -175,6 +188,7 @@ public final class Shop {
 
     // Resolve the model from the installed pack. Never copy a player's stack into the catalog.
     private static Product resolve(String group,String key,int price,String team) {
+        if(!key.equals(CompetitiveGuns.migrate(key))) return null;
         try {
             var id=ResourceLocation.tryParse(gunId(key));
             var index=gunIndex(id);
@@ -187,6 +201,13 @@ public final class Shop {
             var builder=type.getMethod("create").invoke(null);
             type.getMethod("setId",ResourceLocation.class).invoke(builder,id);
             type.getMethod("setAmmoCount",int.class).invoke(builder,count);
+            if(CompetitiveGuns.M4.equals(key)) {
+                // TaCZ draws built-ins, but only installed attachments enter the sound/recoil cache.
+                var fixed=(Map<?,?>)data.getClass().getMethod("getBuiltInAttachments").invoke(data);
+                var attach=type.getMethod("putAttachment",Class.forName("com.tacz.guns.api.item.attachment.AttachmentType"),
+                        ResourceLocation.class);
+                for(var entry:fixed.entrySet()) attach.invoke(builder,entry.getKey(),entry.getValue());
+            }
             if (!modes.isEmpty()) type.getMethod("setFireMode",Class.forName("com.tacz.guns.api.item.gun.FireMode"))
                     .invoke(builder,modes.get(0));
             var item=(ItemStack)type.getMethod("build").invoke(builder);
@@ -253,8 +274,10 @@ public final class Shop {
             add("smgs","ump45",1200,"");
             add("smgs","hk_mp5a5",1500,"");
             add("smgs","p90",2350,"");
-            add("rifles","ak47",2700,"T");
-            add("rifles","m4a1",2900,"CT");
+            for(String id:List.of(CompetitiveGuns.AK,CompetitiveGuns.M4)) {
+                var rules=CompetitiveGuns.get(id).rules();
+                add("rifles",id,rules.price(),rules.team());
+            }
             add("rifles","aug",3300,"CT");
             add("rifles","ai_awp",4750,"");
             add("pistols","p320",350,"");
@@ -339,6 +362,7 @@ public final class Shop {
         return id.startsWith("tacz:")?id.substring(5):id;
     }
     static boolean botMayPickUp(boolean t,ItemStack stack) {
+        if(CompetitiveGuns.retired(stack)) return false;
         var pool=Pool.of(t,sidearm(stack));
         var allowed=catalogData.pool(pool);
         if(allowed.isEmpty()) return true;
@@ -559,7 +583,10 @@ public final class Shop {
         var saved=MatchArchive.profile(p).getList("pixelstrike:"+team+"_"+group,Tag.TAG_STRING);
         var valid=products.stream().filter(v->v.group.equals(group) && (v.team.isEmpty() || v.team.equals(team)))
                 .map(Product::key).toList();
-        for(var key:saved) if(valid.contains(key.getAsString())) keys.add(key.getAsString());
+        for(var entry:saved) {
+            String key=CompetitiveGuns.migrate(entry.getAsString());
+            if(valid.contains(key)) keys.add(key);
+        }
         // Newly registered guns belong in the reserve pool until explicitly equipped.
         for(var key:valid) if(!extras.contains(key)) keys.add(key);
         return new ArrayList<>(keys.stream().limit(5).toList());
@@ -578,7 +605,7 @@ public final class Shop {
 
     private static Product startingGun(ServerPlayer p,Pool pool) {
         var allowed=catalogData.starters(pool);
-        String selected=MatchArchive.profile(p).getString("pixelstrike:start_"+pool.name());
+        String selected=CompetitiveGuns.migrate(MatchArchive.profile(p).getString("pixelstrike:start_"+pool.name()));
         Product first=null;
         for(var v:products) if(pool.accepts(v.team,v.group) && allowed.contains(v.key)) {
             if(v.key.equals(selected)) return v;
