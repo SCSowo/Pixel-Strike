@@ -16,7 +16,9 @@
 
 装有 TaCZ 时，`CompetitiveGuns.register` 在首次扫描前通过 `ResourceManager.registerExportResource` 注册 `assets/pixelstrike/custom/pixelstrike_competitive`。枪包随 JAR 更新。未安装 TaCZ 时跳过注册。不要修改游戏目录中自动导出的副本。
 
-两把步枪各用独立的 `display/guns` 配置。枪身模型、材质和动作状态机按 ID 引用 TaCZ，第一人称持枪、切枪、射击、换弹和检视动作在枪包的 `assets/pixelstrike/animations`。升级 TaCZ 时检查手臂、枪机、弹匣骨骼名称以及枪口挂点。M4A1-S 专用消音器用独立配件 ID 和模型，数值沿用 TaCZ 的 Knight QD。配件索引、枪口白名单和内置配件 ID 要保持一致。
+两把步枪各用独立的 `display/guns` 配置。枪身模型、材质和动作状态机按 ID 引用 TaCZ，第一人称持枪、切枪、射击、换弹和检视动作在枪包的 `assets/pixelstrike/animations`。升级 TaCZ 时检查手臂、枪机、弹匣骨骼名称以及枪口挂点。
+
+M4A1-S 专用消音器用独立配件 ID 和模型，数值沿用 TaCZ 的 Knight QD。内置枪托引用 TaCZ 的 `oem_stock_tactical_display`，使用独立的零重量、无属性加成配置。配件索引、白名单和内置配件 ID 要保持一致。护木骨骼 `handguard_default` 的缩放中心在枪管下方，保持原始比例才能与枪管和消音器对齐。
 
 调整动作时以 `static_idle` 为持枪基准。主动作首尾要衔接枪身和双手，叠加的 `shoot` 则从零偏移开始并回零。枪身翻转时以握把为右手支点，保持手臂长度不变。`mag_and_bullet` 和 `lefthand` 各用独立轨迹，AK 退匣时左手跟随弹匣，M4 退匣时左手提前去取新匣。只有空仓换弹需要拉 AK 枪机或按 M4 空仓释放钮。检查 16∶9 画面时同时打开雷达和物品栏，留意消音器、弹匣和左手是否被遮挡。
 

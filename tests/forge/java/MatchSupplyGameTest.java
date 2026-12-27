@@ -48,6 +48,10 @@ public final class MatchSupplyGameTest {
                 h.assertTrue(Shop.weaponValue(stack)==rifle.rules().price(),id+" market price");
                 MatchSupply.refill(stack,UUID.randomUUID());
                 var n=stack.getTag();
+                if(id.equals(CompetitiveGuns.M4)) {
+                    var stock=n.getCompound("AttachmentSTOCK").getCompound("tag");
+                    h.assertTrue("pixelstrike:m4a1_s_stock".equals(stock.getString("AttachmentId")),id+" stock");
+                } else h.assertTrue(!n.contains("AttachmentSTOCK"),id+" unexpected stock");
                 h.assertTrue(n.getInt("GunCurrentAmmoCount")+1==rifle.supply().size()
                         && n.getBoolean("HasBulletInBarrel") && n.getInt("DummyAmmo")==rifle.supply().reserve(),id+" ammo");
                 // A visible built-in muzzle alone is insufficient. Check TaCZ's effective sound flag.

@@ -40,6 +40,8 @@ public final class CompetitiveGunsTest {
         }
         var actions=json("assets/pixelstrike/animations/"+name+".animation.json").getAsJsonObject("animations");
         var idle=actions.getAsJsonObject("static_idle").getAsJsonObject("bones");
+        // The M4 handguard pivots below the barrel. Scaling it moves the bore off axis.
+        if(M4.equals(id)) assert !idle.has("handguard_default");
         for(String key:new String[]{"draw","put_away","shoot","inspect","inspect_empty","reload_empty","reload_tactical"}) {
             var action=actions.getAsJsonObject(key);
             var bones=action.getAsJsonObject("bones");
@@ -98,7 +100,8 @@ public final class CompetitiveGunsTest {
         assert data.getAsJsonObject("bullet").get("bullet_amount").getAsInt()==1;
         assert data.getAsJsonObject("recoil").getAsJsonArray("pitch").size()>1;
         if(M4.equals(id)) {
-            var muzzle=data.getAsJsonObject("builtin_attachments").get("muzzle");
+            var fixed=data.getAsJsonObject("builtin_attachments");
+            var muzzle=fixed.get("muzzle");
             assert muzzle.getAsString().equals("pixelstrike:m4a1_s_suppressor");
             var attachment=json("data/pixelstrike/index/attachments/m4a1_s_suppressor.json");
             assert attachment.get("data").getAsString().equals("tacz:muzzle_silencer_knight_qd_data");
@@ -107,9 +110,20 @@ public final class CompetitiveGunsTest {
             assert display.get("model").getAsString().equals("pixelstrike:attachment/m4a1_s_suppressor");
             var model=json("assets/pixelstrike/geo_models/attachment/m4a1_s_suppressor.json");
             assert !model.getAsJsonArray("minecraft:geometry").isEmpty();
-            assert data.getAsJsonArray("allow_attachment_types").get(0).getAsString().equals("muzzle");
+            var stock=fixed.get("stock");
+            assert stock.getAsString().equals("pixelstrike:m4a1_s_stock");
+            var stockIndex=json("data/pixelstrike/index/attachments/m4a1_s_stock.json");
+            assert stockIndex.get("type").getAsString().equals("stock");
+            assert stockIndex.get("hidden").getAsBoolean();
+            assert stockIndex.get("display").getAsString().equals("tacz:oem_stock_tactical_display");
+            assert stockIndex.get("data").getAsString().equals(stock.getAsString()+"_data");
+            var stockData=json("data/pixelstrike/data/attachments/m4a1_s_stock_data.json");
+            assert stockData.size()==1 && stockData.get("weight").getAsFloat()==0;
+            var types=data.getAsJsonArray("allow_attachment_types");
+            assert types.size()==2 && types.contains(attachment.get("type")) && types.contains(stockIndex.get("type"));
             try(var in=CompetitiveGunsTest.class.getResourceAsStream(ROOT+"/data/pixelstrike/tacz_tags/attachments/allow_attachments/m4a1_s.json")) {
-                assert JsonParser.parseReader(new InputStreamReader(in,StandardCharsets.UTF_8)).getAsJsonArray().contains(muzzle);
+                var allowed=JsonParser.parseReader(new InputStreamReader(in,StandardCharsets.UTF_8)).getAsJsonArray();
+                assert allowed.size()==2 && allowed.contains(muzzle) && allowed.contains(stock);
             }
         }
         var rifle=get(id);
