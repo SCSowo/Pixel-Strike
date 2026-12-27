@@ -39,18 +39,31 @@ public final class CompetitiveGunsTest {
             assert sounds.get("silence").equals(sounds.get("silence_3p"));
         }
         var actions=json("assets/pixelstrike/animations/"+name+".animation.json").getAsJsonObject("animations");
-        var idle=actions.getAsJsonObject("static_idle").getAsJsonObject("bones").getAsJsonObject("root");
+        var idle=actions.getAsJsonObject("static_idle").getAsJsonObject("bones");
         for(String key:new String[]{"draw","put_away","shoot","inspect","inspect_empty","reload_empty","reload_tactical"}) {
             var action=actions.getAsJsonObject(key);
-            assert !action.getAsJsonObject("bones").has("camera");
-            var root=action.getAsJsonObject("bones").getAsJsonObject("root");
+            var bones=action.getAsJsonObject("bones");
+            assert !bones.has("camera");
             String end=action.get("animation_length").getAsString();
-            // Recoil is additive. All other actions enter or leave the same hip-fire pose.
-            for(String channel:new String[]{"position","rotation"}) {
-                var track=root.getAsJsonObject(channel);
-                var rest=key.equals("shoot") ? JsonParser.parseString("[0,0,0]") : idle.get(channel);
-                if(!key.equals("draw")) assert rest.equals(track.get("0.0")) : name+" "+key+" start "+channel;
-                if(!key.equals("put_away")) assert rest.equals(track.get(end)) : name+" "+key+" end "+channel;
+            // TaCZ uses the last keyframe for playback. Recoil overlays the main track.
+            var zero=JsonParser.parseString("[0,0,0]");
+            for(String bone:new String[]{"root","lefthand","righthand","mag_and_bullet"}) {
+                boolean additive=key.equals("shoot");
+                boolean magazine=bone.equals("mag_and_bullet");
+                if(additive && !bone.equals("root") || magazine && !key.startsWith("reload_")) continue;
+                var pose=bones.getAsJsonObject(bone);
+                if(bone.endsWith("hand")) assert pose.get("scale").equals(idle.getAsJsonObject(bone).get("scale"));
+                for(String channel:new String[]{"position","rotation"}) {
+                    var value=pose.get(channel);
+                    var rest=additive || magazine ? zero : idle.getAsJsonObject(bone).get(channel);
+                    if(value.isJsonArray()) {
+                        assert rest.equals(value) : name+" "+key+" "+bone+" "+channel;
+                        continue;
+                    }
+                    var track=value.getAsJsonObject();
+                    if(!key.equals("draw")) assert rest.equals(track.get("0.0")) : name+" "+key+" start "+bone+" "+channel;
+                    if(!key.equals("put_away")) assert rest.equals(track.get(end)) : name+" "+key+" end "+bone+" "+channel;
+                }
             }
         }
         assert !actions.getAsJsonObject("shoot").has("sound_effects");
