@@ -6,7 +6,6 @@ import io.github.scsowo.pixelstrike.PixelStrike;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.fml.ModList;
 
@@ -41,47 +40,14 @@ public final class CompetitiveGuns {
         return id.equals("tacz:ak47") || id.equals("tacz:m4a1");
     }
 
-    // TaCZ's rifle animations play their own keyframe sounds, independently of display.sounds.
-    // A missing cue is silent. Keep the three mechanical events tied to the animation so a
-    // cancelled reload cannot finish audibly, and a tactical reload never cycles the action.
-    public static ResourceLocation animationSound(String id,ResourceLocation cue) {
-        if(cue==null || !(AK.equals(id) || M4.equals(id))) return cue;
-        String path=cue.getPath();
-        // The source animations also carry unqualified placeholder sounds for actions
-        // already covered by the display. Don't play a second layer or request missing files.
-        if(cue.getNamespace().equals("minecraft")) {
-            return switch(path) {
-                case "ar_akilo_drop","ar_akilo_raise_shoulder" -> AK.equals(id)?null:cue;
-                case "p01_ar_mike4_raise","p01_ar_mike4_drop","weap_iw9_mike4_fire_plr_02" -> M4.equals(id)?null:cue;
-                default -> cue;
-            };
-        }
-        if(!cue.getNamespace().equals("tacz")) return cue;
-        if(AK.equals(id) && path.startsWith("ak47/ak47_reload_")) {
-            return switch(path) {
-                case "ak47/ak47_reload_magout","ak47/ak47_reload_empty_magout" -> AK_MAG_OUT;
-                case "ak47/ak47_reload_magin","ak47/ak47_reload_empty_magin" -> AK_MAG_IN;
-                case "ak47/ak47_reload_empty_chamber" -> AK_CHARGE;
-                default -> null;
-            };
-        }
-        if(M4.equals(id) && path.startsWith("m4a1/m4a1_reload_")) {
-            return switch(path) {
-                case "m4a1/m4a1_reload_tactical_magout","m4a1/m4a1_reload_empty_magout" -> M4_MAG_OUT;
-                case "m4a1/m4a1_reload_tactical_magin","m4a1/m4a1_reload_empty_magin" -> M4_MAG_IN;
-                case "m4a1/m4a1_reload_empty_charge" -> M4_CHARGE;
-                default -> null;
-            };
-        }
-        return cue;
+    public static boolean hipFireOnly(ItemStack gun) {
+        var tag=gun.getTag();
+        return tag!=null && isHipFireOnly(tag.getString("GunId"));
     }
 
-    private static final ResourceLocation AK_MAG_OUT=ResourceLocation.fromNamespaceAndPath(PixelStrike.MOD_ID,"rifles/ak47_magout");
-    private static final ResourceLocation AK_MAG_IN=ResourceLocation.fromNamespaceAndPath(PixelStrike.MOD_ID,"rifles/ak47_magin");
-    private static final ResourceLocation AK_CHARGE=ResourceLocation.fromNamespaceAndPath(PixelStrike.MOD_ID,"rifles/ak47_charge");
-    private static final ResourceLocation M4_MAG_OUT=ResourceLocation.fromNamespaceAndPath(PixelStrike.MOD_ID,"rifles/m4a1_s_magout");
-    private static final ResourceLocation M4_MAG_IN=ResourceLocation.fromNamespaceAndPath(PixelStrike.MOD_ID,"rifles/m4a1_s_magin");
-    private static final ResourceLocation M4_CHARGE=ResourceLocation.fromNamespaceAndPath(PixelStrike.MOD_ID,"rifles/m4a1_s_charge");
+    static boolean isHipFireOnly(String id) {
+        return AK.equals(id) || M4.equals(id);
+    }
 
     record Balance(String team,int price,int reserve,int reward,int hearing,
                    float stopFraction,float airborne,int landingTicks,

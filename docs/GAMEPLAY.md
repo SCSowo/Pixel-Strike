@@ -16,7 +16,11 @@
 
 装有 TaCZ 时，`CompetitiveGuns.register` 在首次扫描前通过 `ResourceManager.registerExportResource` 注册 `assets/pixelstrike/custom/pixelstrike_competitive`。枪包随 JAR 更新。未安装 TaCZ 时跳过注册。不要修改游戏目录中自动导出的副本。
 
-两把步枪各用独立的 `display/guns` 配置，模型和动画仍引用 TaCZ。切枪、开火和换弹使用录制的单声道 OGG，位于枪包的 `assets/pixelstrike/tacz_sounds/rifles`。第一人称与第三人称共用单发采样，距离衰减由 TaCZ 处理。客户端 `RifleSoundMixin` 按持枪 ID 替换换弹动画的退匣、装匣和空仓上膛音效。不要再配整段换弹音轨，否则会叠播。
+两把步枪各用独立的 `display/guns` 配置。枪身模型、材质和动作状态机按 ID 引用 TaCZ，第一人称持枪、切枪、射击、换弹和检视动作在枪包的 `assets/pixelstrike/animations`。升级 TaCZ 时检查手臂、枪机、弹匣骨骼名称以及枪口挂点。M4A1-S 专用消音器用独立配件 ID 和模型，数值沿用 TaCZ 的 Knight QD。配件索引、枪口白名单和内置配件 ID 要保持一致。
+
+切枪和单发采样由显示配置指定，第一人称与第三人称共用单发音效。换弹动作直接在关键帧播放 `tacz_sounds/rifles` 下的退匣、装匣和空仓上膛音效，动作长度要与枪械数据的 `reload.cooldown` 一致。不要再配整段换弹音轨，否则会叠播。
+
+`LocalRifleAimMixin` 在客户端拦截这两个枪械 ID 的开镜请求，`RifleAimMixin` 在服务端强制腰射。松开瞄准键和其他枪械沿用 TaCZ 行为。玩家的视场角效果设置不变。
 
 | 阵营 | 比赛 ID | 替换的 TaCZ ID | 价格 | 弹匣含膛内弹 / 备弹 | 击杀奖励 |
 | --- | --- | --- | ---: | ---: | ---: |

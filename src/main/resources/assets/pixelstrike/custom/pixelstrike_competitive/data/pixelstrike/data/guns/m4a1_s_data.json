@@ -46,5 +46,5 @@
   },
   "inaccuracy": {"stand": 0.26, "move": 4.7, "sneak": 0.18, "lie": 0.15, "aim": 0.12},
   "allow_attachment_types": ["muzzle"],
-  "builtin_attachments": {"muzzle": "tacz:muzzle_silencer_knight_qd"}
+  "builtin_attachments": {"muzzle": "pixelstrike:m4a1_s_suppressor"}
 }

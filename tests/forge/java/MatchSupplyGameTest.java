@@ -66,6 +66,29 @@ public final class MatchSupplyGameTest {
     }
 
     @GameTest(template="rollback",timeoutTicks=60)
+    public static void rifleAim(GameTestHelper h) throws ReflectiveOperationException {
+        if(net.minecraftforge.fml.ModList.get().isLoaded("tacz")) {
+            var shooter=new net.minecraftforge.common.util.FakePlayer(h.getLevel(),
+                    new com.mojang.authlib.GameProfile(UUID.randomUUID(),"RifleAim"));
+            var operator=Class.forName("com.tacz.guns.api.entity.IGunOperator");
+            var aim=operator.getMethod("aim",boolean.class);
+            var state=operator.getMethod("getDataHolder").invoke(shooter);
+            var aiming=state.getClass().getField("isAiming");
+            var gun=BuiltInRegistries.ITEM.get(ResourceLocation.tryParse("tacz:modern_kinetic_gun"));
+            for(String id:new String[]{"tacz:aug",CompetitiveGuns.AK,"tacz:m4a1",CompetitiveGuns.M4,"tacz:ak47"}) {
+                var stack=new ItemStack(gun);
+                stack.getOrCreateTag().putString("GunId",id);
+                shooter.getInventory().setItem(0,stack);
+                aim.invoke(shooter,true);
+                h.assertTrue(aiming.getBoolean(state)==id.startsWith("tacz:"),id+" server aim");
+            }
+            aim.invoke(shooter,false);
+            h.assertTrue(!aiming.getBoolean(state),"aim release");
+        }
+        h.succeed();
+    }
+
+    @GameTest(template="rollback",timeoutTicks=60)
     public static void fullMagazine(GameTestHelper h) {
         var item=BuiltInRegistries.ITEM.getOptional(ResourceLocation.tryParse("tacz:modern_kinetic_gun"));
         if(item.isPresent()) {
