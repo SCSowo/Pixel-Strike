@@ -24,6 +24,37 @@ public final class CompetitiveGunsTest {
         }
     }
 
+    static void draw(String id,String name,JsonObject display,JsonObject data,JsonObject action) throws Exception {
+        var sounds=display.getAsJsonObject("sounds");
+        assert !sounds.has("draw") : "TaCZ plays this slot immediately";
+        assert display.getAsJsonArray("preload_sounds").contains(new com.google.gson.JsonPrimitive("draw_charge"));
+        var cues=action.getAsJsonObject("sound_effects");
+        assert cues.size()==1;
+        var cue=cues.entrySet().iterator().next();
+        var sample=cue.getValue().getAsJsonObject().get("effect");
+        assert sample.equals(sounds.get("draw_charge"));
+        sound(name+"_draw",sample.getAsString());
+
+        float contact=Float.parseFloat(cue.getKey());
+        float ready=data.get("draw_time").getAsFloat();
+        assert contact>0 && contact<ready && ready<action.get("animation_length").getAsFloat();
+        var bones=action.getAsJsonObject("bones");
+        var bolt=bones.getAsJsonObject(M4.equals(id)?"m4a1_pull":"bolt").getAsJsonObject("position");
+        var rest=bolt.get("0.0");
+        assert rest.equals(bolt.get(cue.getKey()));
+        // The last stationary key before the pull is the sound cue. Return before firing.
+        String previous="0.0";
+        boolean pulled=false;
+        for(var key:bolt.entrySet()) {
+            if(!pulled && !rest.equals(key.getValue())) {
+                assert previous.equals(cue.getKey());
+                pulled=true;
+            }
+            previous=key.getKey();
+        }
+        assert pulled && Float.parseFloat(previous)<ready && rest.equals(bolt.get(previous));
+    }
+
     static void presentation(String id,String name,JsonObject index,JsonObject data) throws Exception {
         assert isHipFireOnly(id);
         assert index.get("display").getAsString().equals(id+"_display");
@@ -31,7 +62,6 @@ public final class CompetitiveGunsTest {
         assert display.get("animation").getAsString().equals(id);
         assert display.get("iron_zoom").getAsFloat()==1;
         var sounds=display.getAsJsonObject("sounds");
-        sound(name+"_draw",sounds.get("draw").getAsString());
         sound(name+"_fire",sounds.get("shoot").getAsString());
         assert sounds.get("shoot").equals(sounds.get("shoot_3p"));
         if(M4.equals(id)) {
@@ -39,6 +69,7 @@ public final class CompetitiveGunsTest {
             assert sounds.get("silence").equals(sounds.get("silence_3p"));
         }
         var actions=json("assets/pixelstrike/animations/"+name+".animation.json").getAsJsonObject("animations");
+        draw(id,name,display,data,actions.getAsJsonObject("draw"));
         var idle=actions.getAsJsonObject("static_idle").getAsJsonObject("bones");
         // The M4 handguard pivots below the barrel. Scaling it moves the bore off axis.
         if(M4.equals(id)) assert !idle.has("handguard_default");
