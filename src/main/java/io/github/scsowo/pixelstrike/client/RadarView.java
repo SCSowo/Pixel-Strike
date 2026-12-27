@@ -74,9 +74,10 @@ public final class RadarView {
     }
     public static void accept(CompoundTag n) {
         if(n.getString("overlay").equals("compact1")) {
-            PixelStrikeNetwork.CHANNEL.sendToServer(new ArenaPackets.Request("compact1",7,""));
+            PixelStrikeNetwork.CHANNEL.sendToServer(new ArenaPackets.Request("compact1",15,""));
             return;
         }
+        if(n.getString("overlay").equals("movement")) {ClientMovement.accept(n);return;}
         if(n.getString("overlay").equals("corpses")) {BodyView.accept(n);return;}
         if(n.getString("overlay").equals("hands")) {ObjectiveHands.accept(n);return;}
         if(n.getString("overlay").equals("utility")) {UtilityView.accept(n);return;}

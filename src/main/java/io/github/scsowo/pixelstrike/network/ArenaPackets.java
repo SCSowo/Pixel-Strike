@@ -13,6 +13,7 @@ import java.util.*;
 
 public final class ArenaPackets {
     public record Request(String action,int slot,String value) {}
+    public record MotionKeys(int token,int sequence,int buttons) {}
     public record GunEdit(int code,boolean adding,String key,String team,int price,int reserve,Integer reward) {
         public GunEdit(int code,boolean adding,String key,String team,int price,int reserve) {
             this(code,adding,key,team,price,reserve,null);
@@ -38,10 +39,17 @@ public final class ArenaPackets {
     static boolean localSparks(ServerPlayer p) {return (compact.getOrDefault(p.connection,0)&1)!=0;}
     public static boolean radarDeltas(ServerPlayer p) {return (compact.getOrDefault(p.connection,0)&2)!=0;}
     public static boolean utilityDeltas(ServerPlayer p) {return (compact.getOrDefault(p.connection,0)&4)!=0;}
+    public static boolean movement(ServerPlayer p) {return (compact.getOrDefault(p.connection,0)&8)!=0;}
     public static void forget(ServerPlayer p) {compact.remove(p.connection);}
 
     public static void register() {
         var c=PixelStrikeNetwork.CHANNEL;
+        c.registerMessage(16,MotionKeys.class,(m,b)->b.writeVarInt(m.token).writeVarInt(m.sequence).writeByte(m.buttons),
+                b->new MotionKeys(b.readVarInt(),b.readVarInt(),b.readUnsignedByte()),(m,s)->{
+            var ctx=s.get(); var p=ctx.getSender();
+            if(p!=null) ctx.enqueueWork(()->MatchMovement.keys(p,m));
+            ctx.setPacketHandled(true);
+        },Optional.of(NetworkDirection.PLAY_TO_SERVER));
         c.registerMessage(13,Watch.class,(m,b)->{
             b.writeInt(m.target);
             if(m.frame!=null) b.writeNbt(m.frame);
@@ -207,7 +215,7 @@ public final class ArenaPackets {
     }
     private static void handle(ServerPlayer p,Request m) {
         if (p.isRemoved()) return;
-        if (m.action.equals("compact1")) { compact.put(p.connection,m.slot & 7); return; }
+        if (m.action.equals("compact1")) { compact.put(p.connection,m.slot & 15); return; }
         if (m.action.equals("watch")) { RoundDemo.cycle(p,m.slot); return; }
         if (m.action.equals("throw")) { UtilityItem.release(p,m.slot,m.value); return; }
         if (m.action.equals("refund")) { Shop.refund(p,m.slot,m.value); return; }

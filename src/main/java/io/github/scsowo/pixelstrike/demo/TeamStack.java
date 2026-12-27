@@ -77,10 +77,14 @@ public final class TeamStack {
                 && upper.minZ<base.maxZ && upper.maxZ>base.minZ;
     }
 
-    public static boolean onHead(ServerPlayer upper) {
+    public static boolean onHead(Player upper) {
+        return onHead(upper,upper.getBoundingBox());
+    }
+
+    static boolean onHead(Player upper,AABB box) {
         if(!eligible(upper)) return false;
         for(var base:upper.level().players())
-            if(touching(upper.getBoundingBox(),base.getBoundingBox()) && supports(upper,base)) return true;
+            if(touching(box,base.getBoundingBox()) && supports(upper,base)) return true;
         return false;
     }
 }

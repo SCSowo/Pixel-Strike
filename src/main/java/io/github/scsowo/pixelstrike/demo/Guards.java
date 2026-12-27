@@ -1730,7 +1730,7 @@ public final class Guards {
             if(live.values().stream().filter(Guard::isAlive).findFirst().orElse(null)!=this) return;
             for(var p:world.players()) if(p.isAlive() && RoundDemo.participant(p) && RoundDemo.inPlay(p)) {
                 var prev=lastSteps.put(p.getUUID(),p.position());
-                if(prev==null || p.isShiftKeyDown() || !p.onGround()) continue;
+                if(prev==null || MatchMovement.quietForBots(p) || !p.onGround()) continue;
                 double moved=p.position().subtract(prev).horizontalDistanceSqr();
                 if(moved>.16 && moved<36) sound(p,RoundDemo.attacker(p),p.isSprinting()?18:10);
             }
