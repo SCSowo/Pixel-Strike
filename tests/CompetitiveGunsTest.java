@@ -46,7 +46,11 @@ public final class CompetitiveGunsTest {
         // The last stationary key before the pull is the sound cue. Return before firing.
         String previous="0.0";
         boolean pulled=false;
+        float hold=0;
         for(var key:bolt.entrySet()) {
+            if(pulled && key.getValue().equals(bolt.get(previous)) && !rest.equals(key.getValue())) {
+                hold=Math.max(hold,Float.parseFloat(key.getKey())-Float.parseFloat(previous));
+            }
             if(!pulled && !rest.equals(key.getValue())) {
                 assert previous.equals(cue.getKey());
                 pulled=true;
@@ -54,13 +58,14 @@ public final class CompetitiveGunsTest {
             previous=key.getKey();
         }
         assert pulled && rest.equals(bolt.get(previous));
+        assert hold>=(M4.equals(id)?.075f:.05f) : name+" missing pause before return";
         // Keep the pull and return to the fore-end visible, even if the end pose is held.
         float release=Float.parseFloat(previous);
         assert release-contact>=.25f && ready-release>=.30f : name+" draw compressed";
     }
 
     static void presentation(String id,String name,JsonObject index,JsonObject data) throws Exception {
-        assert isHipFireOnly(id);
+        assert isBuiltInRifle(id);
         assert index.get("display").getAsString().equals(id+"_display");
         var display=json("assets/pixelstrike/display/guns/"+name+"_display.json");
         assert display.get("animation").getAsString().equals(id);
@@ -73,6 +78,15 @@ public final class CompetitiveGunsTest {
             assert sounds.get("silence").equals(sounds.get("silence_3p"));
         }
         var actions=json("assets/pixelstrike/animations/"+name+".animation.json").getAsJsonObject("animations");
+        // TaCZ supplies rifle defaults for missing clips. Keep these additive tracks neutral.
+        assert !data.get("can_slide").getAsBoolean();
+        for(String key:new String[]{"run_start","run","run_hold","run_end"}) {
+            var bones=actions.getAsJsonObject(key).getAsJsonObject("bones");
+            assert bones.size()==1 && bones.getAsJsonObject("root").size()==1;
+            var positions=bones.getAsJsonObject("root").getAsJsonObject("position");
+            assert positions.size()>=2;
+            for(var frame:positions.entrySet()) assert frame.getValue().equals(JsonParser.parseString("[0,0,0]"));
+        }
         draw(id,name,display,data,actions.getAsJsonObject("draw"));
         var idle=actions.getAsJsonObject("static_idle").getAsJsonObject("bones");
         // The M4 handguard pivots below the barrel. Scaling it moves the bore off axis.
@@ -233,6 +247,10 @@ public final class CompetitiveGunsTest {
             assert path.stream().allMatch(k->k.up()<=6.1f);
         }
         still.fire(rifle,rifle.stand(),tick+2,0,.24,true,20);
+        assert still.continues(rifle,tick+1+rules.recoveryTicks());
+        assert !still.continues(rifle,tick+2+rules.recoveryTicks());
+        assert !still.continues(null,tick+3);
+        assert !still.continues(rifle,tick+1);
         assert still.offset().equals(path.get(size-1));
         still.fire(rifle,rifle.stand(),tick+2+rules.recoveryTicks(),0,.24,true,20);
         assert still.offset().equals(zero);
@@ -254,10 +272,10 @@ public final class CompetitiveGunsTest {
         assert get(M4).rules().burstStep()<get(AK).rules().burstStep();
         assert migrate("ak47").equals(AK) && migrate("tacz:ak47").equals(AK);
         assert migrate("m4a1").equals(M4) && migrate("tacz:m4a1").equals(M4);
-        assert !isHipFireOnly("tacz:ak47") && !isHipFireOnly("tacz:m4a1");
-        for(String key:new String[]{"addon:ak47","other:m4a1","ak47_gold","m4a1_s","tacz:aug"}) {
+        assert !isBuiltInRifle("tacz:ak47") && !isBuiltInRifle("tacz:m4a1");
+        for(String key:new String[]{"cs2_wt:ak47","cs2_wt:m4a1","addon:ak47","other:m4a1","ak47_gold","m4a1_s","tacz:aug"}) {
             assert migrate(key).equals(key) && get(key)==null;
-            assert !isHipFireOnly(key);
+            assert !isBuiltInRifle(key);
         }
     }
 }

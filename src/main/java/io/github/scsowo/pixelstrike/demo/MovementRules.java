@@ -6,9 +6,11 @@ import net.minecraft.world.phys.Vec3;
 public final class MovementRules {
     private MovementRules() {}
 
-    public static final double KNIFE=.300, RUN=.275, WALK=.120, AIR_LIMIT=.330;
-    private static final double FRICTION=.24, STOP_SPEED=.092, ACCELERATION=.36;
-    private static final double AIR_ACCEL=.026, AIR_WISH=.045;
+    // Scale horizontal speeds together to preserve acceleration and stopping times.
+    private static final double SPEED=1.10;
+    public static final double KNIFE=.300*SPEED, RUN=.275*SPEED, WALK=.120*SPEED, AIR_LIMIT=.330*SPEED;
+    private static final double FRICTION=.24, STOP_SPEED=.092*SPEED, ACCELERATION=.36;
+    private static final double AIR_ACCEL=.026*SPEED, AIR_WISH=.045*SPEED;
     public static final int BUFFER=2;
 
     // TaCZ already includes weight, attachments and sight/reload changes in movement speed.

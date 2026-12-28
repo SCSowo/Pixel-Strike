@@ -11,10 +11,15 @@ public final class RifleAccuracy {
     private long lastShot;
     private float burst,index;
 
+    boolean continues(CompetitiveGuns.Rifle rifle,long tick) {
+        return last!=null && last==rifle
+                && tick>=lastShot && tick-lastShot<recoveryTicks();
+    }
+
     private void advance(CompetitiveGuns.Rifle rifle,long tick) {
         var b=rifle.rules();
         long gap=tick-lastShot;
-        if(last!=rifle || gap<0 || gap>=b.recoveryTicks()) {
+        if(!continues(rifle,tick)) {
             burst=0;
             index=0;
         }

@@ -41,6 +41,58 @@ public final class MovementGameTest {
         }
     }
 
+    @GameTest(template="rollback",timeoutTicks=40)
+    public static void worldRifleSpray(GameTestHelper h) {
+        var level=h.getLevel();
+        var p=new FakePlayer(level,new GameProfile(UUID.randomUUID(),"Practice"));
+        var other=new FakePlayer(level,new GameProfile(UUID.randomUUID(),"Practice2"));
+        // Capture exact aim before Projectile adds random spread.
+        class Shot extends net.minecraft.world.entity.projectile.Snowball {
+            float pitch,yaw;
+            Shot(net.minecraft.server.level.ServerLevel world) {super(world,p);}
+            @Override public void shootFromRotation(net.minecraft.world.entity.Entity shooter,float pitch,float yaw,
+                                                     float roll,float speed,float spread) {
+                this.pitch=pitch;
+                this.yaw=yaw;
+            }
+        }
+        var shot=new Shot(level);
+        try {
+            h.assertFalse(RoundDemo.participant(p),"practice must not require a match");
+            for(String id:List.of(CompetitiveGuns.AK,CompetitiveGuns.M4)) {
+                var gun=new ItemStack(Items.STICK);
+                gun.getOrCreateTag().putString("GunId",id);
+                p.getInventory().setItem(0,gun);
+                other.getInventory().setItem(0,gun.copy());
+                var path=CompetitiveGuns.get(id).rules().spray();
+                for(int i=0;i<path.size();i++) {
+                    h.assertTrue(MatchMovement.shoot(p,gun,shot,20,0,2,3),id+" outside match");
+                    var offset=path.get(i);
+                    h.assertTrue(shot.pitch==2-offset.up() && shot.yaw==3+offset.right(),id+" shot "+(i+1));
+                    if(i==3) {
+                        MatchMovement.shoot(other,other.getMainHandItem(),shot,20,0,2,3);
+                        h.assertTrue(shot.pitch==2 && shot.yaw==3,"shared player spray");
+                    }
+                    MatchMovement.tick(level.getServer());
+                }
+                p.getInventory().setItem(0,ItemStack.EMPTY);
+                MatchMovement.tick(level.getServer());
+                p.getInventory().setItem(0,gun);
+                MatchMovement.shoot(p,gun,shot,20,0,2,3);
+                h.assertTrue(shot.pitch==2 && shot.yaw==3,"holstered burst was retained");
+            }
+            for(String id:List.of("tacz:ak47","tacz:m4a1","cs2_wt:ak47")) {
+                var gun=new ItemStack(Items.STICK);
+                gun.getOrCreateTag().putString("GunId",id);
+                h.assertFalse(MatchMovement.shoot(p,gun,shot,20,0,0,0),"unexpected takeover "+id);
+            }
+        } finally {
+            MatchMovement.disconnect(p);
+            MatchMovement.disconnect(other);
+        }
+        h.succeed();
+    }
+
     @GameTest(template="rollback",timeoutTicks=60)
     @SuppressWarnings("unchecked")
     public static void matchMovement(GameTestHelper h) throws ReflectiveOperationException {

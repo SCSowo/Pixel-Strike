@@ -18,15 +18,14 @@ public final class RifleCamera {
 
     static void clear() {burst=null;}
 
-    private static boolean playing(LocalPlayer p) {
-        return p!=null && (ClientMovement.active(p) || ShopScreen.enrolled() && !ShopScreen.paused()
-                && p.isAlive() && !p.isSpectator() && !MatchView.halftime());
+    private static boolean holdingRifle(LocalPlayer p) {
+        return p!=null && p.isAlive() && !p.isSpectator() && CompetitiveGuns.hipFireOnly(p.getMainHandItem());
     }
 
     public static boolean fire() {
         var mc=Minecraft.getInstance();
         var p=mc.player;
-        if(!playing(p) || !CompetitiveGuns.hipFireOnly(p.getMainHandItem())) return false;
+        if(!holdingRifle(p)) return false;
         String id=p.getMainHandItem().getTag().getString("GunId");
         double now=p.tickCount+(double)mc.getFrameTime();
         if(burst==null || !id.equals(gun)) {
@@ -55,7 +54,7 @@ public final class RifleCamera {
         if(burst==null) return;
         var mc=Minecraft.getInstance();
         var p=mc.player;
-        if(!playing(p) || !p.getMainHandItem().hasTag() || !gun.equals(p.getMainHandItem().getTag().getString("GunId"))) {
+        if(!holdingRifle(p) || !gun.equals(p.getMainHandItem().getTag().getString("GunId"))) {
             clear();
             return;
         }

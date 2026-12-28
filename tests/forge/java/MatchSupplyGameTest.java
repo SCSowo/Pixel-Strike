@@ -51,6 +51,8 @@ public final class MatchSupplyGameTest {
                 if(id.equals(CompetitiveGuns.M4)) {
                     var stock=n.getCompound("AttachmentSTOCK").getCompound("tag");
                     h.assertTrue("pixelstrike:m4a1_s_stock".equals(stock.getString("AttachmentId")),id+" stock");
+                    var muzzle=n.getCompound("AttachmentMUZZLE").getCompound("tag");
+                    h.assertTrue("pixelstrike:m4a1_s_suppressor".equals(muzzle.getString("AttachmentId")),id+" muzzle");
                 } else h.assertTrue(!n.contains("AttachmentSTOCK"),id+" unexpected stock");
                 h.assertTrue(n.getInt("GunCurrentAmmoCount")+1==rifle.supply().size()
                         && n.getBoolean("HasBulletInBarrel") && n.getInt("DummyAmmo")==rifle.supply().reserve(),id+" ammo");

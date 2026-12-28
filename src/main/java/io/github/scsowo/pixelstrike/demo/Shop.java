@@ -206,7 +206,14 @@ public final class Shop {
                 var fixed=(Map<?,?>)data.getClass().getMethod("getBuiltInAttachments").invoke(data);
                 var attach=type.getMethod("putAttachment",Class.forName("com.tacz.guns.api.item.attachment.AttachmentType"),
                         ResourceLocation.class);
-                for(var entry:fixed.entrySet()) attach.invoke(builder,entry.getKey(),entry.getValue());
+                for(var entry:fixed.entrySet()) {
+                    // A single ID in our pack is a ResourceLocation in 1.1.x and the
+                    // display attachment of a BuiltInAttachment in TaCZ 1.2.
+                    var part=entry.getValue();
+                    var partId=part instanceof ResourceLocation location ? location
+                            : (ResourceLocation)part.getClass().getMethod("getDisplayAttachment").invoke(part);
+                    attach.invoke(builder,entry.getKey(),partId);
+                }
             }
             if (!modes.isEmpty()) type.getMethod("setFireMode",Class.forName("com.tacz.guns.api.item.gun.FireMode"))
                     .invoke(builder,modes.get(0));

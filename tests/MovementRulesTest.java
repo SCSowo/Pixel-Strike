@@ -10,6 +10,12 @@ public final class MovementRulesTest {
     }
 
     private static void speed() {
+        assert Math.abs(limit(true,.1,false)*20-6.6)<1e-8;
+        assert Math.abs(limit(false,.1,false)*20-6.05)<1e-8;
+        assert Math.abs(limit(false,.08,false)*20-4.84)<1e-8;
+        assert Math.abs(limit(false,.1,true)*20-2.64)<1e-8;
+        assert limit(false,0,false)==0;
+        assert Math.abs(coast(.05)-(.05-.1012*.24))<1e-8;
         Vec3 v=Vec3.ZERO;
         for(int i=0;i<12;i++) {
             var next=ground(v,FORWARD);
@@ -44,11 +50,12 @@ public final class MovementRulesTest {
     }
 
     private static void air() {
+        assert Math.abs(AIR_LIMIT*20-7.26)<1e-8;
         var v=new Vec3(0,.42,KNIFE);
         var launch=step(v,Vec3.ZERO,0,KNIFE,true,true);
         assert launch.z>coast(KNIFE) && launch.z<KNIFE && launch.y==.42;
         var turn=step(launch,LEFT,0,KNIFE,false,false);
-        assert turn.x>0 && turn.z==launch.z && turn.y==.42;
+        assert Math.abs(turn.x-.0286)<1e-8 && turn.z==launch.z && turn.y==.42;
         var still=step(turn,Vec3.ZERO,0,RUN,false,false);
         assert still.equals(turn);
         for(int i=0;i<2000;i++) {

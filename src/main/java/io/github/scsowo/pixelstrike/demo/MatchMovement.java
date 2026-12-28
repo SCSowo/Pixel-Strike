@@ -20,7 +20,7 @@ import net.minecraft.world.phys.Vec3;
 public final class MatchMovement {
     private MatchMovement() {}
     private static final Map<ServerPlayer,Session> sessions=new IdentityHashMap<>();
-    // A client without negotiated movement can still fire a TaCZ weapon.
+    // Rifle bursts belong to the shooter, including outside matches and across movement corrections.
     private static final Map<ServerPlayer,RifleAccuracy> bursts=new IdentityHashMap<>();
     private static int generation;
 
@@ -58,7 +58,13 @@ public final class MatchMovement {
     }
 
     public static void tick(MinecraftServer server) {
-        if(!bursts.isEmpty()) bursts.keySet().removeIf(p->p.isRemoved() || !RoundDemo.participant(p) || !RoundDemo.inPlay(p));
+        if(!bursts.isEmpty()) bursts.entrySet().removeIf(entry->{
+            var p=entry.getKey();
+            if(!p.isAlive() || p.isSpectator()) return true;
+            var tag=p.getMainHandItem().getTag();
+            return tag==null || !entry.getValue().continues(CompetitiveGuns.get(tag.getString("GunId")),
+                    p.serverLevel().getGameTime());
+        });
         if(sessions.isEmpty() && !RoundDemo.running()) return;
         sessions.keySet().removeIf(p->{
             if(eligible(p)) return false;
@@ -72,7 +78,6 @@ public final class MatchMovement {
     }
 
     static void begin(ServerPlayer p) {
-        bursts.remove(p);
         var session=new Session();
         sessions.put(p,session);
         sync(p,session);
@@ -157,7 +162,8 @@ public final class MatchMovement {
     public static boolean shoot(ServerPlayer p,ItemStack gun,Projectile bullet,float speed,float nativeSpread,
                                 float pitch,float yaw) {
         var rifle=gun.hasTag()?CompetitiveGuns.get(gun.getTag().getString("GunId")):null;
-        if(rifle==null || !RoundDemo.participant(p) || !RoundDemo.inPlay(p)) return false;
+        // TaCZ has already accepted the shot. Match restrictions are checked before firing.
+        if(rifle==null || !p.isAlive() || p.isSpectator()) return false;
         long tick=p.serverLevel().getGameTime();
         var session=sessions.get(p);
         long landed=session==null || session.landing<0?Long.MAX_VALUE:tick-session.landing;

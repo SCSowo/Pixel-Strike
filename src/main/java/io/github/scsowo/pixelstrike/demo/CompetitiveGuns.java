@@ -43,10 +43,10 @@ public final class CompetitiveGuns {
 
     public static boolean hipFireOnly(ItemStack gun) {
         var tag=gun.getTag();
-        return tag!=null && isHipFireOnly(tag.getString("GunId"));
+        return tag!=null && isBuiltInRifle(tag.getString("GunId"));
     }
 
-    static boolean isHipFireOnly(String id) {
+    public static boolean isBuiltInRifle(String id) {
         return AK.equals(id) || M4.equals(id);
     }
 
