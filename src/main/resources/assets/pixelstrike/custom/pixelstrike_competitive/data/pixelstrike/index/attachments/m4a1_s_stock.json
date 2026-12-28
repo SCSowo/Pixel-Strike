@@ -1,0 +1,7 @@
+{
+  "hidden": true,
+  "name": "tacz.attachment.oem_stock_tactical.name",
+  "type": "stock",
+  "display": "tacz:oem_stock_tactical_display",
+  "data": "pixelstrike:m4a1_s_stock_data"
+}

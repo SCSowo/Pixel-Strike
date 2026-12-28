@@ -1,0 +1,263 @@
+package io.github.scsowo.pixelstrike.demo;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import static io.github.scsowo.pixelstrike.demo.CompetitiveGuns.*;
+
+public final class CompetitiveGunsTest {
+    static JsonObject json(String path) throws Exception {
+        try(var reader=new InputStreamReader(CompetitiveGunsTest.class.getResourceAsStream(ROOT+"/"+path),StandardCharsets.UTF_8)) {
+            return JsonParser.parseReader(reader).getAsJsonObject();
+        }
+    }
+
+    static void sound(String name,String actual) throws Exception {
+        assert actual.equals("pixelstrike:rifles/"+name) : actual;
+        try(var in=CompetitiveGunsTest.class.getResourceAsStream(ROOT+"/assets/pixelstrike/tacz_sounds/rifles/"+name+".ogg")) {
+            assert in!=null : name;
+            var header=in.readNBytes(40);
+            assert new String(header,0,4,StandardCharsets.US_ASCII).equals("OggS");
+            assert new String(header,29,6,StandardCharsets.US_ASCII).equals("vorbis");
+            assert header[39]==1 : "positional sounds must be mono";
+        }
+    }
+
+    static void draw(String id,String name,JsonObject display,JsonObject data,JsonObject action) throws Exception {
+        var sounds=display.getAsJsonObject("sounds");
+        assert !sounds.has("draw") : "TaCZ plays this slot immediately";
+        assert display.getAsJsonArray("preload_sounds").contains(new com.google.gson.JsonPrimitive("draw_charge"));
+        var cues=action.getAsJsonObject("sound_effects");
+        assert cues.size()==1;
+        var cue=cues.entrySet().iterator().next();
+        var sample=cue.getValue().getAsJsonObject().get("effect");
+        assert sample.equals(sounds.get("draw_charge"));
+        sound(name+"_draw",sample.getAsString());
+
+        float contact=Float.parseFloat(cue.getKey());
+        float ready=data.get("draw_time").getAsFloat();
+        assert contact>=.20f && contact<=.30f : name+" draw sound out of sync";
+        assert ready<action.get("animation_length").getAsFloat();
+        var bones=action.getAsJsonObject("bones");
+        var bolt=bones.getAsJsonObject(M4.equals(id)?"m4a1_pull":"bolt").getAsJsonObject("position");
+        var rest=bolt.get("0.0");
+        assert rest.equals(bolt.get(cue.getKey()));
+        // The last stationary key before the pull is the sound cue. Return before firing.
+        String previous="0.0";
+        boolean pulled=false;
+        for(var key:bolt.entrySet()) {
+            if(!pulled && !rest.equals(key.getValue())) {
+                assert previous.equals(cue.getKey());
+                pulled=true;
+            }
+            previous=key.getKey();
+        }
+        assert pulled && rest.equals(bolt.get(previous));
+        // Keep the pull and return to the fore-end visible, even if the end pose is held.
+        float release=Float.parseFloat(previous);
+        assert release-contact>=.25f && ready-release>=.30f : name+" draw compressed";
+    }
+
+    static void presentation(String id,String name,JsonObject index,JsonObject data) throws Exception {
+        assert isHipFireOnly(id);
+        assert index.get("display").getAsString().equals(id+"_display");
+        var display=json("assets/pixelstrike/display/guns/"+name+"_display.json");
+        assert display.get("animation").getAsString().equals(id);
+        assert display.get("iron_zoom").getAsFloat()==1;
+        var sounds=display.getAsJsonObject("sounds");
+        sound(name+"_fire",sounds.get("shoot").getAsString());
+        assert sounds.get("shoot").equals(sounds.get("shoot_3p"));
+        if(M4.equals(id)) {
+            assert sounds.get("shoot").equals(sounds.get("silence"));
+            assert sounds.get("silence").equals(sounds.get("silence_3p"));
+        }
+        var actions=json("assets/pixelstrike/animations/"+name+".animation.json").getAsJsonObject("animations");
+        draw(id,name,display,data,actions.getAsJsonObject("draw"));
+        var idle=actions.getAsJsonObject("static_idle").getAsJsonObject("bones");
+        // The M4 handguard pivots below the barrel. Scaling it moves the bore off axis.
+        if(M4.equals(id)) assert !idle.has("handguard_default");
+        for(String key:new String[]{"draw","put_away","shoot","inspect","inspect_empty","reload_empty","reload_tactical"}) {
+            var action=actions.getAsJsonObject(key);
+            var bones=action.getAsJsonObject("bones");
+            assert !bones.has("camera");
+            String end=action.get("animation_length").getAsString();
+            // TaCZ uses the last keyframe for playback. Recoil overlays the main track.
+            var zero=JsonParser.parseString("[0,0,0]");
+            for(String bone:new String[]{"root","lefthand","righthand","mag_and_bullet"}) {
+                boolean additive=key.equals("shoot");
+                boolean magazine=bone.equals("mag_and_bullet");
+                if(additive && !bone.equals("root") || magazine && !key.startsWith("reload_")) continue;
+                var pose=bones.getAsJsonObject(bone);
+                if(bone.endsWith("hand")) assert pose.get("scale").equals(idle.getAsJsonObject(bone).get("scale"));
+                for(String channel:new String[]{"position","rotation"}) {
+                    var value=pose.get(channel);
+                    var rest=additive || magazine ? zero : idle.getAsJsonObject(bone).get(channel);
+                    if(value.isJsonArray()) {
+                        assert rest.equals(value) : name+" "+key+" "+bone+" "+channel;
+                        continue;
+                    }
+                    var track=value.getAsJsonObject();
+                    if(!key.equals("draw")) assert rest.equals(track.get("0.0")) : name+" "+key+" start "+bone+" "+channel;
+                    if(!key.equals("put_away")) assert rest.equals(track.get(end)) : name+" "+key+" end "+bone+" "+channel;
+                }
+            }
+        }
+        assert !actions.getAsJsonObject("shoot").has("sound_effects");
+        for(String type:new String[]{"empty","tactical"}) {
+            assert !sounds.has("reload_"+type);
+            var reload=actions.getAsJsonObject("reload_"+type);
+            float length=reload.get("animation_length").getAsFloat();
+            assert length==data.getAsJsonObject("reload").getAsJsonObject("cooldown").get(type).getAsFloat();
+            float feed=data.getAsJsonObject("reload").getAsJsonObject("feed").get(type).getAsFloat();
+            assert feed>0 && feed<length;
+            var bones=reload.getAsJsonObject("bones");
+            // No loose magazine or open bolt once the game has credited the new rounds.
+            for(String part:new String[]{"mag_and_bullet", M4.equals(id)?"m4a1_bolt":"bolt"}) {
+                if(!bones.has(part)) continue;
+                var track=bones.getAsJsonObject(part).getAsJsonObject("position");
+                var rest=JsonParser.parseString("[0,0,0]");
+                var position=track.get("0.0");
+                for(var key:track.entrySet()) {
+                    if(Float.parseFloat(key.getKey())<=feed) position=key.getValue();
+                    else assert rest.equals(key.getValue());
+                }
+                assert rest.equals(position) : name+" "+type+" feeds before "+part+" returns";
+            }
+            var cues=reload.getAsJsonObject("sound_effects").entrySet().iterator();
+            float previous=0;
+            for(String part:new String[]{"magout","magin","charge"}) {
+                if(type.equals("tactical") && part.equals("charge")) break;
+                var entry=cues.next();
+                float time=Float.parseFloat(entry.getKey());
+                assert time>previous && time<length;
+                previous=time;
+                sound(name+"_"+part,entry.getValue().getAsJsonObject().get("effect").getAsString());
+            }
+            assert !cues.hasNext();
+        }
+    }
+
+    static void rifle(String id,String team,int price,int mag,int reserve) throws Exception {
+        String name=id.substring(id.indexOf(':')+1);
+        var index=json("data/pixelstrike/index/guns/"+name+".json");
+        assert index.get("type").getAsString().equals("rifle");
+        assert index.get("data").getAsString().equals(id+"_data");
+        assert index.get("name").getAsString().equals("pixelstrike.gun."+name);
+        var data=json("data/pixelstrike/data/guns/"+name+"_data.json");
+        presentation(id,name,index,data);
+        assert data.get("ammo_amount").getAsInt()==mag;
+        assert data.getAsJsonObject("bullet").get("bullet_amount").getAsInt()==1;
+        assert data.getAsJsonObject("recoil").getAsJsonArray("pitch").size()>1;
+        if(M4.equals(id)) {
+            var fixed=data.getAsJsonObject("builtin_attachments");
+            var muzzle=fixed.get("muzzle");
+            assert muzzle.getAsString().equals("pixelstrike:m4a1_s_suppressor");
+            var attachment=json("data/pixelstrike/index/attachments/m4a1_s_suppressor.json");
+            assert attachment.get("data").getAsString().equals("tacz:muzzle_silencer_knight_qd_data");
+            assert attachment.get("display").getAsString().equals(muzzle.getAsString()+"_display");
+            var display=json("assets/pixelstrike/display/attachments/m4a1_s_suppressor_display.json");
+            assert display.get("model").getAsString().equals("pixelstrike:attachment/m4a1_s_suppressor");
+            var model=json("assets/pixelstrike/geo_models/attachment/m4a1_s_suppressor.json");
+            assert !model.getAsJsonArray("minecraft:geometry").isEmpty();
+            var stock=fixed.get("stock");
+            assert stock.getAsString().equals("pixelstrike:m4a1_s_stock");
+            var stockIndex=json("data/pixelstrike/index/attachments/m4a1_s_stock.json");
+            assert stockIndex.get("type").getAsString().equals("stock");
+            assert stockIndex.get("hidden").getAsBoolean();
+            assert stockIndex.get("display").getAsString().equals("tacz:oem_stock_tactical_display");
+            assert stockIndex.get("data").getAsString().equals(stock.getAsString()+"_data");
+            var stockData=json("data/pixelstrike/data/attachments/m4a1_s_stock_data.json");
+            assert stockData.size()==1 && stockData.get("weight").getAsFloat()==0;
+            var types=data.getAsJsonArray("allow_attachment_types");
+            assert types.size()==2 && types.contains(attachment.get("type")) && types.contains(stockIndex.get("type"));
+            try(var in=CompetitiveGunsTest.class.getResourceAsStream(ROOT+"/data/pixelstrike/tacz_tags/attachments/allow_attachments/m4a1_s.json")) {
+                var allowed=JsonParser.parseReader(new InputStreamReader(in,StandardCharsets.UTF_8)).getAsJsonArray();
+                assert allowed.size()==2 && allowed.contains(muzzle) && allowed.contains(stock);
+            }
+        }
+        var rifle=get(id);
+        var b=rifle.rules();
+        assert b.team().equals(team) && b.price()==price && Wallet.reward(id)==300;
+        assert KitRules.supply(id).equals(new KitRules.Supply(mag,reserve));
+        assert rifle.ticksPerShot()==2 && b.recoveryTicks()>rifle.ticksPerShot();
+        float rest=rifle.stand(),run=rifle.moving();
+        var shots=new RifleAccuracy();
+        // ADS and a stale TaCZ MOVE classification must not override real displacement.
+        assert shots.fire(rifle,run,0,.05,.24,true,10)==rest;
+        assert shots.fire(rifle,.1f,20,.24,.24,true,10)>run-.001;
+        float walk=shots.fire(rifle,rest,40,.12,.24,true,10);
+        assert walk>rest && walk<run;
+        assert shots.fire(rifle,.1f,60,0,.24,false,10)==b.airborne();
+        assert shots.fire(rifle,rest,80,0,.24,true,0)>rest;
+        assert shots.fire(rifle,.1f,100,0,.24,true,b.landingTicks())==.1f;
+        for(int i=1;i<=16;i++) {
+            float spread=shots.fire(rifle,rest,100+2*i,0,.24,true,10);
+            assert spread>rest && spread<=rest+b.burstMax();
+        }
+        assert shots.fire(rifle,rest,136,0,.24,true,10)<rest+b.burstMax();
+        assert shots.fire(rifle,rest,136+b.recoveryTicks(),0,.24,true,10)==rest;
+        var other=get(id.equals(AK)?M4:AK);
+        assert shots.fire(other,other.stand(),145,0,.24,true,10)==other.stand();
+    }
+
+    static void spray(String id) throws Exception {
+        var rifle=get(id);
+        var rules=rifle.rules();
+        var path=rules.spray();
+        var zero=RifleAccuracy.Offset.ZERO;
+        int size=rifle.supply().size();
+        assert path.size()==size && path.get(0).equals(zero);
+        assert json("data/pixelstrike/data/guns/"+id.substring(id.indexOf(':')+1)+"_data.json")
+                .getAsJsonObject("bullet").get("bullet_amount").getAsInt()==1;
+        assert rifle.moving()>=9 && rules.airborne()>2*rifle.moving();
+        assert rifle.stand()+rules.burstMax()<1.5f;
+        var still=new RifleAccuracy();
+        var moving=new RifleAccuracy();
+        var camera=new RifleAccuracy();
+        long tick=1000;
+        for(int i=0;i<size;i++) {
+            tick+=i%2==0?1:3;
+            float s=still.fire(rifle,rifle.stand(),tick,0,.24,true,20);
+            float r=moving.fire(rifle,0,100+2*i,.24,.24,true,20);
+            assert still.offset().equals(path.get(i)) && moving.offset().equals(still.offset());
+            assert camera.predict(id,tick).equals(path.get(Math.min(i+1,size-1)));
+            assert r>s && r>=rifle.moving();
+        }
+        assert camera.predict("addon:ak47",tick)==null;
+        if(AK.equals(id)) {
+            assert path.get(6).right()<0 && path.get(13).right()>4;
+            assert path.get(18).right()<-2 && path.get(25).up()>11 && path.get(29).right()>3;
+        } else {
+            assert path.get(8).right()<-1 && path.get(17).right()>3;
+            assert path.stream().allMatch(k->k.up()<=6.1f);
+        }
+        still.fire(rifle,rifle.stand(),tick+2,0,.24,true,20);
+        assert still.offset().equals(path.get(size-1));
+        still.fire(rifle,rifle.stand(),tick+2+rules.recoveryTicks(),0,.24,true,20);
+        assert still.offset().equals(zero);
+        still.fire(rifle,rifle.stand(),tick+4+rules.recoveryTicks(),0,.24,true,20);
+        assert still.offset().equals(path.get(1));
+        still.fire(rifle,rifle.stand(),tick+3+2*rules.recoveryTicks(),0,.24,true,20);
+        assert still.offset().up()>0 && still.offset().up()<path.get(1).up();
+        still.fire(get(AK.equals(id)?M4:AK),1,tick+5+2*rules.recoveryTicks(),0,.24,true,20);
+        assert still.offset().equals(zero);
+    }
+
+    public static void main(String[] args) throws Exception {
+        assert json("gunpack.meta.json").get("namespace").getAsString().equals("pixelstrike");
+        rifle(AK,"T",2700,30,90);
+        rifle(M4,"CT",2900,20,80);
+        spray(AK);
+        spray(M4);
+        assert get(M4).rules().hearing()<get(AK).rules().hearing();
+        assert get(M4).rules().burstStep()<get(AK).rules().burstStep();
+        assert migrate("ak47").equals(AK) && migrate("tacz:ak47").equals(AK);
+        assert migrate("m4a1").equals(M4) && migrate("tacz:m4a1").equals(M4);
+        assert !isHipFireOnly("tacz:ak47") && !isHipFireOnly("tacz:m4a1");
+        for(String key:new String[]{"addon:ak47","other:m4a1","ak47_gold","m4a1_s","tacz:aug"}) {
+            assert migrate(key).equals(key) && get(key)==null;
+            assert !isHipFireOnly(key);
+        }
+    }
+}

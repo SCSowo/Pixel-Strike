@@ -123,6 +123,7 @@ public final class ClientFxEvents {
             return;
         }
         var camera=event.getCamera();
+        RifleCamera.apply(event);
         double time=mc.level.getGameTime()+event.getPartialTick();
         double yaw=0,pitch=0,roll=0;
         for(var fx:ClientFx.active(mc.level.getGameTime())) {

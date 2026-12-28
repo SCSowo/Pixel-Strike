@@ -927,6 +927,7 @@ public final class RoundDemo {
         Guards.planBuy(teams,pistol,decisive);
         Guards.assignRoles(teams);
         for(var id:Guards.ids) Guards.spawn(level,id,teams.get(id),spawns.get(id),arena,names.get(id));
+        if(solo && played==0) for(var p:level.players()) if(enrolled(p)) Shop.loanRifles(p);
         RoundLoot.start(level);
         for(var p:level.players()) if(enrolled(p)) Shop.prepare(p);
         Guards.deploy(level,clock.matchPoint());

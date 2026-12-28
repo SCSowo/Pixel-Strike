@@ -40,6 +40,8 @@ public final class ThrowFlight {
             pos=lower;
         // Player move packets overwrite xo/yo/zo via absMoveTo. Use the previous tick instead.
         var movement=owner.position().subtract(owner.xOld,owner.yOld,owner.zOld);
+        if(owner instanceof net.minecraft.server.level.ServerPlayer p)
+            movement=MatchMovement.displacement(p,movement);
         return new ThrowFlight(kind,pos,power.velocity(aim,movement),trace,
                 p->arena.test(p) && level.hasChunkAt(p),burning);
     }

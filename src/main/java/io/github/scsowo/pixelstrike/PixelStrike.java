@@ -4,6 +4,7 @@ import com.mojang.logging.LogUtils;
 import io.github.scsowo.pixelstrike.command.PixelStrikeCommand;
 import io.github.scsowo.pixelstrike.demo.DemoC4;
 import io.github.scsowo.pixelstrike.demo.ObjectiveAction;
+import io.github.scsowo.pixelstrike.demo.MatchMovement;
 import io.github.scsowo.pixelstrike.demo.GlassRound;
 import io.github.scsowo.pixelstrike.demo.RoundDemo;
 import io.github.scsowo.pixelstrike.demo.RoundLoot;
@@ -22,6 +23,7 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.config.ModConfig;
 import net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent;
+import net.minecraftforge.fml.event.lifecycle.FMLConstructModEvent;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import net.minecraftforge.server.ServerLifecycleHooks;
 import org.slf4j.Logger;
@@ -44,6 +46,9 @@ public final class PixelStrike {
     public PixelStrike(FMLJavaModLoadingContext context) {
         IEventBus modEventBus = context.getModEventBus();
 
+        // After parallel mod construction, before TaCZ's first resource discovery.
+        modEventBus.addListener((FMLConstructModEvent event) ->
+                event.enqueueWork(io.github.scsowo.pixelstrike.demo.CompetitiveGuns::register));
         modEventBus.addListener(this::commonSetup);
         io.github.scsowo.pixelstrike.demo.Guards.register(modEventBus);
         io.github.scsowo.pixelstrike.demo.C4Sound.register(modEventBus);
@@ -93,6 +98,7 @@ public final class PixelStrike {
     public void onLogout(PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             ArenaPackets.forget(player);
+            MatchMovement.disconnect(player);
             RoundDemo.disconnect(player);
         }
     }
@@ -154,6 +160,7 @@ public final class PixelStrike {
     public void onStopping(net.minecraftforge.event.server.ServerStoppingEvent event) {
         if(RoundDemo.running()) RoundDemo.stop();
         ObjectiveAction.clear();
+        MatchMovement.clear();
     }
 
     @SubscribeEvent
@@ -197,7 +204,7 @@ public final class PixelStrike {
 
     @SubscribeEvent
     public void onJump(net.minecraftforge.event.entity.living.LivingEvent.LivingJumpEvent event) {
-        if (event.getEntity() instanceof ServerPlayer p) RoundDemo.jump(p);
+        if (event.getEntity() instanceof ServerPlayer p && MatchMovement.countsJump(p)) RoundDemo.jump(p);
     }
 
     @SubscribeEvent
@@ -222,6 +229,7 @@ public final class PixelStrike {
             DemoC4.tick(ServerLifecycleHooks.getCurrentServer());
             io.github.scsowo.pixelstrike.demo.BehaviorLog.check();
             RoundDemo.tick();
+            MatchMovement.tick(event.getServer());
             ObjectiveAction.tick();
             io.github.scsowo.pixelstrike.demo.StartVote.tick(event.getServer());
             io.github.scsowo.pixelstrike.demo.MusicKit.tick();

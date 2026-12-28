@@ -350,14 +350,25 @@ public final class RoundLoot {
         }
     }
 
+    // Solo keeps personal items. Return the original rifles only after match items are purged,
+    // even if a loan was dropped, the player died, or the server restarted.
+    private static final String RIFLES="pixelstrike:stored_rifles";
+    static void loanRifle(ServerPlayer p,int slot,ItemStack replacement) {
+        store(p,slot,p.getInventory().getItem(slot),RIFLES);
+        p.getInventory().setItem(slot,replacement);
+    }
+
     private static void store(ServerPlayer p,int slot,ItemStack stack) {
+        store(p,slot,stack,RETURN);
+    }
+    private static void store(ServerPlayer p,int slot,ItemStack stack,String key) {
         var data=p.getPersistentData();
         var persist=data.getCompound(Player.PERSISTED_NBT_TAG);
-        var items=persist.getList(RETURN,Tag.TAG_COMPOUND);
+        var items=persist.getList(key,Tag.TAG_COMPOUND);
         var tag=stack.save(new CompoundTag());
         tag.putInt("slot",slot);
         items.add(tag);
-        persist.put(RETURN,items);
+        persist.put(key,items);
         data.put(Player.PERSISTED_NBT_TAG,persist);
     }
     private static final String LOCKER="pixelstrike:locker";
@@ -387,6 +398,10 @@ public final class RoundLoot {
     static void unlock(ServerPlayer p) {
         if(!p.isAlive()) return;
         var data=p.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG);
+        if(data.contains(RIFLES)) {
+            returnStored(p,data,RIFLES);
+            p.inventoryMenu.broadcastChanges();
+        }
         if(!data.contains(LOCKER)) return;
         var locker=data.getCompound(LOCKER);
         var inv=p.getInventory();
@@ -405,11 +420,9 @@ public final class RoundLoot {
         p.inventoryMenu.broadcastChanges();
     }
 
-    public static void restore(ServerPlayer p) {
-        if(!p.isAlive()) return;
-        var data=p.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG);
-        var list=data.getList(RETURN,Tag.TAG_COMPOUND);
-        data.remove(RETURN);
+    private static void returnStored(ServerPlayer p,CompoundTag data,String key) {
+        var list=data.getList(key,Tag.TAG_COMPOUND);
+        data.remove(key);
         for(int i=0;i<list.size();i++) {
             var tag=list.getCompound(i);
             int index=tag.getInt("slot");
@@ -419,6 +432,11 @@ public final class RoundLoot {
                 p.getInventory().setItem(index,s);
             else if(!p.getInventory().add(s)) p.drop(s,false);
         }
+    }
+
+    public static void restore(ServerPlayer p) {
+        if(!p.isAlive()) return;
+        returnStored(p,p.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG),RETURN);
         purge(p);
         if(!RoundDemo.participant(p)) unlock(p);
         else if(RoundDemo.eliminated(p)) {
@@ -456,7 +474,10 @@ public final class RoundLoot {
     public static void touch(EntityItemPickupEvent e) {
         if(!(e.getEntity() instanceof ServerPlayer p)) return;
         ItemEntity item=e.getItem();
-        if(blockedKit(p,item.getItem())) {e.setCanceled(true);return;}
+        if(blockedKit(p,item.getItem()) || RoundDemo.participant(p) && CompetitiveGuns.retired(item.getItem())) {
+            e.setCanceled(true);
+            return;
+        }
         if(RoundDemo.participant(p) && !item.getPersistentData().hasUUID(FLOOR) && !current(item.getItem())) {
             e.setCanceled(true); return;
         }
@@ -494,7 +515,7 @@ public final class RoundLoot {
             if(!RoundDemo.attacker(p) || DemoC4.isActive() || carries(p)) return;
         } else if(!item.getPersistentData().getBoolean(MANUAL)) return;
         if (!RoundDemo.canTakeLoot(p,resultEquipment(item.getItem())) || Shop.stale(item.getItem())
-                || blockedKit(p,item.getItem())) return;
+                || blockedKit(p,item.getItem()) || CompetitiveGuns.retired(item.getItem())) return;
         Vec3 eye=p.getEyePosition();
         var box=item.getBoundingBox().inflate(.24);
         var hit=box.clip(eye,eye.add(p.getLookAngle().scale(3.5)));

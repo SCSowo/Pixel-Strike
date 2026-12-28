@@ -3,6 +3,7 @@ package io.github.scsowo.pixelstrike.demo;
 import java.util.UUID;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.*;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.*;
 import net.minecraftforge.gametest.*;
@@ -10,6 +11,87 @@ import net.minecraftforge.gametest.*;
 @GameTestHolder("pixelstrike")
 @PrefixGameTestTemplate(false)
 public final class MatchSupplyGameTest {
+    @GameTest(template="rollback",timeoutTicks=40)
+    public static void soloLoan(GameTestHelper h) {
+        var p=new net.minecraftforge.common.util.FakePlayer(h.getLevel(),
+                new com.mojang.authlib.GameProfile(UUID.randomUUID(),"Loan"));
+        var original=new ItemStack(Items.STICK);
+        original.getOrCreateTag().putString("GunId","tacz:m4a1");
+        original.getOrCreateTag().putInt("GunCurrentAmmoCount",7);
+        p.getInventory().setItem(4,original.copy());
+        RoundLoot.loanRifle(p,4,new ItemStack(Items.BOW));
+        h.assertTrue(p.getInventory().getItem(4).is(Items.BOW),"missing loan");
+        p.getInventory().removeItemNoUpdate(4);
+        RoundLoot.unlock(p);
+        h.assertTrue(ItemStack.matches(original,p.getInventory().getItem(4)),"original data lost");
+        p.getInventory().removeItemNoUpdate(4);
+        RoundLoot.unlock(p);
+        h.assertTrue(p.getInventory().isEmpty(),"loan returned twice");
+        h.succeed();
+    }
+
+    @GameTest(template="rollback",timeoutTicks=60)
+    public static void competitiveCatalog(GameTestHelper h) throws ReflectiveOperationException {
+        h.assertTrue(!RoundDemo.running(),"cannot isolate shop during a match");
+        var level=h.getLevel();
+        boolean installed=net.minecraftforge.fml.ModList.get().isLoaded("tacz");
+        try {
+            Shop.beginHalf(level,java.util.Set.of());
+            for(String id:new String[]{"tacz:ak47","tacz:m4a1",CompetitiveGuns.AK,CompetitiveGuns.M4}) {
+                var tag=new CompoundTag();
+                Shop.putIcon(tag,"",id,null);
+                var stack=ItemStack.of(tag.getCompound("icon"));
+                var rifle=CompetitiveGuns.get(id);
+                h.assertTrue(stack.isEmpty()==(!installed || rifle==null),id+" catalog availability");
+                if(stack.isEmpty()) continue;
+                h.assertTrue(id.equals(stack.getTag().getString("GunId")),id+" unexpected replacement");
+                h.assertTrue(Shop.weaponValue(stack)==rifle.rules().price(),id+" market price");
+                MatchSupply.refill(stack,UUID.randomUUID());
+                var n=stack.getTag();
+                if(id.equals(CompetitiveGuns.M4)) {
+                    var stock=n.getCompound("AttachmentSTOCK").getCompound("tag");
+                    h.assertTrue("pixelstrike:m4a1_s_stock".equals(stock.getString("AttachmentId")),id+" stock");
+                } else h.assertTrue(!n.contains("AttachmentSTOCK"),id+" unexpected stock");
+                h.assertTrue(n.getInt("GunCurrentAmmoCount")+1==rifle.supply().size()
+                        && n.getBoolean("HasBulletInBarrel") && n.getInt("DummyAmmo")==rifle.supply().reserve(),id+" ammo");
+                // A visible built-in muzzle alone is insufficient. Check TaCZ's effective sound flag.
+                var index=Shop.gunIndex(ResourceLocation.tryParse(id)).orElseThrow();
+                var data=index.getClass().getMethod("getGunData").invoke(index);
+                var type=Class.forName("com.tacz.guns.resource.modifier.AttachmentCacheProperty");
+                var cache=type.getConstructor().newInstance();
+                type.getMethod("eval",ItemStack.class,data.getClass()).invoke(cache,stack,data);
+                var silence=(it.unimi.dsi.fastutil.Pair<?,?>)type.getMethod("getCache",String.class).invoke(cache,"silence");
+                h.assertTrue(Boolean.valueOf(id.equals(CompetitiveGuns.M4)).equals(silence.right()),id+" suppressor");
+            }
+        } finally {
+            Shop.clear(level);
+        }
+        h.succeed();
+    }
+
+    @GameTest(template="rollback",timeoutTicks=60)
+    public static void rifleAim(GameTestHelper h) throws ReflectiveOperationException {
+        if(net.minecraftforge.fml.ModList.get().isLoaded("tacz")) {
+            var shooter=new net.minecraftforge.common.util.FakePlayer(h.getLevel(),
+                    new com.mojang.authlib.GameProfile(UUID.randomUUID(),"RifleAim"));
+            var operator=Class.forName("com.tacz.guns.api.entity.IGunOperator");
+            var aim=operator.getMethod("aim",boolean.class);
+            var state=operator.getMethod("getDataHolder").invoke(shooter);
+            var aiming=state.getClass().getField("isAiming");
+            var gun=BuiltInRegistries.ITEM.get(ResourceLocation.tryParse("tacz:modern_kinetic_gun"));
+            for(String id:new String[]{"tacz:aug",CompetitiveGuns.AK,"tacz:m4a1",CompetitiveGuns.M4,"tacz:ak47"}) {
+                var stack=new ItemStack(gun);
+                stack.getOrCreateTag().putString("GunId",id);
+                shooter.getInventory().setItem(0,stack);
+                aim.invoke(shooter,true);
+                h.assertTrue(aiming.getBoolean(state)==id.startsWith("tacz:"),id+" server aim");
+            }
+            aim.invoke(shooter,false);
+            h.assertTrue(!aiming.getBoolean(state),"aim release");
+        }
+        h.succeed();
+    }
+
     @GameTest(template="rollback",timeoutTicks=60)
     public static void fullMagazine(GameTestHelper h) {
         var item=BuiltInRegistries.ITEM.getOptional(ResourceLocation.tryParse("tacz:modern_kinetic_gun"));
@@ -18,6 +100,8 @@ public final class MatchSupplyGameTest {
             check(h,item.get(),"tacz:m249",75,true);
             check(h,item.get(),"tacz:ak47",30,false);
             check(h,item.get(),"tacz:m4a1",30,false);
+            check(h,item.get(),"pixelstrike:ak47",30,false);
+            check(h,item.get(),"pixelstrike:m4a1_s",20,false);
             check(h,item.get(),"tacz:ai_awp",5,false);
         }
         h.succeed();

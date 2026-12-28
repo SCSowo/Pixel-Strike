@@ -1,0 +1,62 @@
+{
+  "pixelstrike": {
+    "team": "CT", "price": 2900, "reserve": 80, "reward": 300, "hearing": 26,
+    "stopFraction": 0.25, "airborne": 22, "landingTicks": 4,
+    "burstStep": 0.11, "burstMax": 0.68, "recoveryTicks": 7,
+    "spray": [
+      {"right": 0, "up": 0}, {"right": 0, "up": 0.25}, {"right": 0.2, "up": 0.9},
+      {"right": -0.1, "up": 1.9}, {"right": 0.3, "up": 2.9}, {"right": 0.5, "up": 3.9},
+      {"right": -0.3, "up": 4.6}, {"right": -0.7, "up": 5.2}, {"right": -1.6, "up": 5.3},
+      {"right": -1.2, "up": 5.6}, {"right": -0.4, "up": 5.9}, {"right": 0.8, "up": 5.8},
+      {"right": 1.8, "up": 5.7}, {"right": 2.7, "up": 5.5}, {"right": 2.5, "up": 5.7},
+      {"right": 2.1, "up": 6.0}, {"right": 2.6, "up": 5.9}, {"right": 3.1, "up": 5.7},
+      {"right": 3.0, "up": 5.9}, {"right": 3.0, "up": 5.9}
+    ]
+  },
+  "ammo": "tacz:556x45",
+  "ammo_amount": 20,
+  "bolt": "closed_bolt",
+  "rpm": 600,
+  "fire_mode": ["auto"],
+  "bullet": {
+    "life": 0.8, "bullet_amount": 1, "damage": 6.4, "tracer_count_interval": 0,
+    "extra_damage": {
+      "armor_ignore": 0,
+      "head_shot_multiplier": 3.5,
+      "damage_adjust": [
+        {"distance": 24, "damage": 6.4},
+        {"distance": 65, "damage": 5.2},
+        {"distance": "infinite", "damage": 4.8}
+      ]
+    },
+    "speed": 300, "gravity": 0.1, "knockback": 0, "friction": 0.01, "ignite": false, "pierce": 1
+  },
+  "reload": {
+    "type": "magazine",
+    "feed": {"empty": 2.15, "tactical": 1.6},
+    "cooldown": {"empty": 2.65, "tactical": 2.2}
+  },
+  "draw_time": 0.9, "put_away_time": 0.35, "aim_time": 0.2, "sprint_time": 0.18,
+  "weight": 2.9,
+  "movement_speed": {"base": -0.08, "aim": -0.18, "reload": -0.14},
+  "crawl_recoil_multiplier": 0.75,
+  "recoil": {
+    "pitch": [
+      {"time": 0, "value": [0.78, 0.78]},
+      {"time": 0.22, "value": [0.78, 0.78]},
+      {"time": 0.42, "value": [-0.12, -0.12]},
+      {"time": 0.65, "value": [0, 0]}
+    ],
+    "yaw": [
+      {"time": 0, "value": [-0.34, 0.34]},
+      {"time": 0.28, "value": [-0.34, 0.34]},
+      {"time": 0.52, "value": [0, 0]}
+    ]
+  },
+  "inaccuracy": {"stand": 0.26, "move": 9.5, "sneak": 0.18, "lie": 0.15, "aim": 0.12},
+  "allow_attachment_types": ["muzzle", "stock"],
+  "builtin_attachments": {
+    "muzzle": "pixelstrike:m4a1_s_suppressor",
+    "stock": "pixelstrike:m4a1_s_stock"
+  }
+}

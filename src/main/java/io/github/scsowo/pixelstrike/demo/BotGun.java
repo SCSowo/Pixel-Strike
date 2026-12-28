@@ -107,7 +107,7 @@ final class BotGun {
                     lastShot=bot.tickCount;
                     burst++;
                     bot.shots++;
-                    Guards.sound(bot,bot.t,52);
+                    Guards.sound(bot,bot.t,CompetitiveGuns.hearing(bot.getMainHandItem()));
                     if(skill==3) return 1;
                     if(burst>=5) {burst=0;return 12-skill*2;}
                     return 6-skill*2;
