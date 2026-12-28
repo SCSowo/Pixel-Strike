@@ -11,6 +11,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -153,17 +154,22 @@ public final class MatchMovement {
         return p.serverLevel().getGameTime()-s.lastMove<=1?s.delta:Vec3.ZERO;
     }
 
-    public static float spread(ServerPlayer p,ItemStack gun,float nativeSpread) {
+    public static boolean shoot(ServerPlayer p,ItemStack gun,Projectile bullet,float speed,float nativeSpread,
+                                float pitch,float yaw) {
         var rifle=gun.hasTag()?CompetitiveGuns.get(gun.getTag().getString("GunId")):null;
-        if(rifle==null || !RoundDemo.participant(p) || !RoundDemo.inPlay(p)) return nativeSpread;
+        if(rifle==null || !RoundDemo.participant(p) || !RoundDemo.inPlay(p)) return false;
         long tick=p.serverLevel().getGameTime();
         var session=sessions.get(p);
         long landed=session==null || session.landing<0?Long.MAX_VALUE:tick-session.landing;
         var delta=displacement(p,p.position().subtract(p.xOld,p.yOld,p.zOld));
         boolean ground=walking(p) && supported(p,p.getBoundingBox());
         double run=MovementRules.limit(false,p.getAttributeValue(Attributes.MOVEMENT_SPEED),false);
-        return bursts.computeIfAbsent(p,k->new RifleAccuracy()).fire(rifle,nativeSpread,tick,
+        var shots=bursts.computeIfAbsent(p,k->new RifleAccuracy());
+        float spread=shots.fire(rifle,nativeSpread,tick,
                 delta.horizontalDistance(),run,ground,landed);
+        var offset=shots.offset();
+        bullet.shootFromRotation(p,pitch-offset.up(),yaw+offset.right(),0,speed,spread);
+        return true;
     }
 
     public static boolean silent(Player p) {

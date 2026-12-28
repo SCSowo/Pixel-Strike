@@ -201,10 +201,55 @@ public final class CompetitiveGunsTest {
         assert shots.fire(other,other.stand(),145,0,.24,true,10)==other.stand();
     }
 
+    static void spray(String id) throws Exception {
+        var rifle=get(id);
+        var rules=rifle.rules();
+        var path=rules.spray();
+        var zero=RifleAccuracy.Offset.ZERO;
+        int size=rifle.supply().size();
+        assert path.size()==size && path.get(0).equals(zero);
+        assert json("data/pixelstrike/data/guns/"+id.substring(id.indexOf(':')+1)+"_data.json")
+                .getAsJsonObject("bullet").get("bullet_amount").getAsInt()==1;
+        assert rifle.moving()>=9 && rules.airborne()>2*rifle.moving();
+        assert rifle.stand()+rules.burstMax()<1.5f;
+        var still=new RifleAccuracy();
+        var moving=new RifleAccuracy();
+        var camera=new RifleAccuracy();
+        long tick=1000;
+        for(int i=0;i<size;i++) {
+            tick+=i%2==0?1:3;
+            float s=still.fire(rifle,rifle.stand(),tick,0,.24,true,20);
+            float r=moving.fire(rifle,0,100+2*i,.24,.24,true,20);
+            assert still.offset().equals(path.get(i)) && moving.offset().equals(still.offset());
+            assert camera.predict(id,tick).equals(path.get(Math.min(i+1,size-1)));
+            assert r>s && r>=rifle.moving();
+        }
+        assert camera.predict("addon:ak47",tick)==null;
+        if(AK.equals(id)) {
+            assert path.get(6).right()<0 && path.get(13).right()>4;
+            assert path.get(18).right()<-2 && path.get(25).up()>11 && path.get(29).right()>3;
+        } else {
+            assert path.get(8).right()<-1 && path.get(17).right()>3;
+            assert path.stream().allMatch(k->k.up()<=6.1f);
+        }
+        still.fire(rifle,rifle.stand(),tick+2,0,.24,true,20);
+        assert still.offset().equals(path.get(size-1));
+        still.fire(rifle,rifle.stand(),tick+2+rules.recoveryTicks(),0,.24,true,20);
+        assert still.offset().equals(zero);
+        still.fire(rifle,rifle.stand(),tick+4+rules.recoveryTicks(),0,.24,true,20);
+        assert still.offset().equals(path.get(1));
+        still.fire(rifle,rifle.stand(),tick+3+2*rules.recoveryTicks(),0,.24,true,20);
+        assert still.offset().up()>0 && still.offset().up()<path.get(1).up();
+        still.fire(get(AK.equals(id)?M4:AK),1,tick+5+2*rules.recoveryTicks(),0,.24,true,20);
+        assert still.offset().equals(zero);
+    }
+
     public static void main(String[] args) throws Exception {
         assert json("gunpack.meta.json").get("namespace").getAsString().equals("pixelstrike");
         rifle(AK,"T",2700,30,90);
         rifle(M4,"CT",2900,20,80);
+        spray(AK);
+        spray(M4);
         assert get(M4).rules().hearing()<get(AK).rules().hearing();
         assert get(M4).rules().burstStep()<get(AK).rules().burstStep();
         assert migrate("ak47").equals(AK) && migrate("tacz:ak47").equals(AK);

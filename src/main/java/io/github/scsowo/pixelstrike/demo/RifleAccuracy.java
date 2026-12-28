@@ -1,24 +1,60 @@
 package io.github.scsowo.pixelstrike.demo;
 
-/** One server-side burst per shooter. The returned value is TaCZ's single inaccuracy input. */
-final class RifleAccuracy {
+/** One burst per shooter. The client predicts only camera motion, never projectile direction. */
+public final class RifleAccuracy {
+    /** Absolute angles in degrees relative to the player's current aim, not cumulative deltas. */
+    public record Offset(float right,float up) {
+        public static final Offset ZERO=new Offset(0,0);
+    }
+
     private CompetitiveGuns.Rifle last;
     private long lastShot;
-    private float burst;
+    private float burst,index;
 
-    float fire(CompetitiveGuns.Rifle rifle,float nativeSpread,long tick,double speed,double runLimit,
-               boolean grounded,long sinceLanding) {
+    private void advance(CompetitiveGuns.Rifle rifle,long tick) {
         var b=rifle.rules();
         long gap=tick-lastShot;
-        if(last!=rifle || gap<0 || gap>=b.recoveryTicks()) burst=0;
+        if(last!=rifle || gap<0 || gap>=b.recoveryTicks()) {
+            burst=0;
+            index=0;
+        }
         else {
-            // Firing at the cyclic rate builds up the full penalty. Longer gaps let it decay.
-            float retained=Math.min(1f,(b.recoveryTicks()-gap)/Math.max(1f,b.recoveryTicks()-rifle.ticksPerShot()));
+            // A 600 rpm stream can alternate between one and three ticks on the server.
+            float retained=Math.min(1f,(b.recoveryTicks()-gap)/Math.max(1f,b.recoveryTicks()-rifle.ticksPerShot()-1));
+            index=Math.min(index+1,b.spray().size()-1)*retained*retained;
             burst=Math.min(b.burstMax(),burst+b.burstStep())*retained;
         }
         last=rifle;
         lastShot=tick;
+    }
 
+    private Offset sample(float at) {
+        var path=last.rules().spray();
+        int lower=(int)at;
+        if(lower>=path.size()-1) return path.get(path.size()-1);
+        var a=path.get(lower);
+        if(at==lower) return a;
+        var b=path.get(lower+1);
+        float t=at-lower;
+        return new Offset(a.right+(b.right-a.right)*t,a.up+(b.up-a.up)*t);
+    }
+
+    Offset offset() {return sample(index);}
+
+    // The visual kick follows the shot just fired, towards the next bullet's offset.
+    public Offset predict(String gunId,long tick) {
+        var rifle=CompetitiveGuns.get(gunId);
+        if(rifle==null) return null;
+        advance(rifle,tick);
+        return sample(index+1);
+    }
+
+    public int recoveryTicks() {return last.rules().recoveryTicks();}
+
+    float fire(CompetitiveGuns.Rifle rifle,float nativeSpread,long tick,double speed,double runLimit,
+               boolean grounded,long sinceLanding) {
+        advance(rifle,tick);
+        var b=rifle.rules();
         // TaCZ's binary MOVE state can lag behind a counter-strafe. Keep its stance/ADS bonus,
         // but derive the movement penalty once, from actual accepted displacement.
         float rest=Math.min(nativeSpread,rifle.stand());

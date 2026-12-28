@@ -25,6 +25,7 @@ public final class ClientMovement {
     static void accept(CompoundTag tag) {
         var p=Minecraft.getInstance().player;
         if(p==null || p.getId()!=tag.getInt("actor")) return;
+        RifleCamera.clear();
         session=tag.getInt("token");
         actor=session==0?null:p;
         sequence=0;
@@ -33,11 +34,13 @@ public final class ClientMovement {
     }
 
     @SubscribeEvent public static void logout(ClientPlayerNetworkEvent.LoggingOut event) {
+        RifleCamera.clear();
         actor=null;
         jump.reset();
     }
 
     @SubscribeEvent public static void respawn(ClientPlayerNetworkEvent.Clone event) {
+        RifleCamera.clear();
         actor=null;
         jump.reset();
     }

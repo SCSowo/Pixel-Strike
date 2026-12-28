@@ -1,8 +1,17 @@
 {
   "pixelstrike": {
     "team": "CT", "price": 2900, "reserve": 80, "reward": 300, "hearing": 26,
-    "stopFraction": 0.25, "airborne": 9, "landingTicks": 4,
-    "burstStep": 0.29, "burstMax": 1.6, "recoveryTicks": 7
+    "stopFraction": 0.25, "airborne": 22, "landingTicks": 4,
+    "burstStep": 0.11, "burstMax": 0.68, "recoveryTicks": 7,
+    "spray": [
+      {"right": 0, "up": 0}, {"right": 0, "up": 0.25}, {"right": 0.2, "up": 0.9},
+      {"right": -0.1, "up": 1.9}, {"right": 0.3, "up": 2.9}, {"right": 0.5, "up": 3.9},
+      {"right": -0.3, "up": 4.6}, {"right": -0.7, "up": 5.2}, {"right": -1.6, "up": 5.3},
+      {"right": -1.2, "up": 5.6}, {"right": -0.4, "up": 5.9}, {"right": 0.8, "up": 5.8},
+      {"right": 1.8, "up": 5.7}, {"right": 2.7, "up": 5.5}, {"right": 2.5, "up": 5.7},
+      {"right": 2.1, "up": 6.0}, {"right": 2.6, "up": 5.9}, {"right": 3.1, "up": 5.7},
+      {"right": 3.0, "up": 5.9}, {"right": 3.0, "up": 5.9}
+    ]
   },
   "ammo": "tacz:556x45",
   "ammo_amount": 20,
@@ -44,7 +53,7 @@
       {"time": 0.52, "value": [0, 0]}
     ]
   },
-  "inaccuracy": {"stand": 0.26, "move": 4.7, "sneak": 0.18, "lie": 0.15, "aim": 0.12},
+  "inaccuracy": {"stand": 0.26, "move": 9.5, "sneak": 0.18, "lie": 0.15, "aim": 0.12},
   "allow_attachment_types": ["muzzle", "stock"],
   "builtin_attachments": {
     "muzzle": "pixelstrike:m4a1_s_suppressor",

@@ -6,6 +6,7 @@ import io.github.scsowo.pixelstrike.PixelStrike;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.fml.ModList;
 
@@ -51,7 +52,11 @@ public final class CompetitiveGuns {
 
     record Balance(String team,int price,int reserve,int reward,int hearing,
                    float stopFraction,float airborne,int landingTicks,
-                   float burstStep,float burstMax,int recoveryTicks) {}
+                   float burstStep,float burstMax,int recoveryTicks,List<RifleAccuracy.Offset> spray) {
+        Balance {
+            spray=List.copyOf(spray);
+        }
+    }
 
     record Rifle(KitRules.Supply supply,float stand,float moving,float ticksPerShot,Balance rules) {}
 
@@ -61,7 +66,10 @@ public final class CompetitiveGuns {
             var data=JsonParser.parseReader(reader).getAsJsonObject();
             var rules=new Gson().fromJson(data.get("pixelstrike"),Balance.class);
             var accuracy=data.getAsJsonObject("inaccuracy");
-            return new Rifle(new KitRules.Supply(data.get("ammo_amount").getAsInt(),rules.reserve()),
+            int size=data.get("ammo_amount").getAsInt();
+            if(rules.spray().size()!=size || !rules.spray().get(0).equals(RifleAccuracy.Offset.ZERO))
+                throw new IllegalStateException("Expected one offset per round starting at zero: "+id);
+            return new Rifle(new KitRules.Supply(size,rules.reserve()),
                     accuracy.get("stand").getAsFloat(),accuracy.get("move").getAsFloat(),
                     1200f/data.get("rpm").getAsInt(),rules);
         } catch(IOException ex) {
