@@ -11,8 +11,9 @@
   "state_machine": "tacz:m4a1_state_machine",
   "use_default_animation": "rifle",
   "third_person_animation": "default",
-  "preload_sounds": ["draw_charge"],
+  "preload_sounds": ["draw_raise", "draw_charge"],
   "sounds": {
+    "draw_raise": "pixelstrike:rifles/m4a1_s_raise",
     "draw_charge": "pixelstrike:rifles/m4a1_s_draw",
     "shoot": "pixelstrike:rifles/m4a1_s_fire",
     "shoot_3p": "pixelstrike:rifles/m4a1_s_fire",

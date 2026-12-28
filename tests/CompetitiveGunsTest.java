@@ -28,22 +28,29 @@ public final class CompetitiveGunsTest {
         var sounds=display.getAsJsonObject("sounds");
         assert !sounds.has("draw") : "TaCZ plays this slot immediately";
         assert display.getAsJsonArray("preload_sounds").contains(new com.google.gson.JsonPrimitive("draw_charge"));
-        var cues=action.getAsJsonObject("sound_effects");
-        assert cues.size()==1;
-        var cue=cues.entrySet().iterator().next();
+        boolean m4=M4.equals(id);
+        var cues=action.getAsJsonObject("sound_effects").entrySet().iterator();
+        if(m4) {
+            var raise=cues.next();
+            var effect=raise.getValue().getAsJsonObject().get("effect");
+            assert effect.equals(sounds.get("draw_raise"));
+            assert display.getAsJsonArray("preload_sounds").contains(new com.google.gson.JsonPrimitive("draw_raise"));
+            assert Float.parseFloat(raise.getKey())>0 && Float.parseFloat(raise.getKey())<.06f;
+            sound(name+"_raise",effect.getAsString());
+        }
+        var cue=cues.next();
+        assert !cues.hasNext();
         var sample=cue.getValue().getAsJsonObject().get("effect");
         assert sample.equals(sounds.get("draw_charge"));
         sound(name+"_draw",sample.getAsString());
 
-        float contact=Float.parseFloat(cue.getKey());
+        float start=Float.parseFloat(cue.getKey());
         float ready=data.get("draw_time").getAsFloat();
-        assert contact>=.20f && contact<=.30f : name+" draw sound out of sync";
         assert ready<action.get("animation_length").getAsFloat();
         var bones=action.getAsJsonObject("bones");
-        var bolt=bones.getAsJsonObject(M4.equals(id)?"m4a1_pull":"bolt").getAsJsonObject("position");
+        var bolt=bones.getAsJsonObject(m4?"m4a1_pull":"bolt").getAsJsonObject("position");
         var rest=bolt.get("0.0");
-        assert rest.equals(bolt.get(cue.getKey()));
-        // The last stationary key before the pull is the sound cue. Return before firing.
+        // Align the first and final transients in each sample, allowing two 60 Hz frames.
         String previous="0.0";
         boolean pulled=false;
         float hold=0;
@@ -52,16 +59,17 @@ public final class CompetitiveGunsTest {
                 hold=Math.max(hold,Float.parseFloat(key.getKey())-Float.parseFloat(previous));
             }
             if(!pulled && !rest.equals(key.getValue())) {
-                assert previous.equals(cue.getKey());
+                assert Math.abs(Float.parseFloat(previous)-start-(m4?.030f:.090f))<.033f : name+" pull";
                 pulled=true;
             }
             previous=key.getKey();
         }
         assert pulled && rest.equals(bolt.get(previous));
-        assert hold>=(M4.equals(id)?.075f:.05f) : name+" missing pause before return";
+        assert hold>=(m4?.075f:.05f) : name+" missing pause before return";
         // Keep the pull and return to the fore-end visible, even if the end pose is held.
         float release=Float.parseFloat(previous);
-        assert release-contact>=.25f && ready-release>=.30f : name+" draw compressed";
+        assert Math.abs(release-start-(m4?.375f:.330f))<.033f : name+" return";
+        assert ready-release>=.30f : name+" draw compressed";
     }
 
     static void presentation(String id,String name,JsonObject index,JsonObject data) throws Exception {
@@ -139,16 +147,36 @@ public final class CompetitiveGunsTest {
                 assert rest.equals(position) : name+" "+type+" feeds before "+part+" returns";
             }
             var cues=reload.getAsJsonObject("sound_effects").entrySet().iterator();
+            var magazine=bones.getAsJsonObject("mag_and_bullet").getAsJsonObject("position");
+            float released=0, seated=0;
+            boolean moving=false;
+            for(var key:magazine.entrySet()) {
+                if(!magazine.get("0.0").equals(key.getValue())) moving=true;
+                else if(moving) {seated=Float.parseFloat(key.getKey());break;}
+                else released=Float.parseFloat(key.getKey());
+            }
             float previous=0;
             for(String part:new String[]{"magout","magin","charge"}) {
-                if(type.equals("tactical") && part.equals("charge")) break;
                 var entry=cues.next();
                 float time=Float.parseFloat(entry.getKey());
                 assert time>previous && time<length;
                 previous=time;
                 sound(name+"_"+part,entry.getValue().getAsJsonObject().get("effect").getAsString());
+                if(part.equals("magout")) assert Math.abs(released-time)<.033f : name+" magazine release";
+                if(part.equals("magin")) assert Math.abs(seated-time-(M4.equals(id)?.420f:.335f))<.033f : name+" magazine click";
             }
             assert !cues.hasNext();
+            if(AK.equals(id)) {
+                var bolt=bones.getAsJsonObject("bolt").getAsJsonObject("position");
+                float closed=0;
+                for(String key:bolt.keySet()) closed=Float.parseFloat(key);
+                assert Math.abs(closed-previous-.25f)<.033f : name+" reload return";
+            } else {
+                var lever=bones.getAsJsonObject("bolt_release").getAsJsonObject("rotation");
+                float press=previous+.02f;
+                assert lever.entrySet().stream().anyMatch(e->Math.abs(Float.parseFloat(e.getKey())-press)<.033f
+                        && e.getValue().getAsJsonArray().get(2).getAsFloat()<0) : name+" release";
+            }
         }
     }
 
