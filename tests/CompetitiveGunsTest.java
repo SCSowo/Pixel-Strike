@@ -17,10 +17,15 @@ public final class CompetitiveGunsTest {
         assert actual.equals("pixelstrike:rifles/"+name) : actual;
         try(var in=CompetitiveGunsTest.class.getResourceAsStream(ROOT+"/assets/pixelstrike/tacz_sounds/rifles/"+name+".ogg")) {
             assert in!=null : name;
-            var header=in.readNBytes(40);
+            var header=in.readNBytes(44);
+            assert header.length==44 : name;
             assert new String(header,0,4,StandardCharsets.US_ASCII).equals("OggS");
             assert new String(header,29,6,StandardCharsets.US_ASCII).equals("vorbis");
             assert header[39]==1 : "positional sounds must be mono";
+            if(name.endsWith("_fire")) {
+                int rate=java.nio.ByteBuffer.wrap(header).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt(40);
+                assert rate==48000 : name+" sample rate";
+            }
         }
     }
 
@@ -172,6 +177,13 @@ public final class CompetitiveGunsTest {
                 for(String key:bolt.keySet()) closed=Float.parseFloat(key);
                 assert Math.abs(closed-previous-.25f)<.033f : name+" reload return";
             } else {
+                // The ejected magazine tips past vertical before the new one arrives.
+                var roll=bones.getAsJsonObject("mag_and_bullet").getAsJsonObject("rotation");
+                float dropStart=released;
+                assert roll.entrySet().stream().anyMatch(e -> {
+                    float dt=Float.parseFloat(e.getKey())-dropStart;
+                    return dt>0 && dt<.15f && e.getValue().getAsJsonArray().get(2).getAsFloat()>35;
+                }) : name+" magazine tumble";
                 var lever=bones.getAsJsonObject("bolt_release").getAsJsonObject("rotation");
                 float press=previous+.02f;
                 assert lever.entrySet().stream().anyMatch(e->Math.abs(Float.parseFloat(e.getKey())-press)<.033f
