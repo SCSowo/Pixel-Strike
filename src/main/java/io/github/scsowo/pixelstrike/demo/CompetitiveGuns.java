@@ -14,7 +14,7 @@ import net.minecraftforge.fml.ModList;
 public final class CompetitiveGuns {
     private CompetitiveGuns() {}
     static final String ROOT="/assets/pixelstrike/custom/pixelstrike_competitive";
-    static final String AK="pixelstrike:ak47", M4="pixelstrike:m4a1_s", M4A4="pixelstrike:m4a4";
+    public static final String AK="pixelstrike:ak47", M4="pixelstrike:m4a1_s", M4A4="pixelstrike:m4a4";
 
     public static void register() {
         if(!ModList.get().isLoaded("tacz")) return;
