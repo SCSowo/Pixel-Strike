@@ -24,6 +24,8 @@ AK-47 使用 Pixel Strike 自建的近景和远景模型，共用一张 128×128
 
 M4A4 用 `node tools/m4a4/build.mjs` 生成近景、远景、共享材质和两个图标。护木内外的枪管共用半径 `barrelRadius`，裸枪口与镂空枪托直接建在枪身上。更换模型时检查 `m4a1_pull` 拉到底的停顿、`m4a1_bolt` 后移、抛壳口和枪口火光，以及检视翻枪时的左手位置。
 
+从正侧面检查 M4A4 的 `front_post`，靠枪口的立杆应垂直于枪管，靠护木的一侧为斜撑。检查快慢机时应用游戏里的 `static_auto` 姿态。M4A4 的 `selector` 会向下旋转 90°，末端应留在机匣侧面。AK 的 `safety3` 要在拉机柄后移时保持间隙。
+
 AK-47 和 M4A4 共用 `tools/ak47/surface.mjs` 的材质生成逻辑。金属高光沿斜面连续铺开，大面只保留轻微的分段明暗。修改共用材质后需要重新生成两把枪。
 
 M4A1-S 专用消音器用独立配件 ID 和模型，数值沿用 TaCZ 的 Knight QD。内置枪托引用 TaCZ 的 `oem_stock_tactical_display`，使用独立的零重量、无属性加成配置。配件索引、白名单和内置配件 ID 要保持一致。护木骨骼 `handguard_default` 的缩放中心在枪管下方，保持原始比例才能与枪管和消音器对齐。

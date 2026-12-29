@@ -44,6 +44,11 @@ function rifle(lod) {
     function stud(m,x,y,z,r) {
         box(m,x,y,z,.092,r*1.48,r*1.48,45);
     }
+    // Short faceted bosses seen end-on in profile. Stagger the end faces.
+    function boss(m,x,y,z,r,depth,yaw=0) {
+        for (let i=0;i<4;i++)
+            box(m,x,y,z,depth-i*.003,2*r,.829*r,i*45,0,yaw);
+    }
 
     // Keep both detail levels on the same rig. The tactical stock is part of the mesh.
     bone('root',[0,7,-1.425],null);
@@ -171,47 +176,107 @@ function rifle(lod) {
     }
     if (!lod) for (let i=0;i<14;i++) box('plate',0,5.537+i*.321,15.682,1.233,.139,.108);
 
-    // Forged lower, slanted magazine collar and the trigger guard.
+    // The rear of the forging sweeps up from the grip into the round stock collar.
     bone('lower_receiver',[0,8.2,-4.2]);
-    box('steel',0,8.64,-3.607,1.358,1.325,9.151);
-    box('blue',0,8.321,-6.365,1.463,1.88,3.9);
-    beam('steel',0,-8.271,7.758,-4.453,7.252,1.48,.559);
-    beam('edge',0,-8.319,7.511,-4.423,6.995,1.589,.195);
-    box('plate',0,7.025,-3.018,.56,.206,2.971);
-    beam('blue',0,-1.747,7.061,-1.321,7.992,.681,.264);
-    beam('blue',0,-4.51,7.777,-4.371,7.02,.613,.245);
-    beam('dark',0,-3.111,8.071,-2.692,7.674,.247,.194);
-    beam('well',0,-2.939,7.189,-2.694,7.746,.224,.164);
+    const selectorY=8.531, selectorZ=-.817;
+    box('steel',0,8.595,-3.954,1.358,1.397,8.723);
+    box('steel',0,8.948,.864,1.345,.681,1.258);
+    beam('steel',0,.178,8.127,1.141,8.924,1.35,.629);
+    box('blue',0,8.631,1.232,1.323,.347,.501);
+    box('well',0,9.247,-3.437,1.391,.102,9.558);
+    // Lift the flat panels clear of the inclined lip, including the forward corner.
+    box('blue',0,8.513,-6.364,1.463,1.497,3.876);
+    beam('blue',0,-8.254,7.91,-4.471,7.41,1.458,.839);
+    beam('steel',0,-8.297,7.535,-4.459,7.027,1.542,.222);
+    beam('well',0,-8.289,7.444,-4.475,6.939,1.517,.123);
+    beam('blue',0,-8.537,9.037,-8.152,8.646,1.409,.351);
+    box('steel',0,9.024,-8.384,1.485,.417,.505);
+
+    // Thin bow with a rolled edge and chamfered returns at both hinge blocks.
+    box('well',0,6.991,-3.048,.681,.153,2.758);
+    box('blue',0,7.468,-4.32,1.214,1.085,.36);
+    box('blue',0,7.545,-1.522,1.164,1.222,.487);
+    for (const s of sides) {
+        const z=-2.953+s*1.20;
+        box('blue',0,7.894,z,1.085,.386,.386,45);
+        beam('well',0,z+s*.036,7.17,z-s*.226,6.986,.721,.151);
+    }
+    // A slim, continuous hook. The tip stays clear of the guard at both LODs.
+    beam('plate',0,-3.122,7.978,-2.851,7.72,.353,.184);
+    beam('well',0,-2.893,7.782,-2.806,7.516,.327,.152);
+    beam('well',0,-2.806,7.55,-2.872,7.303,.302,.126);
+    beam('blue',0,-2.851,7.336,-3.022,7.175,.29,.096);
     if (!lod) {
+        beam('edge',0,-8.314,7.551,-4.44,7.038,1.595,.089);
+        box('blue',0,7.019,-2.955,.694,.058,2.392);
+        boss('well',0,9.004,-8.374,.148,1.579);
+        boss('well',0,8.874,.43,.174,1.423);
         for (const s of sides) {
-            for (const z of [-7.89,-4.197,-2.05,.365]) stud('plate',s*.716,8.911,z,.115);
-            stud('pin',s*.752,8.91,-7.89,.057);
-            box('edge',s*.69,8.62,-5.585,.129,1.275,.163);
-            box('well',s*.669,8.403,-2.599,.078,.153,.12);
+            stud('edge',s*.756,9.005,-8.374,.071);
+            stud('steel',s*.677,8.877,.43,.099);
+            for (const [z,y] of [[-3.683,8.52],[-2.536,8.254],[-2.106,8.624]])
+                stud('well',s*.663,y,z,.083);
+            stud('plate',s*.588,7.121,-4.328,.102);
+            stud('well',s*.563,7.123,-1.614,.1);
+            box('steel',s*.71,8.204,-4.435,.096,1.958,.139);
+            box('plate',s*.686,9.226,-1.939,.046,.068,5.156);
+            beam('blue',s*.673,.453,8.023,.956,8.487,.047,.088);
         }
-        // Two diagonal strikes on the viewer-facing side.
-        for (const z of [-7.125,-6.898]) box('stamp',.739,8.053,z,.062,.349,.125,22.5);
+        // Left reinforcing rib and small PS stamp, clear of the flared lip.
+        box('steel',.74,8.302,-5.791,.106,1.823,.674);
+        box('edge',.786,8.323,-6.093,.055,1.827,.066);
+        box('well',.774,8.311,-5.489,.065,1.782,.053);
+        for (const z of [-7.336,-7.135]) box('stamp',.738,8.079,z,.043,.296,.098,22.5);
+        // The opposite side has a shield around the magazine release.
+        box('steel',-.731,8.596,-4.105,.172,.124,1.097);
+        box('steel',-.732,8.275,-4.595,.178,.639,.146);
+        beam('steel',-.729,-4.584,7.984,-4.384,7.787,.166,.154);
+        box('blue',-.715,8.199,-4.041,.102,.654,.773);
+        boss('well',-.686,selectorY,selectorZ,.162,.114);
     }
     bone('grip',[0,7.9,-.2]);
-    box('plate',0,7.913,-.167,1.191,.509,2.074);
+    box('plate',0,7.739,-.434,1.191,.634,1.914);
+    beam('plate',0,.118,7.497,.499,7.956,1.147,.342);
+    box('plate',0,7.254,-.436,1.123,.741,1.734);
     beam('plate',0,-.432,7.839,1.016,4.372,1.11,1.971);
-    box('dark',0,4.27,1.065,1.201,.395,2.17,22.66);
+    box('dark',0,4.27,1.065,1.201,.315,2.17,22.66);
     if (!lod) {
+        box('plate',0,6.116,-.742,.962,.273,.34);
+        beam('plate',0,-.965,6.02,-.724,6.415,.974,.224);
         for (const s of sides) {
-            box('well',s*.558,5.933,.391,.088,2.414,1.391,22.66);
-            for (let i=0;i<4;i++) box('plate',s*.605,5.174+i*.479,.707-i*.2,.054,.092,1.277,22.66);
+            box('well',s*.558,5.909,.377,.088,2.48,1.403,22.66);
+            box('blue',s*.598,5.658,-.279,.037,2.378,.064,22.66);
+            box('dark',s*.599,6.188,1.031,.033,2.424,.061,22.66);
+            for (let i=0;i<5;i++) box('plate',s*.592,5.098+i*.405,.714-i*.169,.043,.057,1.225,22.66);
         }
-        box('well',0,4.065,1.15,.764,.09,1.49,22.66);
+        box('well',0,4.092,1.14,.764,.126,1.49,22.66);
     }
-    bone('selector',[.69476,7.93549,-1.1875]);
-    stud('blue',.72,7.93549,-1.1875,.251);
-    box('well',.789,7.955,-.762,.207,.225,.989);
+    // static_auto turns the lever down by 90 degrees. Keep it above the grip.
+    bone('selector',[.69476,selectorY,selectorZ]);
+    boss('well',.729,selectorY,selectorZ,.192,.169);
+    box('blue',.802,selectorY,selectorZ+.238,.139,.148,.499);
+    if (!lod) {
+        stud('steel',.785,selectorY,selectorZ,.094);
+        box('steel',.837,selectorY+.02,selectorZ+.417,.104,.206,.288);
+    }
     bone('bolt_release',[.85468,8.48126,-4.52343]);
-    box('well',.757,8.78,-4.608,.201,1.059,.28);
-    box('edge',.837,9.188,-4.608,.185,.485,.514);
+    box('well',.764,8.929,-4.569,.213,.858,.187);
+    box('blue',.838,9.279,-4.569,.183,.35,.434);
+    if (!lod) {
+        boss('steel',.794,8.796,-4.569,.124,.289);
+        box('well',.867,9.283,-4.569,.158,.246,.48);
+        for (const y of [9.205,9.333]) box('steel',.943,y,-4.569,.043,.049,.35);
+    }
     bone('mag_release',[.32031,7.82032,-4.59375]);
-    box('well',-.694,8.151,-4.008,.328,.426,.601);
-    box('edge',.782,8.427,-5.036,.192,.271,1.568);
+    box('well',-.736,8.192,-4.037,.316,.431,.507);
+    box('well',.764,8.431,-5.037,.294,.226,1.579);
+    if (!lod) {
+        boss('steel',.843,8.431,-5.778,.154,.171);
+        boss('blue',.837,8.431,-4.314,.14,.174);
+        box('steel',.912,8.458,-5.032,.036,.092,1.305);
+        box('blue',-.869,8.189,-4.037,.089,.345,.394);
+        for (const y of [8.088,8.189,8.29]) box('steel',-.912,y,-4.037,.042,.046,.283);
+    }
 
     // Split the upper around the ejection port so the moving carrier can recede
     // completely inside the stock even when the draw and bolt-caught tracks overlap.
@@ -232,29 +297,62 @@ function rifle(lod) {
     box('well',0,9.186,-5.685,1.283,.302,4.218);
     box('plate',0,10.294,-4.38,.825,.304,8.218);
     box('dark',-.325,9.518,-5.695,.056,.702,4.197);
-    box('steel',-.566,9.848,-5.695,.283,.103,4.197);
-    box('plate',-.824,9.054,-5.722,.228,.4,4.335);
-    box('well',-.847,9.566,-3.312,.412,.928,.632,-19);
+    // Leave the middle of the window clear for the carrier in every pose.
+    box('blue',-.618,9.854,-5.681,.271,.13,4.26);
+    box('plate',-.784,9.06,-5.722,.237,.376,4.335);
+    box('well',-.823,9.612,-3.253,.401,.849,.437,-12);
+    // The assist housing sweeps back along the right shoulder of the receiver.
+    const assistYaw=62;
+    function assist(m,t,r,d) {
+        boss(m,-.584-t*Math.cos(assistYaw*deg),9.582,-2.522+t*Math.sin(assistYaw*deg),r,d,assistYaw);
+    }
+    assist('well',.859,.29,1.953);
     box('blue',0,10.502,-4.48,1.016,.15,8.107);
     if (!lod) {
         for (const s of sides) box('steel',s*.504,10.546,-4.48,.139,.152,8.094,0,-s*45);
-        box('steel',-.942,9.437,-1.244,1.285,.427,.464,0,0,31);
-        box('plate',-1.499,9.437,-.902,.303,.645,.678,0,0,31);
-        box('edge',-.939,9.171,-5.762,.119,.109,4.086);
-        box('steel',-.941,8.941,-5.692,.061,.129,3.72);
+        box('blue',-.791,9.493,-2.356,.482,.51,1.215,0,0,-18);
+        assist('plate',1.839,.236,.253);
+        assist('blue',2.012,.319,.173);
+        assist('well',2.094,.24,.074);
+        // Folded deflector, recessed port and a split hinge with turned ends.
+        box('blue',-.904,9.652,-3.087,.263,.758,.556,-12,0,-36);
+        box('steel',-1.013,9.663,-3.385,.087,.712,.126,-12);
+        box('well',-.709,9.531,-7.815,.127,.61,.169);
+        for (const s of sides)
+            box('blue',-.716,9.712,-5.68+s*2.025,.133,.146,.328,-s*43);
+        box('steel',-.756,9.856,-5.689,.061,.048,3.823);
+        box('dark',-.895,9.033,-5.723,.081,.253,3.816);
+        box('blue',-.948,9.032,-5.724,.046,.184,3.663);
+        box('steel',-.927,9.218,-5.74,.112,.103,4.165);
+        for (const s of sides)
+            box('blue',-.95,9.221,-5.761+s*1.275,.153,.151,1.475);
+        box('well',-.961,9.195,-5.761,.136,.179,.608);
+        box('steel',-.997,9.147,-5.761,.087,.185,.327);
+        // Small cast pad set into the opposite shoulder, above the release lever.
+        box('well',.667,9.747,-6.287,.242,.324,.977);
+        box('blue',.676,9.909,-6.287,.202,.174,.792,0,24);
+        for (const s of sides) box('well',.695,9.851,-6.287+s*.425,.174,.157,.205,-s*45);
+        box('plate',.771,9.665,-6.285,.062,.133,.638);
         for (let i=0;i<14;i++) box('blue',0,10.68,-8.259+i*.574,1.153,.219,.341);
     }
     bone('m4a1_pull',[0,11,0]);
     box('plate',0,10.232,-2.244,.579,.279,6.207);
     box('blue',0,10.324,.797,2.129,.432,.486);
     if (!lod) {
-        for (const s of sides) box('edge',s*.911,10.399,.656,.395,.372,.636,0,0,s*29);
+        for (const s of sides) {
+            box('steel',s*.911,10.399,.656,.395,.372,.636,0,0,s*29);
+            box('well',s*1.02,10.353,.481,.297,.34,.334);
+        }
         box('well',.899,10.379,.317,.277,.273,.536);
+        box('blue',.871,10.57,.404,.261,.169,.603);
+        box('steel',.77,10.561,.807,.218,.113,.225,0,45);
     }
     bone('m4a1_bolt',[0,8,-8],'m4a1_pull');
-    box('carrier',-.388,9.534,-5.656,.119,.43,3.936);
+    box('edge',-.388,9.534,-5.656,.119,.43,3.936);
     if (!lod) {
-        box('crown',-.453,9.657,-5.662,.047,.083,3.828);
+        box('carrier',-.453,9.672,-5.662,.047,.071,3.828);
+        box('steel',-.446,9.352,-5.64,.042,.078,3.778);
+        box('plate',-.456,9.511,-5.486,.034,.265,.118);
         for (const z of [-5,-4.654]) stud('plate',-.449,9.499,z,.082);
         bone('bullet_in_barrel',[0,8.375,-10.1],'m4a1_bolt');
         box('brass',0,9.55,-9.939,.312,.312,1.775);
@@ -368,18 +466,31 @@ function rifle(lod) {
     // Open triangular sight, sling loop and a short, slotted flash hider.
     bone('front_post',[0,9.55,-20.73]);
     tube('blue',9.55,-23.181,-18.253,barrelRadius,0,6);
-    tube('steel',9.55,-21.453,-20.572,.513);
-    beam('blue',0,-21.198,9.764,-20.552,11.682,.424,.404);
-    for (const s of sides) box('well',s*.223,10.651,-20.893,.123,1.856,.382,-18.6,s*3.8);
-    beam('steel',0,-20.472,11.623,-18.597,9.976,.403,.238);
-    box('well',0,11.659,-20.531,.744,.337,.759);
-    box('dark',0,11.986,-20.576,.112,.529,.115);
-    for (const s of sides) box('blue',s*.331,11.976,-20.576,.159,.636,.577,0,s*12);
-    box('plate',0,9.014,-20.925,.534,.349,1.276);
+    // Keep the leading edge plumb. Only the brace against the handguard slopes.
+    const postZ=-21.103;
+    tube('steel',9.55,postZ-.408,postZ+.41,.513);
+    tube('steel',9.55,-19.093,-18.573,.541);
+    box('blue',0,10.838,postZ,.46,1.926,.287);
+    box('well',0,10.17,postZ,.543,.396,.376);
+    box('well',0,10.213,-19.935,.265,.132,2.425);
+    box('well',0,10.084,-18.787,.418,.288,.38);
+    beam('blue',0,postZ+.425,12.008,-18.679,10.156,.373,.214);
+    box('well',0,11.777,postZ+.17,.686,.318,.63);
+    box('dark',0,11.991,postZ+.137,.111,.501,.117);
+    for (const s of sides) {
+        box('blue',s*.323,11.958,postZ+.094,.152,.493,.468,0,s*10);
+        box('blue',s*.362,12.187,postZ+.112,.142,.175,.324,0,s*10);
+        box('blue',s*.348,12.06,postZ+.332,.144,.21,.398,-43,s*10);
+    }
+    box('plate',0,9.086,postZ,.56,.318,1.053);
+    box('well',0,8.913,postZ-.088,.644,.151,.836);
     if (!lod) {
-        tube('steel',9.55,-19.06,-18.58,.541);
+        box('plate',0,11.664,postZ+.122,.313,.239,.25);
+        boss('plate',0,9.202,postZ,.131,1.012);
         for (const s of sides) {
-            stud('pin',s*.321,10.084,-20.993,.107);
+            box('well',s*.238,10.942,postZ,.062,1.557,.219);
+            box('steel',s*.224,10.22,postZ+.135,.103,.154,.162,45);
+            stud('steel',s*.479,9.202,postZ,.065);
             box('well',s*.739,8.473,-19.205,.125,.263,.152,14);
             for (const t of sides) {
                 box('blue',s*.671,8.473+t*.184,-19.205-t*.046,.13,.212,.158,14,-s*t*45);

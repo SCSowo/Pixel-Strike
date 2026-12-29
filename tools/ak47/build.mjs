@@ -161,14 +161,25 @@ function rifle(lod) {
         // PS maker's mark on the left face.
         for (let i=0;i<2;i++) box('stamp',side(.811),8.532,2.98+i*.2,.079,.31,.105,22.5);
     }
+
+    // A stepped shoulder above the tapered stamping and a short folded lip.
     bone('safety3',[-.848,8.145,6.92]);
-    box('steel',side(-.9),8.413,4.842,.14,.356,4.27,-7.5);
-    box('blue',side(-.842),8.145,6.92,.27,.405,.41);
-    if (!lod) {
-        pin(side(-.998),8.145,6.92,.262);
-        pin(side(-1.032),8.145,6.92,.159,'steel');
-        box('edge',side(-1.028),8.69,2.93,.369,.111,.93,-4);
-        box('dark',side(-.978),8.393,4.864,.038,.086,3.18,-7.5);
+    beam('well',side(-.872),2.647,8.47,6.94,8.051,.199,.304);
+    if (lod) {
+        box('steel',side(-.875),8.145,6.92,.23,.432,.432,45);
+    } else {
+        box('well',side(-.867),8.251,6.303,.191,.283,1.246);
+        beam('well',side(-.862),5.91,8.213,5.333,8.509,.191,.302);
+        beam('well',side(-.86),5.438,8.45,2.698,8.491,.191,.349);
+        beam('plate',side(-.984),6.674,8.089,3.089,8.419,.063,.106);
+        beam('steel',side(-.992),6.636,8.136,3.09,8.462,.065,.043);
+        box('blue',side(-1.014),8.481,2.816,.365,.107,.596,-3);
+        box('edge',side(-1.196),8.531,2.812,.073,.159,.594,-3);
+        // Stagger the faces of the two octagons to avoid flicker.
+        for (let i=0;i<4;i++) {
+            box('plate',side(-.919),8.145,6.92,.306-i*.003,.574,.239,i*45);
+            box('edge',side(-1.078),8.145,6.92,.092-i*.003,.357,.148,i*45);
+        }
     }
 
     // Animated carrier. The handle centre follows the support hand through its full stroke.
