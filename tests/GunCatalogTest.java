@@ -31,6 +31,10 @@ public class GunCatalogTest {
         for(String kind:new String[]{"sniper","rifle","dmr"}) assert GunCatalog.group(kind).equals("rifles");
         assert GunCatalog.group("pistol").equals("pistols");
         rewardsAndBotPools();
+        removeFromPools("ump45",true);
+        removeFromPools("addon:ump45",false);
+        removalAtCapacity();
+        removeLastStarter();
 
         var n=new CompoundTag();
         n.putString("GunId","tacz:m4a1");
@@ -119,8 +123,77 @@ public class GunCatalogTest {
         assert loaded.starters(CT_PRIMARY).isEmpty() && loaded.starters(T_PISTOL).size()==1;
         tag.remove("starters");
         tag.remove("botPools");
+        tag.remove("removedGuns");
         tag.getList("guns",net.minecraft.nbt.Tag.TAG_COMPOUND).getCompound(0).remove("reward");
         var legacy=GunCatalog.load(tag);
-        assert legacy.reward("tacz:ump45")==600 && legacy.pool(T_PRIMARY).isEmpty();
+        assert !legacy.removed("ump45") && legacy.reward("tacz:ump45")==600 && legacy.pool(T_PRIMARY).isEmpty();
+    }
+
+    private static void removeFromPools(String key,boolean preset) {
+        var data=new GunCatalog();
+        var gun=new GunCatalog.Entry(key,"",1200,90,75);
+        var other=new GunCatalog.Entry(preset?"addon:ump45":"ump45","",1350,60,450);
+        assert data.put(gun) && data.put(other);
+        for(var pool:java.util.List.of(T_PRIMARY,CT_PRIMARY)) for(var entry:data.entries()) {
+            data.select(pool,entry.key(),true);
+            data.starter(pool,entry.key(),true);
+        }
+        data.automatic(CT_PRIMARY);
+        data.resetStarter(CT_PRIMARY);
+        data.setDirty(false);
+        assert data.remove(key,preset) && data.isDirty();
+        assert data.removed(key)==preset && !data.entries().contains(gun);
+        assert data.reward(Shop.gunId(key))==Wallet.reward(Shop.gunId(key));
+        var remaining=java.util.Set.of(other.key());
+        assert data.pool(T_PRIMARY).equals(remaining) && data.starters(T_PRIMARY).equals(remaining);
+        var saved=GunCatalog.load(data.save(new CompoundTag()));
+        assert !saved.remove(key,preset) && !saved.isDirty();
+        assert saved.removed(key)==preset && !saved.removed(other.key());
+        assert saved.entries().size()==1 && saved.entries().contains(other);
+        assert saved.pool(CT_PRIMARY).isEmpty() && saved.starters(CT_PRIMARY).isEmpty();
+        assert saved.choices(CT_PRIMARY,false).equals(remaining) && saved.choices(CT_PRIMARY,true).equals(remaining);
+        assert saved.put(gun) && !saved.removed(key);
+        var restored=GunCatalog.load(saved.save(new CompoundTag()));
+        assert restored.entries().contains(gun) && !restored.removed(key);
+        assert restored.pool(T_PRIMARY).equals(remaining) && restored.starters(T_PRIMARY).equals(remaining);
+    }
+
+    private static void removalAtCapacity() {
+        var data=new GunCatalog();
+        assert !data.remove("kit",true) && !data.remove("addon:missing",false) && !data.isDirty();
+        for(int i=0;i<GunCatalog.MAX_GUNS;i++)
+            assert data.put(new GunCatalog.Entry("addon:gun"+i,"",500,20));
+        String key=CompetitiveGuns.M4A4;
+        assert data.remove(key,true);
+        var tag=data.save(new CompoundTag());
+        assert tag.getList("removedGuns",net.minecraft.nbt.Tag.TAG_STRING).getString(0).equals(key);
+        var saved=GunCatalog.load(tag);
+        var gun=new GunCatalog.Entry(key,"CT",2900,120);
+        assert !saved.put(gun) && saved.removed(key) && !saved.isDirty();
+        assert saved.restorePreset(key) && !saved.removed(key) && saved.isDirty();
+        assert !saved.restorePreset(key) && saved.entries().size()==GunCatalog.MAX_GUNS;
+        assert saved.remove(key,true);
+        assert saved.remove("addon:gun0",false) && !saved.removed("addon:gun0");
+        assert !saved.put(new GunCatalog.Entry(key,"CT",0,120)) && saved.removed(key);
+        assert saved.put(gun) && !saved.removed(key) && saved.entries().size()==GunCatalog.MAX_GUNS;
+    }
+
+    private static void removeLastStarter() {
+        var data=new GunCatalog();
+        String key="glock_17";
+        data.select(T_PISTOL,key,true);
+        data.starter(T_PISTOL,key,true);
+        data.automatic(T_PISTOL);
+        data.resetStarter(T_PISTOL);
+        assert data.remove(key,true);
+        data.select(T_PISTOL,key,true);
+        data.starter(T_PISTOL,key,true);
+        assert data.choices(T_PISTOL,false).isEmpty() && data.choices(T_PISTOL,true).isEmpty();
+        data.select(T_PISTOL,"deagle",true);
+        data.starter(T_PISTOL,"deagle",true);
+        assert data.pool(T_PISTOL).contains("deagle") && data.starters(T_PISTOL).contains("deagle");
+        assert data.restorePreset(key);
+        var saved=GunCatalog.load(data.save(new CompoundTag()));
+        assert !saved.removed(key) && saved.entries().isEmpty();
     }
 }

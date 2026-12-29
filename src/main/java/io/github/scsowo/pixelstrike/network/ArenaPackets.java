@@ -107,7 +107,7 @@ public final class ArenaPackets {
     }
     private static int valueLimit(String action) {
         return switch(action) {
-            case "loadout","roomSet","roomStart","buy","buyDrop","refund","starter","startAllow","startBlock","botAllow","botBlock" -> GunCatalog.MAX_KEY;
+            case "loadout","gunRemove","roomSet","roomStart","buy","buyDrop","refund","starter","startAllow","startBlock","botAllow","botBlock" -> GunCatalog.MAX_KEY;
             case "botName" -> 32+BotRoster.NAME_LIMIT;
             case "botPro" -> 32+BotRoster.TEAM_LIMIT;
             case "aiSave","aiUse","aiDelete","aiOverwrite" -> 15+BotRoster.TEAM_LIMIT;
@@ -271,6 +271,7 @@ public final class ArenaPackets {
             case "starter","startPool","startAllow","startBlock","startReset","startManual" -> { Shop.starter(p,m.action,m.slot,m.value); return; }
             case "botPool","botAllow","botBlock","botAuto","botManual" -> { Shop.botPool(p,m.action,m.slot,m.value); return; }
             case "loadout" -> { Shop.loadout(p,m.slot,m.value); return; }
+            case "gunRemove" -> { Shop.removeGun(p,m.slot,m.value); return; }
             case "roomStock","roomSet","roomStart","roomKnife" -> {
                 Shop.roomStock(p,m.action,m.slot,m.value);return;
             }

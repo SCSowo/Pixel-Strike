@@ -167,7 +167,7 @@ public final class Shop {
     }
 
     private static GunCatalog catalogData;
-    private static final Set<String> extras=new HashSet<>();
+    private static final Map<String,Product> presets=new HashMap<>();
 
     private static Product findGun(String key) {
         for(var v:products) if(v.key.equals(key) && !v.group.equals("gear")) return v;
@@ -244,7 +244,8 @@ public final class Shop {
         String key=id.startsWith("tacz:")?id.substring(5):id;
         if(!GunCatalog.validKey(key) || !id.equals(gunId(key))) return null;
         var product=findGun(key);
-        if(product==null && extras.size()<GunCatalog.MAX_GUNS) product=resolve(null,key,1000,"");
+        if(product==null) product=presets.get(key);
+        if(product==null && catalogData.entries().size()<GunCatalog.MAX_GUNS) product=resolve(null,key,1000,"");
         return product!=null && held.is(product.item.getItem())?product:null;
     }
 
@@ -255,10 +256,7 @@ public final class Shop {
         var v=new Product(base.group,e.key(),e.price(),e.team(),item);
         int index=products.indexOf(base);
         if(index>=0) products.set(index,v);
-        else {
-            extras.add(e.key());
-            products.add(v);
-        }
+        else products.add(v);
     }
 
     private static void ensureCatalog(ServerLevel level) {
@@ -280,7 +278,7 @@ public final class Shop {
     private static void catalog(ServerLevel level) {
         products.clear();
         sidearms.clear();
-        extras.clear();
+        presets.clear();
         catalogData=GunCatalog.get(level);
         if (ModList.get().isLoaded("tacz")) {
             add("pistols","glock_17",200,"T");
@@ -325,6 +323,9 @@ public final class Shop {
                         add(group,key,price,team);
                 } catch(Exception ex) {PixelStrike.LOGGER.warn("Invalid weapon entry {}",path,ex);}
             }
+            // Keep the original team, price and category for re-adding a removed preset.
+            for(var v:products) presets.put(v.key,v);
+            products.removeIf(v->catalogData.removed(v.key));
             for(var e:catalogData.entries()) {
                 var base=findGun(e.key());
                 if(base==null) base=resolve(null,e.key(),e.price(),e.team());
@@ -584,7 +585,7 @@ public final class Shop {
         armor.clear();
         accounts.clear();
         catalogData=null;
-        extras.clear();
+        presets.clear();
         products.clear();
         sidearms.clear();
     }
@@ -604,7 +605,7 @@ public final class Shop {
             if(valid.contains(key)) keys.add(key);
         }
         // Newly registered guns belong in the reserve pool until explicitly equipped.
-        for(var key:valid) if(!extras.contains(key)) keys.add(key);
+        for(var key:valid) if(presets.containsKey(key)) keys.add(key);
         return new ArrayList<>(keys.stream().limit(5).toList());
     }
     private static CompoundTag details(Product v) {
@@ -792,11 +793,26 @@ public final class Shop {
         var items=new ListTag();
         for(var v:products) if(group.equals(v.group) && (v.team.isEmpty() || team.equals(v.team))) {
             var entry=details(v);
+            if(tag.getBoolean("editGuns")) entry.putBoolean("canRemove",true);
             entry.putInt("slot",active.indexOf(v.key));
             items.add(entry);
         }
         tag.put("items",items);
         ArenaPackets.send(p,new ArenaPackets.Menu(tag));
+    }
+
+    public static void removeGun(ServerPlayer p,int code,String key) {
+        if(!p.hasPermissions(2) || RoundDemo.running() || p.isRemoved()
+                || code<0 || code>=60 || code%10>=5 || !GunCatalog.validKey(key)) return;
+        ensureCatalog(p.serverLevel());
+        var gun=findGun(key);
+        String team=code>=30?"CT":"T",group=GROUPS.get(code%30/10);
+        if(gun!=null && group.equals(gun.group) && (gun.team.isEmpty() || team.equals(gun.team))
+                && catalogData.remove(key,presets.containsKey(key))) {
+            products.remove(gun);
+            equipped.clear();
+        }
+        showLoadout(p,code,"");
     }
 
     // Adding always resolves the current main hand again. Editing can only target an existing entry.
@@ -806,8 +822,14 @@ public final class Shop {
         var gun=adding?heldGun(p):findGun(expected);
         if(gun==null || expected!=null && !gun.key.equals(expected)) return null;
         var entry=new GunCatalog.Entry(gun.key,team,price,reserve,reward==null?killReward(gunId(gun.key)):reward);
-        if(!catalogData.put(entry)) return null;
-        apply(entry,gun);
+        boolean restoring=catalogData.removed(gun.key);
+        if(restoring && presets.containsKey(gun.key) && gun.team.equals(team) && gun.price==price
+                && MatchSupply.supply(gun.item.getTag()).reserve()==reserve && entry.reward()==killReward(gunId(gun.key))) {
+            catalogData.restorePreset(gun.key);
+        } else if(!catalogData.put(entry)) return null;
+        // Rebuild to put a restored template back at its original position in the lineup.
+        if(restoring) catalog(p.serverLevel());
+        else apply(entry,gun);
         return gun;
     }
 

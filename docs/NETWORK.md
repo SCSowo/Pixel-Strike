@@ -84,7 +84,9 @@ F6 和 `/psmenu` 共用房间，客户端根据 `Menu.op` 和 `active` 显示管
 
 `Menu` 的配枪数据可附带 `editGuns`、`heldGun`、`focus`，缺省时不开启编辑、不预选枪械。仅向有权限的管理员发送主手型号对应的干净商品模板。已识别编辑功能的客户端通过消息 15 `GunEdit` 提交页面编号、添加或编辑标记、商品键、阵营、价格、备弹。服务端重新检查权限与赛前状态。添加时重新比对主手型号，编辑时只允许已登记的商品。
 
-协议仍为 15。商品模板带 `reward` 时，编辑器在 `GunEdit` 末尾追加一个 0–16000 的整数。收到旧格式时保留该枪当前的奖励。原 `Request` 的编码顺序不变，`loadout`、`buy`、`buyDrop`、`refund`、`botAllow` 和 `botBlock` 的商品键上限为 128 字符。
+商品模板带 `reward` 时，编辑器在 `GunEdit` 末尾追加一个 0–16000 的整数。收到旧格式时保留该枪当前的奖励。原 `Request` 的编码顺序不变，`loadout`、`gunRemove`、`buy`、`buyDrop`、`refund`、`botAllow` 和 `botBlock` 的商品键上限为 128 字符。
+
+移除枪械沿用协议 16。仅向赛前管理员下发的已登记枪械条目带 `canRemove=true`。旧服缺少该字段时不显示移除入口。确认后发送 `Request("gunRemove", code, key)`，服务端复核权限、赛前状态、页面编号、阵营、分类和商品键。操作后仅向请求者返回当前 `loadout` 页，目标已不存在时也返回最新列表。
 
 赛前管理菜单带 `botPools` 时开放 AI 配枪。`botPool` 查看，`botAllow` 和 `botBlock` 分别勾选或取消一个商品，`botAuto`、`botManual` 在自动和手动之间切换。手动清单独立保存，`autoBots` 和 `autoStarters` 按阵营与主副武器记录暂停状态。槽位 0–3 依次对应 T 主、T 副、CT 主、CT 副。服务端校验权限、赛前状态、枪械分类和阵营，返回 `group=botPool` 的配枪页。AI 投掷复用玩家投掷物的同步流程。
 

@@ -11,6 +11,8 @@ public final class GunCatalog extends SavedData {
     public static final int MAX_PRICE=16000, MAX_RESERVE=9999, MAX_REWARD=16000, MAX_KEY=128;
     static final int MAX_GUNS=96;
     private final Map<String,Entry> changes=new LinkedHashMap<>();
+    // Built-in and data pack entries would otherwise reappear on the next catalog rebuild.
+    private final Set<String> removedGuns=new LinkedHashSet<>();
 
     record Entry(String key,String team,int price,int reserve,int reward) {
         Entry(String key,String team,int price,int reserve) {
@@ -57,7 +59,7 @@ public final class GunCatalog extends SavedData {
         if(suspend?flags.add(pool):flags.remove(pool)) setDirty();
     }
     void select(Pool pool,String key,boolean enabled) {
-        if(!validKey(key)) return;
+        if(!validKey(key) || enabled && removed(key)) return;
         if(!enabled && !pools.containsKey(pool)) return;
         var selected=pools.computeIfAbsent(pool,k->new LinkedHashSet<>());
         if(enabled && selected.size()>=2*MAX_GUNS) return;
@@ -68,7 +70,7 @@ public final class GunCatalog extends SavedData {
     private final Map<Pool,Set<String>> starters=new EnumMap<>(Pool.class);
     Set<String> starters(Pool pool) {return autoStarters.contains(pool)?Set.of():choices(pool,true);}
     void starter(Pool pool,String key,boolean enabled) {
-        if(!validKey(key)) return;
+        if(!validKey(key) || enabled && removed(key)) return;
         var set=starters.computeIfAbsent(pool,k->new LinkedHashSet<>());
         if(enabled && set.size()>=MAX_GUNS*2) return;
         if(enabled?set.add(key):set.remove(key)) setDirty();
@@ -102,13 +104,35 @@ public final class GunCatalog extends SavedData {
 
     Collection<Entry> entries() { return Collections.unmodifiableCollection(changes.values()); }
 
+    boolean removed(String key) {return removedGuns.contains(key);}
+
+    private void forgetChoice(Pool pool,String key) {
+        select(pool,key,false);
+        if(choices(pool,true).contains(key)) starter(pool,key,false);
+        if(choices(pool,false).isEmpty()) autoBots.remove(pool);
+        if(choices(pool,true).isEmpty()) autoStarters.remove(pool);
+    }
+
+    boolean remove(String key,boolean preset) {
+        if(!validKey(key) || removed(key) || !preset && !changes.containsKey(key)) return false;
+        changes.remove(key);
+        if(preset) removedGuns.add(key);
+        for(var pool:Pool.values()) forgetChoice(pool,key);
+        setDirty();
+        return true;
+    }
+
+    boolean restorePreset(String key) {
+        if(!removedGuns.remove(key)) return false;
+        setDirty();
+        return true;
+    }
+
     boolean put(Entry e) {
         if(!e.valid() || (changes.size()>=MAX_GUNS && !changes.containsKey(e.key))) return false;
+        removedGuns.remove(e.key);
         changes.put(e.key,e);
-        for(var pool:Pool.values()) if(!e.team.isEmpty() && !e.team.equals(pool.team)) {
-            select(pool,e.key,false);
-            if(choices(pool,true).contains(e.key)) starter(pool,e.key,false);
-        }
+        for(var pool:Pool.values()) if(!e.team.isEmpty() && !e.team.equals(pool.team)) forgetChoice(pool,e.key);
         setDirty();
         return true;
     }
@@ -134,6 +158,8 @@ public final class GunCatalog extends SavedData {
             saved.mode(pool,false,tag.getCompound("autoBots").getBoolean(pool.name()));
             saved.mode(pool,true,tag.getCompound("autoStarters").getBoolean(pool.name()));
         }
+        for(var key:tag.getList("removedGuns",Tag.TAG_STRING))
+            saved.remove(CompetitiveGuns.migrate(key.getAsString()),true);
         saved.setDirty(false);
         return saved;
     }
@@ -150,6 +176,9 @@ public final class GunCatalog extends SavedData {
             list.add(n);
         }
         tag.put("guns",list);
+        var removed=new ListTag();
+        for(String key:removedGuns) removed.add(StringTag.valueOf(key));
+        tag.put("removedGuns",removed);
         var groups=new CompoundTag();
         pools.forEach((pool,keys)->{
             var choices=new ListTag();
