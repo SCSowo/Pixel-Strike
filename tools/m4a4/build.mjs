@@ -64,7 +64,7 @@ function rifle(lod) {
         bone('righthand_pos',[0,8,0],'righthand');
     }
 
-    // Collapsible stock. The offset cheek rest slopes back to the latch at its nose.
+    // Collapsible stock.
     bone('carbine_stock',[0,9.55,1.5]);
     tube('plate',9.55,1.05,6.56,.583,0,6);
     tube('steel',9.55,1.59,2.03,.717);
@@ -72,19 +72,22 @@ function rifle(lod) {
     beam('well',0,3.384,9.061,3.822,8.746,.621,.276);
     if (!lod) for (let i=0;i<3;i++) tube('blue',9.55,2.02+i*.11,2.09+i*.11,.616);
 
-    // Broad cheeks with a rolled top and a tucked-under lower edge.
-    box('well',0,9.18,10.453,lod ? 1.64 : 1.304,1.731,9.018);
-    box('blue',0,10.06,9.823,.6,.349,10.342);
-    beam('well',0,4.803,10.024,6.167,8.481,1.386,.431);
-    box('plate',0,8.303,10.474,1.391,.287,8.972);
+    // Square off the front of the cheek rest at the buffer tube. Recess the
+    // overlapping end faces very slightly so they don't flicker in close-ups.
+    function cheek(m,x,y,w,h,end,roll=0,inset=0) {
+        const front=5.65+inset;
+        box(m,x,y,(front+end)/2,w,h,end-front,0,roll);
+    }
+    cheek('well',0,9.18,lod ? 1.64 : 1.304,1.731,14.962);
+    cheek('blue',0,10.06,.6,.349,14.994,0,.003);
+    cheek('plate',0,8.303,1.391,.287,14.96,0,.003);
     if (!lod) {
         for (const s of sides) {
-            box('blue',s*.429,9.997,9.872,.426,.34,10.223,0,s*22.5);
-            box('blue',s*.675,9.888,9.985,.275,.255,9.983,0,s*50);
-            box('well',s*.754,9.508,10.187,.281,.708,9.551,0,-s*6.4);
-            box('well',s*.752,8.868,10.366,.29,.661,9.152,0,s*6.5);
-            box('plate',s*.658,8.401,10.458,.247,.423,8.928,0,s*28);
-            beam('well',s*.712,4.935,9.97,6.033,8.587,.267,.282);
+            cheek('blue',s*.429,9.997,.426,.34,14.9835,s*22.5,.006);
+            cheek('blue',s*.675,9.888,.275,.255,14.9765,s*50,.009);
+            cheek('well',s*.754,9.508,.281,.708,14.9625,-s*6.4,.006);
+            cheek('well',s*.752,8.868,.29,.661,14.942,s*6.5,.009);
+            cheek('plate',s*.658,8.401,.247,.423,14.922,s*28,.006);
         }
     }
 
@@ -285,7 +288,6 @@ function rifle(lod) {
         stud('edge',.793,11.707,sightZ,.089);
         stud('steel',-.546,11.707,sightZ,.135);
         box('dark',0,11.105,-1.129,.702,.202,.334);
-        for (let i=-2;i<=2;i++) box('blue',i*.134,11.117,-.964,.072,.173,.06);
     }
 
     // The barrel is visible through the diagonal openings between the four rails.
