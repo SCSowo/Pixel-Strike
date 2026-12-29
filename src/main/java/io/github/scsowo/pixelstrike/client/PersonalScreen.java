@@ -54,7 +54,7 @@ final class PersonalScreen extends Screen {
     }
     private boolean botPool() {return starter() || "botPool".equals(data.getString("group"));}
     private boolean starter() {return data.getString("group").startsWith("start");}
-    private boolean managing() {return parent instanceof ManagementScreen admin && admin.rules && admin.edit();}
+    private boolean managing() {return parent instanceof ManagementScreen admin && admin.page==RoomPage.ADMIN && admin.edit();}
     @Override public boolean isPauseScreen(){return false;}
     @Override public void onClose(){
         if(parent!=null) {minecraft.setScreen(parent);return;}

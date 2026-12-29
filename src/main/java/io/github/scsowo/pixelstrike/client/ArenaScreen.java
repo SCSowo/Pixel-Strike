@@ -7,6 +7,7 @@ import io.github.scsowo.pixelstrike.demo.Soundtrack;
 import io.github.scsowo.pixelstrike.network.*;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Button;
 import net.minecraft.nbt.*;
 import java.util.UUID;
 import static io.github.scsowo.pixelstrike.client.UiStyle.*;
@@ -42,7 +43,7 @@ public class ArenaScreen extends MenuPage {
             return;
         }
         if("records".equals(n.getString("msg")) || "loadout".equals(n.getString("msg"))) {
-            if("botPool".equals(n.getString("group")) && (manager==null || !manager.edit())) return;
+            if("botPool".equals(n.getString("group")) && (manager==null || manager.page!=RoomPage.ADMIN || !manager.edit())) return;
             if(mc.screen instanceof ArenaScreen || mc.screen instanceof PersonalScreen || mc.screen instanceof GunEditor)
                 mc.setScreen(new PersonalScreen(n,manager));
             return;
@@ -52,7 +53,7 @@ public class ArenaScreen extends MenuPage {
             return;
         }
         if(n.contains("aiProfiles",Tag.TAG_COMPOUND)) {
-            if(manager!=null && manager.rules && !manager.mapSettings && manager.edit()
+            if(manager!=null && manager.page==RoomPage.ADMIN && manager.edit()
                     && manager.slot==n.getInt("slot") && n.getBoolean("op") && !n.getBoolean("active")) {
                 if(mc.screen instanceof BotProfileScreen profiles) profiles.accept(n);
                 else if(mc.screen==manager && manager.openingProfiles) {
@@ -76,27 +77,29 @@ public class ArenaScreen extends MenuPage {
             boolean lost=manager!=null && !n.getBoolean("op");
             boolean playing=n.getBoolean("active") && ShopScreen.enrolled();
             if(lost || (mc.screen instanceof ArenaScreen && manager==null && n.getBoolean("op"))
-                    || (manager!=null && n.getBoolean("active") && (manager.rules || mc.screen instanceof BotNameScreen || mc.screen instanceof PersonalScreen))
+                    || (manager!=null && n.getBoolean("active") && (manager.page.managing() || mc.screen instanceof BotNameScreen || mc.screen instanceof PersonalScreen))
                     || (mc.screen instanceof MapScreen picker && !picker.refresh(n))
                     || (mc.screen instanceof BotNameScreen editor && !editor.valid(n))
                     || (manager!=null && manager.points!=null && !manager.points.valid(n))
-                    || (manager!=null && manager.rules && manager.slot!=n.getInt("slot"))) {
+                    || (manager!=null && manager.page.managing() && manager.slot!=n.getInt("slot"))) {
                 n.putString("msg","");
                 mc.setScreen(playing?null:next(n,null));
             } else if(mc.screen instanceof BotProfileScreen profiles) {
                 profiles.poll(n);
-            } else if(mc.screen instanceof ManagementScreen a && a.rules) {
+            } else if(mc.screen instanceof ManagementScreen a && a.page==RoomPage.MAP) {
                 a.refresh(n);
             } else if(mc.screen instanceof ArenaScreen a) {
                 if(!a.n.getBoolean("active") && n.getBoolean("active") && ShopScreen.enrolled()) {
                     mc.setScreen(null); return;
                 }
                 n.putString("msg",a.n.getString("msg"));
-                if(a.popup==Popup.MUSIC && !n.contains("nevada") ||
-                        a.popup==Popup.SETTINGS && !n.contains("csMovement",Tag.TAG_BYTE)) a.popup=Popup.NONE;
+                if(!n.contains("nevada")) a.musicOpen=false;
+                var next=a.page.refresh(n);
+                boolean rebuild=next!=a.page || (a.page==RoomPage.ADMIN && RoomPage.movement(n)!=RoomPage.movement(a.n));
                 a.hits.clear();
                 a.n=n;
                 a.slot=n.getInt("slot");
+                if(rebuild) a.showPage(next);
             }
             return;
         }
@@ -110,20 +113,23 @@ public class ArenaScreen extends MenuPage {
         if(!n.getBoolean("op")) return new ArenaScreen(n);
         ManagementScreen next=new ManagementScreen(n);
         if(manager==null) return next;
-        next.rules=manager.rules && next.edit();
-        next.mapSettings=next.rules && manager.mapSettings;
-        if(next.mapSettings && manager.slot==next.slot) next.selectZone(manager.selectedZone());
+        next.page=manager.page.refresh(n);
+        if(next.page==RoomPage.MAP && manager.slot==next.slot) next.selectZone(manager.selectedZone());
         if(next.casual()) next.teamPage=manager.teamPage;
+        if(manager.n.getBoolean("active")==n.getBoolean("active")) copyRoomTab(manager,next);
         return next;
+    }
+    private static void copyRoomTab(ArenaScreen from,ArenaScreen to) {
+        to.watching=from.watching;
+        to.viewerPage=from.viewerPage;
     }
     void request(String action,String value) {
         PixelStrikeNetwork.CHANNEL.sendToServer(new ArenaPackets.Request(action,slot,value));
     }
-    boolean edit() { return this instanceof ManagementScreen && n.getBoolean("op") && !n.getBoolean("active"); }
+    boolean edit() { return this instanceof ManagementScreen && RoomPage.settings(n)==RoomPage.ADMIN; }
     private boolean naming() { return edit() && n.contains("lineups",Tag.TAG_LIST); }
-    boolean rules,mapSettings;
-    private enum Popup { NONE, MUSIC, SETTINGS }
-    private Popup popup=Popup.NONE;
+    RoomPage page=RoomPage.ROOM;
+    private boolean musicOpen;
     private int age;
     private record Hit(int x,int y,int w,int h,Runnable action) {}
     private final java.util.List<Hit> hits=new java.util.ArrayList<>();
@@ -137,25 +143,32 @@ public class ArenaScreen extends MenuPage {
         String key=side==0?"tLimit":"ctLimit";
         return n.contains(key)?n.getInt(key):casual()?10:5;
     }
-    void page(boolean settings,boolean map) {
-        rules=settings;
-        mapSettings=map;
+    void showPage(RoomPage next) {
+        page=next;
+        musicOpen=false;
         hits.clear();
         n.putString("msg","");
         rebuildWidgets();
     }
     public void tick() {
         if(++age%20==0) {
-            if(!rules) n.putString("msg","");
+            if(page==RoomPage.ROOM) n.putString("msg","");
             request("poll","");
         }
     }
     protected void init() {
         hits.clear();
+        if(page==RoomPage.ROOM) return;
+        button(458,11,80,tr("spawn_back"),this::onClose);
+        if(page!=RoomPage.MAP && RoomPage.movement(n)) movementButton();
     }
     @Override void renderPage(GuiGraphics g,int mx,int my,float partial) {
-        if(rules) {super.renderPage(g,mx,my,partial);return;}
-        room(g,mx,my);
+        if(page==RoomPage.ROOM) {room(g,mx,my);return;}
+        if(page!=RoomPage.MAP) {
+            heading(g,Component.translatable("options.title"));
+            if(RoomPage.movement(n)) playerSettings(g);
+        }
+        super.renderPage(g,mx,my,partial);
     }
     boolean hover(int x,int y,int w,int h) {
         return mouseX>=x && mouseX<x+w && mouseY>=y && mouseY<y+h;
@@ -210,7 +223,7 @@ public class ArenaScreen extends MenuPage {
             if(!edit()) g.drawString(font,"AI",x+150,y+17,MUTED,false);
             g.drawString(font,font.plainSubstrByWidth(label,limit),x+47,y+5,WHITE,false);
             g.drawString(font,tr("skill"+level).getString()+(edit()?" >":""),x+47,y+17,edit()?ACCENT:MUTED,false);
-            if(popup==Popup.NONE && font.width(label)>limit && hover(x+44,y,limit+4,25))
+            if(!musicOpen && font.width(label)>limit && hover(x+44,y,limit+4,25))
                 g.renderTooltip(font,Component.literal(label),(int)mouseX,(int)mouseY);
         } else if(free) {
             if(edit()) chip(g,x+113,y+5,53,"add",ACCENT,()->request("bot","+"+i));
@@ -250,14 +263,13 @@ public class ArenaScreen extends MenuPage {
 
     private void musicPicker(GuiGraphics g,int x,int w) {
         int y=FOOTER;
-        boolean musicOpen=popup==Popup.MUSIC;
         var current=Soundtrack.read(n);
         g.fill(x,y,x+w,y+20,musicOpen?SELECTED:hover(x,y,w,20)?0xff443d60:0xff242e40);
         if(w>=91) disc(g,current,x+5,y+1);
         g.drawCenteredString(font,tr("musicKit"),x+w/2+(w>=91?3:-4),y+6,ACCENT);
         g.drawString(font,musicOpen?"−":"+",x+w-14,y+6,ACCENT,false);
         if(!musicOpen) {
-            hit(x,y,w,20,()->popup=Popup.MUSIC);
+            hit(x,y,w,20,()->musicOpen=true);
             return;
         }
 
@@ -279,7 +291,7 @@ public class ArenaScreen extends MenuPage {
             disc(g,kit,x+5,top+3);
             g.drawString(font,font.plainSubstrByWidth(music(kit).getString(),width-31),x+26,top+7,selected?ACCENT:WHITE,false);
             hits.add(new Hit(x,top,width,23,()->{
-                popup=Popup.NONE;
+                musicOpen=false;
                 if(!selected) request("music",kit.id);
             }));
         }
@@ -288,7 +300,7 @@ public class ArenaScreen extends MenuPage {
 
     private void room(GuiGraphics g,int mx,int my) {
         hits.clear();
-        mouseX=popup==Popup.SETTINGS?-1:mx;mouseY=my;
+        mouseX=mx;mouseY=my;
         boolean active=n.getBoolean("active");
         String local=io.github.scsowo.pixelstrike.PixelStrike.BUILD;
         String remote=n.getString("serverBuild");
@@ -326,10 +338,9 @@ public class ArenaScreen extends MenuPage {
             for(int i=0;i<MatchSeats.COMPETITIVE && MatchSeats.number(first+i)<=limit(side);i++) seat(g,first+i,x,76+36*i);
         }
         g.fill(12,256,W-12,257,0xff30394b);
-        boolean settings=n.contains("csMovement",Tag.TAG_BYTE);
-        controls(g,active,settings?146:170);
-        mouseX=mx;
-        if(settings) personalSettings(g);
+        var settings=RoomPage.settings(n);
+        controls(g,active,settings==RoomPage.ROOM?170:146);
+        if(settings!=RoomPage.ROOM) gear(g,settings);
         if(!msg.isEmpty()) g.drawCenteredString(font,tr(msg),W/2,291,0xffd895);
         if(mismatch) {
             g.drawString(font,"CLIENT  "+font.plainSubstrByWidth(local,80),12,291,MUTED,false);
@@ -369,10 +380,10 @@ public class ArenaScreen extends MenuPage {
             buttonLabel(g,455,FOOTER,83,tr("surrenderNo"),ACCENT,false,()->voteSurrender(id,"no"));
         }
     }
-    private void personalSettings(GuiGraphics g) {
+    private void gear(GuiGraphics g,RoomPage settings) {
         int x=518,y=12;
-        boolean open=popup==Popup.SETTINGS,over=popup!=Popup.MUSIC && hover(x,y,20,20);
-        int bg=open?SELECTED:over?0xff443d60:0xff242e40,ink=over?WHITE:ACCENT;
+        boolean over=!musicOpen && hover(x,y,20,20);
+        int bg=over?0xff443d60:0xff242e40,ink=over?WHITE:ACCENT;
         g.fill(x,y,x+20,y+20,bg);
         g.fill(x+5,y+5,x+15,y+15,ink);
         g.fill(x+8,y+3,x+12,y+17,ink);
@@ -380,34 +391,42 @@ public class ArenaScreen extends MenuPage {
         for(int dx=4;dx<=13;dx+=9) for(int dy=4;dy<=13;dy+=9)
             g.fill(x+dx,y+dy,x+dx+3,y+dy+3,ink);
         g.fill(x+8,y+8,x+12,y+12,bg);
-        if(popup==Popup.MUSIC) return;
-        if(open) hits.clear();
-        hit(x,y,20,20,()->popup=open?Popup.NONE:Popup.SETTINGS);
-        if(!open) return;
+        if(!musicOpen) hit(x,y,20,20,()->showPage(settings));
+    }
 
-        boolean enabled=n.getBoolean("csMovement");
+    private void playerSettings(GuiGraphics g) {
+        boolean admin=page==RoomPage.ADMIN;
+        int x=admin?12:76,y=admin?52:99,w=admin?526:398,size=admin?24:32;
+        g.fill(x,y,x+w,y+size+16,0xff151f31);
+        g.fill(x,y,x+2,y+size+16,ACCENT);
+        MatchView.face(g,minecraft,minecraft.player.getUUID(),x+12,y+8,size);
+        var name=minecraft.player.getGameProfile().getName();
+        g.drawString(font,MapScreen.shorten(font,name,admin?139:330),x+size+22,y+size/2+4,WHITE,false);
+    }
+
+    private void movementButton() {
+        boolean admin=page==RoomPage.ADMIN;
         var label=Component.translatableWithFallback("pixelstrike.menu.csMovement","CS · %s",
                 Component.translatable("key.categories.movement"));
-        var state=Component.translatable(enabled?"pixelstrike.guns.on":"pixelstrike.guns.off");
-        g.pose().pushPose();
-        g.pose().translate(0,0,220);
-        g.fill(368,37,538,87,0xff090e18);
-        g.fill(368,37,538,39,ACCENT);
-        MatchView.face(g,minecraft,minecraft.player.getUUID(),376,42,16);
-        g.drawString(font,MapScreen.shorten(font,minecraft.player.getGameProfile().getName(),136),397,46,MUTED,false);
-        g.fill(370,61,536,85,hover(370,61,166,24)?0xff443d60:0xff242e40);
-        g.drawString(font,MapScreen.shorten(font,label.getString(),119-font.width(state)),376,69,WHITE,false);
-        g.drawString(font,state,501-font.width(state),69,enabled?ACCENT:MUTED,false);
-        g.fill(507,67,529,79,enabled?ACCENT:0xff566378);
-        int knob=enabled?519:509;
-        g.fill(knob,69,knob+8,77,enabled?0xff242e40:WHITE);
-        g.pose().popPose();
-        hit(370,61,166,24,()->request("csMovement",enabled?"0":"1"));
+        addRenderableWidget(new Button(admin?206:76,admin?52:151,admin?332:398,admin?40:48,label,
+                b->request("csMovement",n.getBoolean("csMovement")?"0":"1"),message->message.get()) {
+            @Override public void renderWidget(GuiGraphics g,int mx,int my,float partial) {
+                // The poll acknowledgement updates n without rebuilding the screen.
+                boolean enabled=n.getBoolean("csMovement");
+                var state=Component.translatable(enabled?"pixelstrike.guns.on":"pixelstrike.guns.off");
+                int x=getX(),right=x+getWidth(),mid=getY()+getHeight()/2;
+                g.fill(x,getY(),right,getY()+getHeight(),isHoveredOrFocused()?SELECTED:0xff243045);
+                g.drawString(font,MapScreen.shorten(font,label.getString(),getWidth()-76-font.width(state)),x+14,mid-4,WHITE,false);
+                g.drawString(font,state,right-50-font.width(state),mid-4,enabled?ACCENT:MUTED,false);
+                g.fill(right-40,mid-7,right-14,mid+7,enabled?ACCENT:0xff566378);
+                int knob=enabled?right-26:right-38;
+                g.fill(knob,mid-5,knob+10,mid+5,enabled?0xff242e40:WHITE);
+            }
+        });
     }
     private void controls(GuiGraphics g,boolean active,int headerWidth) {
         if(active && n.contains("surrenderId")) surrender(g);
         if(active && this instanceof ManagementScreen) chip(g,368,12,headerWidth,"stop",WARNING,()->request("stop",""));
-        else if(edit()) chip(g,368,12,headerWidth,"rules",ACCENT,()->page(true,false));
         else if(n.contains("voteNeed")) {
             int time=n.getInt("voteTime");
             var goal=RoomMaps.goal(n);
@@ -452,7 +471,7 @@ public class ArenaScreen extends MenuPage {
         if(musicWidth>0) musicPicker(g,musicX,musicWidth);
     }
     @Override public boolean mouseClicked(double mx,double my,int button) {
-        if(rules) return super.mouseClicked(mx,my,button);
+        if(page!=RoomPage.ROOM) return super.mouseClicked(mx,my,button);
         if(button==0) {
             mouseX=localX(mx); mouseY=localY(my);
             for(var hit:hits) if(hover(hit.x,hit.y,hit.w,hit.h)) {
@@ -460,13 +479,13 @@ public class ArenaScreen extends MenuPage {
                 hits.clear();
                 return true;
             }
-            if(popup!=Popup.NONE) {popup=Popup.NONE;hits.clear();return true;}
+            if(musicOpen) {musicOpen=false;hits.clear();return true;}
         }
         return false;
     }
     @Override public void onClose() {
-        if(popup!=Popup.NONE) {popup=Popup.NONE;hits.clear();return;}
-        if(rules) page(mapSettings,false); else super.onClose();
+        if(musicOpen) {musicOpen=false;hits.clear();return;}
+        if(page!=RoomPage.ROOM) showPage(page.back()); else super.onClose();
     }
     public boolean isPauseScreen() { return false; }
 }

@@ -53,7 +53,7 @@ final class ManagementScreen extends ArenaScreen {
         boolean changed=n.contains("corner")!=next.contains("corner") || Arrays.stream(Arena.KEYS)
                 .anyMatch(key->n.contains(key)!=next.contains(key));
         n=next;
-        if(mapSettings && changed) {
+        if(page==RoomPage.MAP && changed) {
             selectZone(zone);
             rebuildWidgets();
         }
@@ -62,23 +62,25 @@ final class ManagementScreen extends ArenaScreen {
     @Override protected void init() {
         super.init();
         openingProfiles=false;
-        if(!rules || !edit()) return;
-        button(458,11,80,tr("spawn_back"),this::onClose);
-        if(mapSettings) {
+        if(!page.managing() || !edit()) return;
+        if(page==RoomPage.MAP) {
             mapControls();
             return;
         }
+        int top=managementTop();
         if(n.contains("tLimit")) {
-            addRenderableWidget(new Capacity(0,78));
-            addRenderableWidget(new Capacity(1,111));
+            addRenderableWidget(new Capacity(0,top+25));
+            addRenderableWidget(new Capacity(1,top+55));
         }
         int side="CT".equals(n.getString("team"))?1:0;
-        tool(152,map,tr("mapSettings"),()->page(true,true));
-        tool(200,gun,tr("loadout"),()->PersonalScreen.load(side*30,""));
+        int y=top+91,h=(288-y)/2;
+        action(12,y,260,h,map,tr("mapSettings"),0,()->showPage(RoomPage.MAP));
+        action(278,y,260,h,gun,Component.translatableWithFallback("pixelstrike.menu.inventoryManagement",
+                "%s · %s",tr("loadout"),GunEditor.text("edit")),0,()->PersonalScreen.load(side*30,""));
         boolean profiles=n.contains("profileRevision");
-        action(12,248,profiles?260:526,40,bots,GunEditor.text("botPool"),0,()->PersonalScreen.request("botPool",side*2,""))
+        action(12,y+h+6,profiles?260:526,h,bots,GunEditor.text("botPool"),0,()->PersonalScreen.request("botPool",side*2,""))
                 .active=n.getBoolean("botPools");
-        if(profiles) action(278,248,260,40,new ItemStack(Items.NAME_TAG),tr("aiProfiles"),0,()->{
+        if(profiles) action(278,y+h+6,260,h,new ItemStack(Items.NAME_TAG),tr("aiProfiles"),0,()->{
             openingProfiles=true;
             request("aiProfiles","");
         });
@@ -138,9 +140,7 @@ final class ManagementScreen extends ArenaScreen {
         }
     }
 
-    private Button tool(int row,ItemStack icon,Component caption,Runnable click) {
-        return action(12,row,526,40,icon,caption,0,click);
-    }
+    private int managementTop() {return RoomPage.movement(n)?104:54;}
 
     private void mapControls() {
         if(slot==0) {
@@ -263,7 +263,7 @@ final class ManagementScreen extends ArenaScreen {
     }
 
     @Override public boolean keyPressed(int key,int scan,int mods) {
-        if(mapSettings && slot!=0 && !name.isFocused() && ArenaKeys.MENU.matches(key,scan)) {
+        if(page==RoomPage.MAP && slot!=0 && !name.isFocused() && ArenaKeys.MENU.matches(key,scan)) {
             if(points!=null) points.walk();
             else ZonePreview.walk(this);
             return true;
@@ -280,13 +280,15 @@ final class ManagementScreen extends ArenaScreen {
     }
 
     @Override void renderPage(GuiGraphics g,int mx,int my,float partial) {
-        if(!rules) {super.renderPage(g,mx,my,partial);return;}
-        heading(g,tr(mapSettings?"mapSettings":"rules"));
-        if(mapSettings) drawMap(g,mx,my);
-        else {
-            g.fill(12,50,538,140,0xff111c2c);
-            g.drawString(font,tr("capacity"),24,59,MUTED,false);
-            g.drawString(font,tr(casual()?"casual":"competitive"),154,16,ACCENT,false);
+        if(page==RoomPage.MAP) {
+            heading(g,tr("mapSettings"));
+            drawMap(g,mx,my);
+        } else if(page==RoomPage.ADMIN) {
+            int top=managementTop();
+            g.drawString(font,title,12,top,ACCENT,false);
+            var limits=tr(casual()?"casual":"competitive").copy().append("  ·  ").append(tr("capacity"));
+            g.drawString(font,limits,538-font.width(limits),top,MUTED,false);
+            g.fill(12,top+16,538,top+83,0xff111c2c);
         }
         super.renderPage(g,mx,my,partial);
     }

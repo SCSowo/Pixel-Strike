@@ -41,7 +41,7 @@ final class SpawnPanel {
     }
 
     boolean valid(CompoundTag n) {
-        return parent.mapSettings && parent.edit() && n.getBoolean("editSpawns")
+        return parent.page==RoomPage.MAP && parent.edit() && n.getBoolean("editSpawns")
                 && n.getInt("slot")==parent.slot && world==Minecraft.getInstance().level;
     }
 
