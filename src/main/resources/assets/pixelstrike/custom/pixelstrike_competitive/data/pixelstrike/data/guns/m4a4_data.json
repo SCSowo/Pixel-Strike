@@ -57,6 +57,6 @@
       {"time": 0.52, "value": [0, 0]}
     ]
   },
-  "inaccuracy": {"stand": 0.26, "move": 10, "sneak": 0.18, "lie": 0.15, "aim": 0.12},
+  "inaccuracy": {"stand": 0.26, "move": 11, "sneak": 0.18, "lie": 0.15, "aim": 0.12},
   "allow_attachment_types": []
 }
