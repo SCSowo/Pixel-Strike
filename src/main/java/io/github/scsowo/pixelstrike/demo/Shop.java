@@ -180,6 +180,11 @@ public final class Shop {
         if(product!=null) products.add(product);
     }
 
+    private static void addRifle(String id) {
+        var rules=CompetitiveGuns.get(id).rules();
+        add("rifles",id,rules.price(),rules.team());
+    }
+
     static Optional<?> gunIndex(ResourceLocation id) throws ReflectiveOperationException {
         if(id==null) return Optional.empty();
         var api=Class.forName("com.tacz.guns.api.TimelessAPI");
@@ -281,10 +286,8 @@ public final class Shop {
             add("smgs","ump45",1200,"");
             add("smgs","hk_mp5a5",1500,"");
             add("smgs","p90",2350,"");
-            for(String id:List.of(CompetitiveGuns.AK,CompetitiveGuns.M4)) {
-                var rules=CompetitiveGuns.get(id).rules();
-                add("rifles",id,rules.price(),rules.team());
-            }
+            addRifle(CompetitiveGuns.AK);
+            addRifle(CompetitiveGuns.M4);
             add("rifles","aug",3300,"CT");
             add("rifles","ai_awp",4750,"");
             add("pistols","p320",350,"");
@@ -303,6 +306,8 @@ public final class Shop {
             add("rifles","fn_fal",2950,"T");
             add("rifles","scar_h",3400,"");
             add("rifles","qbz_191",2800,"");
+            // Append to the reserve pool without displacing the five default CT rifles.
+            addRifle(CompetitiveGuns.M4A4);
             var files=level.getServer().getResourceManager().listResources("pixelstrike/guns",id->id.getPath().endsWith(".json"));
             for(var path:new TreeSet<>(files.keySet())) {
                 try(var reader=files.get(path).openAsReader()) {

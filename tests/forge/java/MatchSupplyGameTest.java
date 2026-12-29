@@ -37,7 +37,7 @@ public final class MatchSupplyGameTest {
         boolean installed=net.minecraftforge.fml.ModList.get().isLoaded("tacz");
         try {
             Shop.beginHalf(level,java.util.Set.of());
-            for(String id:new String[]{"tacz:ak47","tacz:m4a1",CompetitiveGuns.AK,CompetitiveGuns.M4}) {
+            for(String id:new String[]{"tacz:ak47","tacz:m4a1",CompetitiveGuns.AK,CompetitiveGuns.M4,CompetitiveGuns.M4A4}) {
                 var tag=new CompoundTag();
                 Shop.putIcon(tag,"",id,null);
                 var stack=ItemStack.of(tag.getCompound("icon"));
@@ -53,7 +53,7 @@ public final class MatchSupplyGameTest {
                     h.assertTrue("pixelstrike:m4a1_s_stock".equals(stock.getString("AttachmentId")),id+" stock");
                     var muzzle=n.getCompound("AttachmentMUZZLE").getCompound("tag");
                     h.assertTrue("pixelstrike:m4a1_s_suppressor".equals(muzzle.getString("AttachmentId")),id+" muzzle");
-                } else h.assertTrue(!n.contains("AttachmentSTOCK"),id+" unexpected stock");
+                } else h.assertTrue(!n.contains("AttachmentSTOCK") && !n.contains("AttachmentMUZZLE"),id+" unexpected attachments");
                 h.assertTrue(n.getInt("GunCurrentAmmoCount")+1==rifle.supply().size()
                         && n.getBoolean("HasBulletInBarrel") && n.getInt("DummyAmmo")==rifle.supply().reserve(),id+" ammo");
                 // A visible built-in muzzle alone is insufficient. Check TaCZ's effective sound flag.
@@ -64,6 +64,11 @@ public final class MatchSupplyGameTest {
                 type.getMethod("eval",ItemStack.class,data.getClass()).invoke(cache,stack,data);
                 var silence=(it.unimi.dsi.fastutil.Pair<?,?>)type.getMethod("getCache",String.class).invoke(cache,"silence");
                 h.assertTrue(Boolean.valueOf(id.equals(CompetitiveGuns.M4)).equals(silence.right()),id+" suppressor");
+                if(id.equals(CompetitiveGuns.M4) || id.equals(CompetitiveGuns.M4A4)) {
+                    var weightKey=Class.forName("com.tacz.guns.resource.modifier.custom.WeightModifier").getField("ID").get(null);
+                    float weight=(Float)type.getMethod("getCache",String.class).invoke(cache,weightKey);
+                    h.assertTrue(Math.abs(weight-3.25f)<.001f,id+" equipped weight "+weight);
+                }
             }
         } finally {
             Shop.clear(level);
@@ -81,7 +86,7 @@ public final class MatchSupplyGameTest {
             var state=operator.getMethod("getDataHolder").invoke(shooter);
             var aiming=state.getClass().getField("isAiming");
             var gun=BuiltInRegistries.ITEM.get(ResourceLocation.tryParse("tacz:modern_kinetic_gun"));
-            for(String id:new String[]{"tacz:aug",CompetitiveGuns.AK,"tacz:m4a1",CompetitiveGuns.M4,"tacz:ak47"}) {
+            for(String id:new String[]{"tacz:aug",CompetitiveGuns.AK,"tacz:m4a1",CompetitiveGuns.M4,"tacz:ak47",CompetitiveGuns.M4A4}) {
                 var stack=new ItemStack(gun);
                 stack.getOrCreateTag().putString("GunId",id);
                 shooter.getInventory().setItem(0,stack);
@@ -104,6 +109,7 @@ public final class MatchSupplyGameTest {
             check(h,item.get(),"tacz:m4a1",30,false);
             check(h,item.get(),"pixelstrike:ak47",30,false);
             check(h,item.get(),"pixelstrike:m4a1_s",20,false);
+            check(h,item.get(),"pixelstrike:m4a4",30,false);
             check(h,item.get(),"tacz:ai_awp",5,false);
         }
         h.succeed();

@@ -329,6 +329,7 @@ public final class Guards {
         String key=stack.hasTag()?stack.getTag().getString("GunId"):"";
         if(key.isEmpty()) key=String.valueOf(net.minecraftforge.registries.ForgeRegistries.ITEMS.getKey(stack.getItem()));
         String s=key.toLowerCase(java.util.Locale.ROOT);
+        if(CompetitiveGuns.isBuiltInRifle(s)) return BotTactics.GunKind.RIFLE;
         if(s.contains("awp")||s.contains("m700")||s.contains("kar98")||s.contains("scout")||s.contains("ssg")||s.contains("svd")||s.contains("sniper"))
             return BotTactics.GunKind.SNIPER;
         if(s.contains("m870")||s.contains("m1014")||s.contains("saiga")||s.contains("spas")||s.contains("ksg")||s.contains("shotgun")||s.contains("nova"))

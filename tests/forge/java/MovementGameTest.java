@@ -59,7 +59,7 @@ public final class MovementGameTest {
         var shot=new Shot(level);
         try {
             h.assertFalse(RoundDemo.participant(p),"practice must not require a match");
-            for(String id:List.of(CompetitiveGuns.AK,CompetitiveGuns.M4)) {
+            for(String id:List.of(CompetitiveGuns.AK,CompetitiveGuns.M4,CompetitiveGuns.M4A4)) {
                 var gun=new ItemStack(Items.STICK);
                 gun.getOrCreateTag().putString("GunId",id);
                 p.getInventory().setItem(0,gun);
@@ -81,7 +81,7 @@ public final class MovementGameTest {
                 MatchMovement.shoot(p,gun,shot,20,0,2,3);
                 h.assertTrue(shot.pitch==2 && shot.yaw==3,"holstered burst was retained");
             }
-            for(String id:List.of("tacz:ak47","tacz:m4a1","cs2_wt:ak47")) {
+            for(String id:List.of("tacz:ak47","tacz:m4a1","cs2_wt:ak47","tacz:m4a4","cs2_wt:m4a4")) {
                 var gun=new ItemStack(Items.STICK);
                 gun.getOrCreateTag().putString("GunId",id);
                 h.assertFalse(MatchMovement.shoot(p,gun,shot,20,0,0,0),"unexpected takeover "+id);

@@ -25,7 +25,7 @@ public final class CompetitiveGunsTest {
             assert header.length==44 : name;
             assert new String(header,0,4,StandardCharsets.US_ASCII).equals("OggS");
             assert new String(header,29,6,StandardCharsets.US_ASCII).equals("vorbis");
-            boolean stereo=name.equals("ak47_fire_stereo");
+            boolean stereo=name.endsWith("_fire_stereo");
             assert header[39]==(stereo?2:1) : name+" channel count";
             if(stereo || name.endsWith("_fire")) {
                 int rate=java.nio.ByteBuffer.wrap(header).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt(40);
@@ -50,7 +50,7 @@ public final class CompetitiveGunsTest {
         }
     }
 
-    static void akCube(JsonObject box,BufferedImage atlas) {
+    static void modelCube(JsonObject box,BufferedImage atlas) {
         // Sloped pieces may rotate and have fractional dimensions. Only UVs use whole pixels.
         for(String key:new String[]{"origin","size","pivot","rotation"}) {
             if(!box.has("rotation") && (key.equals("pivot") || key.equals("rotation"))) continue;
@@ -73,11 +73,11 @@ public final class CompetitiveGunsTest {
             assert x>=0 && w>0 && x<=atlas.getWidth()-w : face;
             assert y>=0 && h>0 && y<=atlas.getHeight()-h : face;
             for(int j=y;j<y+h;j++) for(int i=x;i<x+w;i++)
-                assert (atlas.getRGB(i,j)>>>24)==255 : "Unpainted AK texel at "+i+","+j;
+                assert (atlas.getRGB(i,j)>>>24)==255 : "Unpainted texel at "+i+","+j;
         }
     }
 
-    static void akModel(JsonObject display,JsonObject actions) throws Exception {
+    static void rifleModel(String id,JsonObject display,JsonObject actions) throws Exception {
         var slot=texture(display,"slot");
         var hud=texture(display,"hud");
         assert slot.getWidth()==64 && slot.getHeight()==64;
@@ -106,7 +106,7 @@ public final class CompetitiveGunsTest {
             var visible=new HashSet<String>();
             for(var bone:bones.values()) {
                 if(!bone.has("cubes") || bone.getAsJsonArray("cubes").isEmpty()) continue;
-                for(var cube:bone.getAsJsonArray("cubes")) akCube(cube.getAsJsonObject(),atlas);
+                for(var cube:bone.getAsJsonArray("cubes")) modelCube(cube.getAsJsonObject(),atlas);
                 while(visible.add(bone.get("name").getAsString()) && bone.has("parent"))
                     bone=bones.get(bone.get("parent").getAsString());
             }
@@ -117,7 +117,7 @@ public final class CompetitiveGunsTest {
             for(var action:actions.entrySet())
                 for(String name:action.getValue().getAsJsonObject().getAsJsonObject("bones").keySet())
                     assert bones.containsKey(name) : action.getKey()+" missing "+name;
-            assert visible.contains("bolt") && visible.contains("mag_and_bullet");
+            assert visible.contains(AK.equals(id)?"bolt":"m4a1_bolt") && visible.contains("mag_and_bullet");
         }
     }
 
@@ -125,7 +125,7 @@ public final class CompetitiveGunsTest {
         var sounds=display.getAsJsonObject("sounds");
         assert !sounds.has("draw") : "TaCZ plays this slot immediately";
         assert display.getAsJsonArray("preload_sounds").contains(new com.google.gson.JsonPrimitive("draw_charge"));
-        boolean m4=M4.equals(id);
+        boolean m4=!AK.equals(id);
         var cues=action.getAsJsonObject("sound_effects").entrySet().iterator();
         if(m4) {
             var raise=cues.next();
@@ -143,7 +143,7 @@ public final class CompetitiveGunsTest {
 
         float start=Float.parseFloat(cue.getKey());
         float ready=data.get("draw_time").getAsFloat();
-        assert ready<action.get("animation_length").getAsFloat();
+        assert start>0 && start<ready && ready<action.get("animation_length").getAsFloat();
         var bones=action.getAsJsonObject("bones");
         var bolt=bones.getAsJsonObject(m4?"m4a1_pull":"bolt").getAsJsonObject("position");
         var rest=bolt.get("0.0");
@@ -176,14 +176,14 @@ public final class CompetitiveGunsTest {
         assert display.get("animation").getAsString().equals(id);
         assert display.get("iron_zoom").getAsFloat()==1;
         var sounds=display.getAsJsonObject("sounds");
-        sound(name+(AK.equals(id)?"_fire_stereo":"_fire"),sounds.get("shoot").getAsString());
+        sound(name+(M4.equals(id)?"_fire":"_fire_stereo"),sounds.get("shoot").getAsString());
         sound(name+"_fire",sounds.get("shoot_3p").getAsString());
         if(M4.equals(id)) {
             assert sounds.get("shoot").equals(sounds.get("silence"));
             assert sounds.get("silence").equals(sounds.get("silence_3p"));
-        }
+        } else assert !sounds.has("silence") && !sounds.has("silence_3p");
         var actions=json("assets/pixelstrike/animations/"+name+".animation.json").getAsJsonObject("animations");
-        if(AK.equals(id)) akModel(display,actions);
+        if(!M4.equals(id)) rifleModel(id,display,actions);
         // TaCZ supplies rifle defaults for missing clips. Keep these additive tracks neutral.
         assert !data.get("can_slide").getAsBoolean();
         for(String key:new String[]{"run_start","run","run_hold","run_end"}) {
@@ -196,9 +196,21 @@ public final class CompetitiveGunsTest {
         draw(id,name,display,data,actions.getAsJsonObject("draw"));
         var idle=actions.getAsJsonObject("static_idle").getAsJsonObject("bones");
         // The M4 handguard pivots below the barrel. Scaling it moves the bore off axis.
-        if(M4.equals(id)) assert !idle.has("handguard_default");
+        if(!AK.equals(id)) assert !idle.has("handguard_default");
         for(String key:new String[]{"draw","put_away","shoot","inspect","inspect_empty","reload_empty","reload_tactical"}) {
             var action=actions.getAsJsonObject(key);
+            if(M4A4.equals(id) && key.startsWith("inspect")) {
+                var cues=action.getAsJsonObject("sound_effects");
+                assert cues!=null && cues.size()==3 : name+" "+key+" sounds";
+                float previous=-1;
+                int clip=0;
+                for(var cue:cues.entrySet()) {
+                    float time=Float.parseFloat(cue.getKey());
+                    assert time>previous && time<action.get("animation_length").getAsFloat();
+                    previous=time;
+                    sound(name+"_inspect"+(++clip),cue.getValue().getAsJsonObject().get("effect").getAsString());
+                }
+            }
             var bones=action.getAsJsonObject("bones");
             assert !bones.has("camera");
             String end=action.get("animation_length").getAsString();
@@ -233,7 +245,7 @@ public final class CompetitiveGunsTest {
             assert feed>0 && feed<length;
             var bones=reload.getAsJsonObject("bones");
             // No loose magazine or open bolt once the game has credited the new rounds.
-            for(String part:new String[]{"mag_and_bullet", M4.equals(id)?"m4a1_bolt":"bolt"}) {
+            for(String part:new String[]{"mag_and_bullet", AK.equals(id)?"bolt":"m4a1_bolt"}) {
                 if(!bones.has(part)) continue;
                 var track=bones.getAsJsonObject(part).getAsJsonObject("position");
                 var rest=JsonParser.parseString("[0,0,0]");
@@ -261,7 +273,7 @@ public final class CompetitiveGunsTest {
                 previous=time;
                 sound(name+"_"+part,entry.getValue().getAsJsonObject().get("effect").getAsString());
                 if(part.equals("magout")) assert Math.abs(released-time)<.033f : name+" magazine release";
-                if(part.equals("magin")) assert Math.abs(seated-time-(M4.equals(id)?.420f:.335f))<.033f : name+" magazine click";
+                if(part.equals("magin")) assert Math.abs(seated-time-(AK.equals(id)?.335f:.420f))<.033f : name+" magazine click";
             }
             assert !cues.hasNext();
             if(AK.equals(id)) {
@@ -322,12 +334,24 @@ public final class CompetitiveGunsTest {
                 var allowed=JsonParser.parseReader(new InputStreamReader(in,StandardCharsets.UTF_8)).getAsJsonArray();
                 assert allowed.size()==2 && allowed.contains(muzzle) && allowed.contains(stock);
             }
+        } else {
+            assert !data.has("builtin_attachments") && data.getAsJsonArray("allow_attachment_types").isEmpty();
+        }
+        if(M4A4.equals(id)) {
+            var a1=json("data/pixelstrike/data/guns/m4a1_s_data.json");
+            for(String key:new String[]{"ammo","movement_speed","fire_mode","sprint_time"})
+                assert data.get(key).equals(a1.get(key)) : key;
+            // Account for the A1-S factory suppressor when matching the TaCZ weight penalty.
+            assert data.get("weight").getAsFloat()==a1.get("weight").getAsFloat()+.35f;
+            var bullet=data.getAsJsonObject("bullet");
+            assert bullet.get("damage").getAsFloat()==6.6f;
+            assert bullet.getAsJsonObject("extra_damage").get("head_shot_multiplier").getAsFloat()==4;
         }
         var rifle=get(id);
         var b=rifle.rules();
         assert b.team().equals(team) && b.price()==price && Wallet.reward(id)==300;
         assert KitRules.supply(id).equals(new KitRules.Supply(mag,reserve));
-        assert rifle.ticksPerShot()==2 && b.recoveryTicks()>rifle.ticksPerShot();
+        assert rifle.ticksPerShot()==(M4A4.equals(id)?1.8f:2f) && b.recoveryTicks()>rifle.ticksPerShot();
         float rest=rifle.stand(),run=rifle.moving();
         var shots=new RifleAccuracy();
         // ADS and a stale TaCZ MOVE classification must not override real displacement.
@@ -366,7 +390,7 @@ public final class CompetitiveGunsTest {
         for(int i=0;i<size;i++) {
             tick+=i%2==0?1:3;
             float s=still.fire(rifle,rifle.stand(),tick,0,.24,true,20);
-            float r=moving.fire(rifle,0,100+2*i,.24,.24,true,20);
+            float r=moving.fire(rifle,0,100+Math.round(i*rifle.ticksPerShot()),.24,.24,true,20);
             assert still.offset().equals(path.get(i)) && moving.offset().equals(still.offset());
             assert camera.predict(id,tick).equals(path.get(Math.min(i+1,size-1)));
             assert r>s && r>=rifle.moving();
@@ -375,6 +399,9 @@ public final class CompetitiveGunsTest {
         if(AK.equals(id)) {
             assert path.get(6).right()<0 && path.get(13).right()>4;
             assert path.get(18).right()<-2 && path.get(25).up()>11 && path.get(29).right()>3;
+        } else if(M4A4.equals(id)) {
+            assert path.get(9).right()<-1.8f && path.get(18).right()>4;
+            assert path.get(29).right()<0 && path.get(29).up()>9;
         } else {
             assert path.get(8).right()<-1 && path.get(17).right()>3;
             assert path.stream().allMatch(k->k.up()<=6.1f);
@@ -399,14 +426,22 @@ public final class CompetitiveGunsTest {
         assert json("gunpack.meta.json").get("namespace").getAsString().equals("pixelstrike");
         rifle(AK,"T",2700,30,90);
         rifle(M4,"CT",2900,20,80);
+        rifle(M4A4,"CT",2900,30,120);
         spray(AK);
         spray(M4);
+        spray(M4A4);
+        assert get(M4A4).rules().hearing()==get(AK).rules().hearing();
+        assert get(M4A4).rules().stopFraction()==get(M4).rules().stopFraction();
+        assert get(M4).moving()<get(M4A4).moving() && get(M4A4).moving()<get(AK).moving();
+        assert get(M4).rules().burstStep()<get(M4A4).rules().burstStep()
+                && get(M4A4).rules().burstStep()<get(AK).rules().burstStep();
         assert get(M4).rules().hearing()<get(AK).rules().hearing();
         assert get(M4).rules().burstStep()<get(AK).rules().burstStep();
         assert migrate("ak47").equals(AK) && migrate("tacz:ak47").equals(AK);
         assert migrate("m4a1").equals(M4) && migrate("tacz:m4a1").equals(M4);
         assert !isBuiltInRifle("tacz:ak47") && !isBuiltInRifle("tacz:m4a1");
-        for(String key:new String[]{"cs2_wt:ak47","cs2_wt:m4a1","addon:ak47","other:m4a1","ak47_gold","m4a1_s","tacz:aug"}) {
+        for(String key:new String[]{"cs2_wt:ak47","cs2_wt:m4a1","addon:ak47","other:m4a1","ak47_gold","m4a1_s","tacz:aug",
+                "m4a4","tacz:m4a4","cs2_wt:m4a4","addon:m4a4"}) {
             assert migrate(key).equals(key) && get(key)==null;
             assert !isBuiltInRifle(key);
         }
