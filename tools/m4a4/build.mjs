@@ -220,7 +220,7 @@ function rifle(lod) {
     const step=lod ? 30 : 15;
     const faceWidth=2*.753*Math.tan(step*deg/2);
     for (let a=-60;a<=120;a+=step) {
-        const m=Math.abs(a)<=45 ? 'steel' : a>90 ? 'plate' : 'well';
+        const m=Math.abs(a)===45 ? 'edge' : Math.abs(a)<45 ? 'steel' : a>90 ? 'plate' : 'well';
         radial(m,a,.354,-3.602,faceWidth,.798,10.244-(a+60)/step*.003);
     }
     for (let a=-120;a<-60;a+=step) {
@@ -309,7 +309,8 @@ function rifle(lod) {
 
     // The barrel is visible through the diagonal openings between the four rails.
     bone('handguard_default',[0,9.55,-13.812]);
-    tube('dark',9.55,-18.459,-9.738,.408);
+    const barrelRadius=.435;
+    tube('dark',9.55,-18.459,-9.738,barrelRadius);
     tube('plate',9.55,-9.822,-8.502,1.026,0,8);
     if (!lod) {
         for (let i=0;i<16;i++) radial('well',i*22.5,1.04,-9.163,.249,.078,1.151);
@@ -366,7 +367,7 @@ function rifle(lod) {
 
     // Open triangular sight, sling loop and a short, slotted flash hider.
     bone('front_post',[0,9.55,-20.73]);
-    tube('blue',9.55,-23.181,-18.253,.371);
+    tube('blue',9.55,-23.181,-18.253,barrelRadius,0,6);
     tube('steel',9.55,-21.453,-20.572,.513);
     beam('blue',0,-21.198,9.764,-20.552,11.682,.424,.404);
     for (const s of sides) box('well',s*.223,10.651,-20.893,.123,1.856,.382,-18.6,s*3.8);

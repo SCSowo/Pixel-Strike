@@ -7,10 +7,15 @@ const output = new URL('../../src/main/resources/assets/pixelstrike/custom/pixel
 const deg = Math.PI / 180;
 const rounded = values => values.map(n => +n.toFixed(5));
 const both = [-1, 1];
-// Keep the slim furniture and dust cover. Only the lower receiver regains half a texel.
+// Keep the slim cover. Lower sections gain a quarter texel on each side,
+// translating the raised details without stretching them.
 const receiverWidth = 1.56;
 const bodyScale = (receiverWidth - 1/density) / receiverWidth;
-const shoulder = .25/density;
+const halfGain = .25/density;
+const wider = width => width + 2*halfGain/bodyScale;
+const outward = x => x + Math.sign(x)*halfGain/bodyScale;
+// The receiver already had a quarter-texel shoulder on each side.
+const shoulder = .25/density + halfGain;
 const halfBody = receiverWidth*bodyScale/2 + shoulder;
 const side = x => x + Math.sign(x)*shoulder/bodyScale;
 
@@ -80,36 +85,36 @@ function rifle(lod) {
 
     // A scooped wrist, long sloping toe and a bevel that catches the light along the comb.
     bone('walnut_stock',[0,8,9.46]);
-    box('walnut',0,7.57,14.96,1.32,1.13,11);
-    beam('walnut',0,9.49,8.4,12.5,7.91,1.33,.59);
-    beam('walnut',0,12.12,7.85,13.61,8.42,1.34,.65);
-    box('walnut',0,8.11,16.98,1.38,1.22,6.94);
-    beam('toe',0,10.04,7.76,20.29,5.59,1.335,1.28);
-    beam('walnut',0,13.35,7.39,20.31,6.12,1.35,1.06);
-    box('walnut',0,6.95,18.35,1.36,1.09,4.14);
-    box('plate',0,6.832,20.522,1.42,3.753,.26);
+    box('walnut',0,7.57,14.96,wider(1.32),1.13,11);
+    beam('walnut',0,9.49,8.4,12.5,7.91,wider(1.33),.59);
+    beam('walnut',0,12.12,7.85,13.61,8.42,wider(1.34),.65);
+    box('walnut',0,8.11,16.98,wider(1.38),1.22,6.94);
+    beam('toe',0,10.04,7.76,20.29,5.59,wider(1.335),1.28);
+    beam('walnut',0,13.35,7.39,20.31,6.12,wider(1.35),1.06);
+    box('walnut',0,6.95,18.35,wider(1.36),1.09,4.14);
+    box('plate',0,6.832,20.522,wider(1.42),3.753,.26);
     if (!lod) {
-        box('comb',0,8.659,16.98,1.065,.346,6.9);
+        box('comb',0,8.659,16.98,wider(1.065),.346,6.9);
         for (const s of both) {
-            box('honey',s*.58,8.689,16.98,.325,.182,6.88,0,s*45);
-            box('edge',s*.493,5.244,18.98,.07,.315,.1);
+            box('honey',outward(s*.58),8.689,16.98,.325,.182,6.88,0,s*45);
+            box('edge',outward(s*.493),5.244,18.98,.07,.315,.1);
         }
-        box('dark',0,5.106,18.98,1.04,.09,.1);
+        box('dark',0,5.106,18.98,wider(1.04),.09,.1);
         box('blue',0,8.565,10.44,.61,.16,1.93,-8);
         for (const y of [5.51,8.13]) box('pin',0,y,20.656,.23,.23,.06,0,45);
     }
 
     bone('bakelite_grip',[0,7.16,6.91]);
-    box('dark',0,7.226,7.1,1.24,.21,2.67);
-    box('resin',0,6.938,7.14,1.22,.6,2.56);
-    box('resin',0,5.34,7.74,1.15,3.53,1.97,22.5);
-    box('resin',0,3.808,8.374,1.19,.51,2.12,22.5);
+    box('dark',0,7.226,7.1,wider(1.24),.21,2.67);
+    box('resin',0,6.938,7.14,wider(1.22),.6,2.56);
+    box('resin',0,5.34,7.74,wider(1.15),3.53,1.97,22.5);
+    box('resin',0,3.808,8.374,wider(1.19),.51,2.12,22.5);
     if (!lod) {
         for (const s of both) {
-            box('check',s*.574,5.34,7.78,.05,2.68,1.37,22.5);
-            pin(s*.594,6.88,7.36,.088);
+            box('check',outward(s*.574),5.34,7.78,.05,2.68,1.37,22.5);
+            pin(outward(s*.594),6.88,7.36,.088);
         }
-        box('dark',0,3.568,8.46,.84,.12,1.61,22.5);
+        box('dark',0,3.568,8.46,wider(.84),.12,1.61,22.5);
     }
 
     // The two shoulders taper back into the original cover at y=9.
@@ -117,8 +122,8 @@ function rifle(lod) {
     solid('blue',0,8.125-shoulder/2,3.47,2*halfBody,1.75-shoulder,12.32);
     box('blue',0,8.87,3.47,receiverWidth,.26,12.316);
     for (const s of both) {
-        const inset=shoulder/2+.08/Math.SQRT2;
-        solid('steel',s*(halfBody-inset),9-inset,3.47,shoulder*Math.SQRT2,.16,12.314,0,s*45);
+        const thickness=.2, inset=shoulder/2+thickness/(2*Math.SQRT2);
+        solid('steel',s*(halfBody-inset),9-inset,3.47,shoulder*Math.SQRT2,thickness,12.314,0,s*45);
     }
     box('seam',0,9.034,3.383,1.581,.213,12.084);
     box('cap',0,9.338,3.2085,1.653,.475,11.589);
@@ -181,27 +186,27 @@ function rifle(lod) {
     }
 
     bone('trigger_group',[0,7.2,4.4]);
-    box('blue',0,6.87,3.407,.747,.931,.773);
-    box('steel',0,6.109,4.85,.49,.113,1.996);
-    beam('steel',0,3.681,6.552,3.91,6.109,.494,.12);
-    beam('steel',0,5.761,6.109,6.12,6.394,.493,.127);
-    box('steel',0,6.763,6.094,.491,.875,.13);
+    box('blue',0,6.87,3.407,wider(.747),.931,.773);
+    box('steel',0,6.109,4.85,wider(.49),.113,1.996);
+    beam('steel',0,3.681,6.552,3.91,6.109,wider(.494),.12);
+    beam('steel',0,5.761,6.109,6.12,6.394,wider(.493),.127);
+    box('steel',0,6.763,6.094,wider(.491),.875,.13);
     beam('dark',0,4.9,7.351,5.25,6.796,.242,.205);
     beam('edge',0,5.25,6.821,5.1,6.472,.234,.134);
     if (!lod) {
         beam('edge',0,5.143,6.519,4.908,6.384,.225,.096);
-        for (const s of both) pin(s*.38,6.777,3.39,.107);
+        for (const s of both) pin(outward(s*.38),6.777,3.39,.107);
     }
     bone('magrelease',[0,6.79,3.281]);
-    box('steel',0,6.312,3.251,.374,1.042,.141,-11);
-    box('edge',0,5.842,3.121,.536,.124,.294);
+    box('steel',0,6.312,3.251,wider(.374),1.042,.141,-11);
+    box('edge',0,5.842,3.121,wider(.536),.124,.294);
 
     // Pressed curved magazine. Each rib follows the same arc as the shell.
     bone('mag_and_bullet',[0,6.9,1.5]);
     bone('magazine',[0,6.9,1.5],'mag_and_bullet');
     bone('mag_standard',[0,6.9,1.5],'magazine');
-    box('mag',0,7.48,1.397,1.173,1.17,2.718);
-    box('dark',0,7.02,1.385,1.315,.285,2.916);
+    box('mag',0,7.48,1.397,wider(1.173),1.17,2.718);
+    box('dark',0,7.02,1.385,wider(1.315),.285,2.916);
     // Use three planes and a common mitre for the shell, pressings and lip.
     // A strip displaced along the local Z axis meets its neighbour further down.
     const bends=[0,22.5,45], lengths=[1.42,3.18,2.78];
@@ -214,8 +219,8 @@ function rifle(lod) {
             const start=i===0?0:-extra;
             const stop=lengths[i]+(i===2?0:extra);
             const centre=(start+stop)/2;
-            box(m,x,y-centre*cos-offset*sin,z-centre*sin+offset*cos,
-                width+i*.002,stop-start+.008,depth,-pitch);
+            box(m,outward(x),y-centre*cos-offset*sin,z-centre*sin+offset*cos,
+                (x===0 ? wider(width) : width)+i*.002,stop-start+.008,depth,-pitch);
         }
         segment('mag',0,0,1.227,2.641);
         if (!lod) {
@@ -230,13 +235,13 @@ function rifle(lod) {
         y-=cos*lengths[i];
         z-=sin*lengths[i];
     }
-    box('dark',0,y,z,1.416,.385,2.79,-45);
-    box('rib',0,y-.106,z-.106,1.449,.14,2.82,-45);
+    box('dark',0,y,z,wider(1.416),.385,2.79,-45);
+    box('rib',0,y-.106,z-.106,wider(1.449),.14,2.82,-45);
     if (!lod) {
-        box('steel',0,y-.155,z-.155,.987,.077,2.02,-45);
+        box('steel',0,y-.155,z-.155,wider(.987),.077,2.02,-45);
         for (const s of both) {
-            box('rim',s*.68,y+.314,z+.314,.101,.155,2.472,-45);
-            box('blue',s*.549,8.048,1.37,.17,.294,2.427);
+            box('rim',outward(s*.68),y+.314,z+.314,.101,.155,2.472,-45);
+            box('blue',outward(s*.549),8.048,1.37,.17,.294,2.427);
         }
         bone('bullet_in_mag',[0,8.11,1.48],'magazine');
         tube('brass',8.08,.778,2.56,.224,.208);
@@ -246,35 +251,35 @@ function rifle(lod) {
 
     // Spine and upper wood are separate so that the vent slots read from either side.
     bone('handguard2',[0,8.55,-6.15]);
-    box('wood',0,8.298,-6.235,1.84,1.047,6.953);
-    box('toe',0,7.868,-6.236,1.356,.761,6.922);
-    box('toe',0,7.537,-3.555,1.78,.797,1.525);
-    beam('toe',0,-5.276,7.798,-4.194,7.387,1.761,.504);
+    box('wood',0,8.298,-6.235,wider(1.84),1.047,6.953);
+    box('toe',0,7.868,-6.236,wider(1.356),.761,6.922);
+    box('toe',0,7.537,-3.555,wider(1.78),.797,1.525);
+    beam('toe',0,-5.276,7.798,-4.194,7.387,wider(1.761),.504);
     box('upper',0,9.373,-7.381,1.497,.627,4.729);
     box('comb',0,9.79,-7.39,.921,.4,4.715);
     for (const z of [-9.425,-7.415,-5.432]) box('upper',0,8.938,z,1.384,.285,.81);
     for (const s of both) {
         box('honey',s*.545,9.776,-7.385,.443,.204,4.67,0,45*s);
-        box('toe',s*.74,7.732,-6.239,.399,.28,6.887,0,-45*s);
+        box('toe',outward(s*.74),7.732,-6.239,.399,.28,6.887,0,-45*s);
         if (lod) continue;
-        box('honey',s*.849,8.787,-6.266,.231,.138,6.855,0,45*s);
+        box('honey',outward(s*.849),8.787,-6.266,.231,.138,6.855,0,45*s);
         for (const z of [-8.419,-6.414]) {
             box('seam',s*.678,8.884,z,.195,.215,1.186);
         }
     }
     bone('fore_end_ferrules',[0,8.55,-9.89]);
     for (const z of [-9.841,-2.752]) {
-        box('steel',0,8.196,z,1.824,1.371,.239);
+        box('steel',0,8.196,z,wider(1.824),1.371,.239);
         if (!lod) {
-            box('edge',0,8.236,z,1.881,1.256,.086);
-            box('blue',0,7.574,z,1.393,.373,.223);
+            box('edge',0,8.236,z,wider(1.881),1.256,.086);
+            box('blue',0,7.574,z,wider(1.393),.373,.223);
         }
     }
     for (const z of [-9.887,-4.917]) tube('blue',9.462,z-.128,z+.128,.666);
     if (!lod) {
-        for (const s of both) box('edge',s*.936,8.235,-9.854,.103,.716,.246);
-        for (const y of [8.01,8.569]) box('steel',1.136,y,-9.835,.341,.105,.137);
-        box('steel',1.321,8.291,-9.835,.109,.633,.129);
+        for (const s of both) box('edge',outward(s*.936),8.235,-9.854,.103,.716,.246);
+        for (const y of [8.01,8.569]) box('steel',outward(1.136),y,-9.835,.341,.105,.137);
+        box('steel',outward(1.321),8.291,-9.835,.109,.633,.129);
     }
 
     bone('gas_block',[0,8.55,-14.12]);

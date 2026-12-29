@@ -33,7 +33,7 @@ const tones = {
     walnut:[wood,4],toe:[wood,3],comb:[wood,9],honey:[wood,7],wood:[wood,5],upper:[wood,4],
     resin:[grip,4],check:[grip,3],brass:[brass,3],copper:[brass,1],
     blue:[steel,5],steel:[steel,6],edge:[steel,7],dark:[steel,2],pin:[steel,9],
-    cap:[steel,6],facet:[steel,7],glint:[steel,9],crown:[steel,11],seam:[steel,2],
+    cap:[steel,6],facet:[steel,7],glint:[steel,10],crown:[steel,11],seam:[steel,2],
     well:[steel,4],carrier:[steel,9],plate:[steel,3],rivet:[steel,1],stamp:[steel,7],
     mag:[steel,3],rib:[steel,6],channel:[steel,1],rim:[steel,5]
 };
@@ -56,28 +56,30 @@ function paint(tex,tile) {
             u=Math.floor(plank.u+plank.cos*z+plank.sin*down);
             v=Math.floor(plank.v+plank.cos*down-plank.sin*z);
         }
-        const patch=hash(Math.floor((u+v*2)/4),v);
-        const fleck=hash(u+5,v-7);
         let n=base+(top?1:bottom?-2:profile?0:-1);
+        let tint=0;
         if (ramp===wood) {
-            n+=patch<.19?-1:patch>.82?1:0;
+            // Long grain, with the same value on adjacent pieces of the same plank.
+            const grain=hash(Math.floor((u+v*2)/7),v);
+            tint=grain<.24 ? -5 : grain>.8 ? 5 : 0;
             if (plank && m==='walnut') n+=v<14?1:v>=17?-1:0;
             if (profile && m==='wood') n+=j===0?2:-1;
             if (profile && m==='upper' && j===h-1) n--;
-            if (m==='comb' && top && fleck>.7) n++;
         } else if (m==='check' && profile) {
             n+=(u+v)%2;
         } else if (ramp===steel) {
-            if (m==='crown' && patch<.37) n--;
-            if (m==='facet' && fleck<.35) n--;
-            if (m==='glint' && patch<.24) n-=2;
-            if (m==='blue' && profile && w>12) n+=j===0?-1:j===h-1?-2:0;
+            // Let the bevels define the bright lines. Keep small faces solid and
+            // use only broad, low-contrast steps along the length of long faces.
+            const length=profile ? w : top||bottom ? h : 0;
+            if (length>=12) {
+                tint=u<length*.25 ? -3 : u<length*.65 ? 2 : 0;
+                if (profile && h>=3 && (m==='blue'||m==='steel'))
+                    n+=j===0 ? 1 : j===h-1 ? -1 : 0;
+            }
             if (m==='mag' && profile) n+=i===w-1?-1:i===0?1:0;
             if (m==='rib' && profile && j===0) n++;
-            if (w*h>=6 && patch<.19) n--;
-            if (w*h>=6 && patch>.94) n++;
         }
-        const rgb=ramp[clamp(n,0,ramp.length-1)];
+        const rgb=ramp[clamp(n,0,ramp.length-1)]+tint*0x010101;
         tex.rgba.writeUInt32BE(rgb*256+255,4*((y+j)*tex.w+x+i));
     }
     // One texel of bleed on each edge for linear filtering.
