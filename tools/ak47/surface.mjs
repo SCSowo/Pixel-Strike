@@ -33,7 +33,9 @@ const tones = {
     walnut:[wood,4],toe:[wood,3],comb:[wood,9],honey:[wood,7],wood:[wood,5],upper:[wood,4],
     resin:[grip,4],check:[grip,3],brass:[brass,3],copper:[brass,1],
     blue:[steel,5],steel:[steel,6],edge:[steel,7],dark:[steel,2],pin:[steel,9],
-    cap:[steel,6],facet:[steel,7],glint:[steel,10],crown:[steel,11],seam:[steel,2],
+    glint:[steel,10],crown:[steel,11],seam:[steel,2],
+    // AK cover only. Leave the carrier and the aluminium magazine highlights alone.
+    coverTop:[steel,10],facet:[steel,6],coverLip:[steel,9],cap:[steel,4],coverShadow:[steel,0],
     well:[steel,4],carrier:[steel,9],plate:[steel,3],rivet:[steel,1],stamp:[steel,7],
     mag:[steel,3],rib:[steel,6],channel:[steel,1],rim:[steel,5]
 };

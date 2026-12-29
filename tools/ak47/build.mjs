@@ -125,9 +125,9 @@ function rifle(lod) {
         const thickness=.2, inset=shoulder/2+thickness/(2*Math.SQRT2);
         solid('steel',s*(halfBody-inset),9-inset,3.47,shoulder*Math.SQRT2,thickness,12.314,0,s*45);
     }
-    box('seam',0,9.034,3.383,1.581,.213,12.084);
+    box('coverShadow',0,9.034,3.383,1.581,.213,12.084);
     box('cap',0,9.338,3.2085,1.653,.475,11.589);
-    box('crown',0,9.751,3.065,.919,.435,11.09);
+    box('coverTop',0,9.751,3.065,.919,.435,11.09);
     // Join the outer face to the crown, not the centre of the inclined box.
     // All three bands share one 45-degree plane and widen towards the butt.
     const ridgeEnd=8.61, ridgeTop=9.9685;
@@ -141,25 +141,80 @@ function rifle(lod) {
     rearBand(9.5755,8.97,1.645);
     // Close the triangular recess between the side facets and the middle band.
     box('cap',0,9.66,8.6765,1.272,.20,.284);
+    const ribs=[-.719,2.496,5.711];
+    if (!lod) for (const z of ribs) {
+        box('coverTop',0,ridgeTop,z,.978,.061,.092);
+        box('edge',0,ridgeTop-.006,z+.056,.952,.047,.036);
+    }
     for (const s of both) {
         box('facet',s*.58,9.711,3.0775,.523,.21,11.105,0,s*45);
         if (lod) continue;
-        box('glint',s*.746,9.636,3.0775,.148,.112,11.089,0,s*45);
+        box('coverLip',s*.746,9.636,3.0775,.148,.112,11.089,0,s*45);
+        for (const z of ribs)
+            box('facet',s*.63,9.791,z,.499,.081,.107,0,s*45);
         box('dark',side(s*.781),7.332,3.437,.046,.086,12.22);
-        for (const [z,y] of [[-2.29,8.61],[.97,7.87],[1.61,7.87],[3.48,7.84],[8.84,8.56]]) {
-            pin(side(s*.795),y,z,.156);
-        }
-        box('seam',side(s*.792),8.131,-.787,.075,.599,2.652);
-        box('well',side(s*.823),8.116,-.787,.05,.443,2.671);
-        box('steel',side(s*.821),7.87,-.787,.048,.082,2.592);
-        for (const z of [-2.057,.482]) pin(side(s*.791),8.131,z,.27,'well');
     }
     if (!lod) {
+        for (const [z,y] of [[-2.29,8.61],[.97,7.87],[1.61,7.87],[3.48,7.84],[8.84,8.56]])
+            pin(side(-.795),y,z,.156);
+        box('seam',side(-.792),8.131,-.787,.075,.599,2.652);
+        box('well',side(-.823),8.116,-.787,.05,.443,2.671);
+        box('steel',side(-.821),7.87,-.787,.048,.082,2.592);
+        for (const z of [-2.057,.482]) pin(side(-.791),8.131,z,.27,'well');
         box('dark',-.811,9.267,-.101,.084,.697,4.955);
         box('steel',0,9.266,9.339,.549,.228,.265,-45);
         box('dark',0,9.355,9.428,.51,.055,.162,-45);
-        // PS maker's mark on the left face.
-        for (let i=0;i<2;i++) box('stamp',side(.811),8.532,2.98+i*.2,.079,.31,.105,22.5);
+    }
+
+    // Low stepped relief on the left. Depth is measured from the final receiver
+    // face so the thin returns stay attached when the lower changes width.
+    function relief(m,z,y,length,height,depth,pitch=0) {
+        const inset=.018;
+        solid(m,halfBody+(depth-inset)/2,y,z,depth+inset,height,length,pitch);
+    }
+    function head(m,z,y,r,depth) {
+        for (let i=0;i<4;i++) relief(m,z,y,r*.829,2*r,depth-i*.002,i*45);
+    }
+    // Main ledge, sloping nose, and the dropped saddle in the middle.
+    relief('well',4.934,8.143,5.04,.381,.126);
+    relief('well',2.276,8.012,.798,.398,.121,36);
+    relief('well',4.72,7.8,1.206,.774,.118);
+    relief('blue',5.403,7.77,.798,.336,.109,49);
+    if (!lod) {
+        // Front pressings, a small recessed oval and the two maker's strokes.
+        relief('well',-1.306,8.676,2.658,.114,.032);
+        relief('steel',-1.339,8.711,2.569,.046,.046);
+        for (const [z,y] of [[-2.323,8.481],[-1.581,8.481],[.036,7.867],[8.921,8.512]]) {
+            head('plate',z,y,.126,.046);
+            head('steel',z,y,.092,.062);
+        }
+        for (const z of [-.952,-.789]) relief('steel',z,8.136,.083,.23,.019,22.5);
+        relief('plate',1.221,7.861,.733,.39,.024);
+        relief('steel',1.221,7.676,.666,.048,.036);
+        relief('well',1.221,7.858,.729,.219,.045);
+        for (const z of [.867,1.575]) {
+            head('plate',z,7.861,.194,.029);
+            head('well',z,7.858,.113,.048);
+        }
+        // The top edge is continuous; two shallow rebates split the face below.
+        relief('blue',4.972,8.28,4.978,.162,.151);
+        relief('steel',4.951,8.335,4.921,.056,.164);
+        relief('blue',2.279,8.103,.642,.154,.146,37);
+        relief('plate',3.49,8.085,2.156,.202,.147);
+        relief('well',3.093,7.943,1.554,.178,.129,9);
+        relief('blue',4.064,7.823,.499,.27,.132,-54);
+        relief('plate',6.424,8.06,1.626,.178,.152);
+        relief('blue',6.418,7.968,1.618,.064,.163);
+        relief('steel',7.186,8.084,.083,.275,.166);
+        relief('plate',4.708,7.46,1.119,.108,.13);
+        relief('blue',4.694,7.937,.649,.508,.157);
+        head('well',2.078,7.813,.265,.158);
+        head('well',7.451,8.083,.25,.155);
+        for (const [z,y,r] of [[2.078,7.813,.16],[4.694,7.93,.121],[7.451,8.083,.128]]) {
+            head('seam',z,y,r+.045,.173);
+            head('steel',z,y,r,.191);
+        }
+        for (const [z,y] of [[3.893,7.749],[5.627,7.566]]) head('well',z,y,.122,.046);
     }
 
     // A stepped shoulder above the tapered stamping and a short folded lip.

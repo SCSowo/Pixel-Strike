@@ -335,17 +335,32 @@ function rifle(lod) {
         box('plate',.771,9.665,-6.285,.062,.133,.638);
         for (let i=0;i<14;i++) box('blue',0,10.68,-8.259+i*.574,1.153,.219,.341);
     }
+    // A single level T with swept ears. Trim the corners in plan so nothing
+    // sticks up through the spine when viewed from the stock.
     bone('m4a1_pull',[0,11,0]);
     box('plate',0,10.232,-2.244,.579,.279,6.207);
-    box('blue',0,10.324,.797,2.129,.432,.486);
+    box('blue',0,10.337,.84,1.946,.393,.429);
+    box('well',0,10.382,.514,.674,.237,.514);
+    for (const s of sides) {
+        box('blue',s*.953,10.337,.662,.354,.387,.47);
+        if (lod) continue;
+        // Mitres share the outline of the crossbar and the forward hooks.
+        box('blue',s*.97,10.337,.894,.227,.379,.227,0,0,45);
+        box('blue',s*.915,10.337,.455,.148,.378,.302);
+        box('blue',s*.985,10.337,.448,.205,.371,.205,0,0,45);
+        box('blue',s*.824,10.337,.554,.276,.382,.42,0,0,-s*37);
+        box('plate',s*.94,10.138,.643,.303,.103,.528);
+    }
     if (!lod) {
-        for (const s of sides) {
-            box('steel',s*.911,10.399,.656,.395,.372,.636,0,0,s*29);
-            box('well',s*1.02,10.353,.481,.297,.34,.334);
-        }
-        box('well',.899,10.379,.317,.277,.273,.536);
-        box('blue',.871,10.57,.404,.261,.169,.603);
-        box('steel',.77,10.561,.807,.218,.113,.225,0,45);
+        // Narrow rear bevel and a flush pivot above the left latch.
+        box('steel',0,10.492,1.012,1.913,.085,.108,-45);
+        box('well',0,10.178,.989,1.902,.124,.168);
+        for (let i=0;i<4;i++) box('plate',.785,10.534,.794,.192,.027-i*.002,.08,0,0,i*45);
+        box('steel',.785,10.543,.794,.096,.019,.096,0,0,45);
+        box('plate',1.113,10.328,.432,.126,.238,.63);
+        box('well',1.184,10.336,.303,.127,.214,.42);
+        box('blue',1.209,10.341,.283,.113,.153,.341);
+        box('well',1.079,10.329,.102,.195,.202,.129,0,0,-28);
     }
     bone('m4a1_bolt',[0,8,-8],'m4a1_pull');
     box('edge',-.388,9.534,-5.656,.119,.43,3.936);
@@ -407,12 +422,17 @@ function rifle(lod) {
 
     // The barrel is visible through the diagonal openings between the four rails.
     bone('handguard_default',[0,9.55,-13.812]);
-    const barrelRadius=.435;
+    // Enlarge the cross section about the bore. Keep the length, pad spacing
+    // and barrel unchanged so the handguard still meets the sight and receiver.
+    const barrelRadius=.435, guardScale=1.16;
+    function rail(m,angle,r,z,w,h,d) {
+        radial(m,angle,r*guardScale,z,w*guardScale,h*guardScale,d);
+    }
     tube('dark',9.55,-18.459,-9.738,barrelRadius);
-    tube('plate',9.55,-9.822,-8.502,1.026,0,8);
+    tube('plate',9.55,-9.822,-8.502,1.026*guardScale,0,8);
     if (!lod) {
-        for (let i=0;i<16;i++) radial('well',i*22.5,1.04,-9.163,.249,.078,1.151);
-        tube('steel',9.55,-18.526,-18.29,.806,0,6);
+        for (let i=0;i<16;i++) rail('well',i*22.5,1.04,-9.163,.249,.078,1.151);
+        tube('steel',9.55,-18.526,-18.29,.806*guardScale,0,6);
     }
     // A cover curls around the rail flange. Its narrow lips run continuously
     // below the ribs, leaving a recessed line between neighbouring pads.
@@ -424,7 +444,8 @@ function rifle(lod) {
             const dir=angle+a;
             const x=base*Math.sin(angle*deg)+r*Math.sin(dir*deg);
             const y=base*Math.cos(angle*deg)+r*Math.cos(dir*deg);
-            box(m,x,9.55+y,z,2*(r+h/2)*Math.tan(13*deg),h,d,0,dir);
+            const w=2*(r+h/2)*Math.tan(13*deg);
+            box(m,x*guardScale,9.55+y*guardScale,z,w*guardScale,h*guardScale,d,0,dir);
         }
         for (const a of [-52,-26,0,26,52]) {
             const lip=Math.abs(a)===52;
@@ -444,23 +465,23 @@ function rifle(lod) {
         const pads=angle===180 ? 0 : angle===90 ? 8 : 11;
         // Offset end faces at the intersecting roots. The T-section remains
         // visible from the front even with all three covers in place.
-        radial('plate',angle,.643,-14.145,.524,.674,8.688-angle*.0001);
-        radial('blue',angle,1.011,-14.145,.892,.167,8.656);
+        rail('plate',angle,.643,-14.145,.524,.674,8.688-angle*.0001);
+        rail('blue',angle,1.011,-14.145,.892,.167,8.656);
         if (!lod) {
             for (let i=0;i<7;i++) {
-                radial('plate',angle+45,.676,-18.202+i*1.351,.674,.214,.621);
+                rail('plate',angle+45,.676,-18.202+i*1.351,.674,.214,.621);
             }
             for (let i=0;i<15;i++) {
                 const z=-18.135+i*.57;
-                if (z > panelFront+pads*panelPitch) radial('steel',angle,1.127,z,.784,.13,.356);
+                if (z > panelFront+pads*panelPitch) rail('steel',angle,1.127,z,.784,.13,.356);
             }
         }
         if (pads) cover(angle,pads);
     }
     if (!lod) {
-        box('steel',1.212,9.55,-11.801,.128,.645,.468);
-        box('plate',1.282,9.55,-11.812,.063,.317,.206);
-        box('steel',0,10.785,-10.205,.536,.185,.347);
+        rail('steel',90,1.212,-11.801,.645,.128,.468);
+        rail('plate',90,1.282,-11.812,.317,.063,.206);
+        rail('steel',0,1.235,-10.205,.536,.185,.347);
     }
 
     // Open triangular sight, sling loop and a short, slotted flash hider.
