@@ -459,14 +459,14 @@ public final class CompetitiveGunsTest {
         }
         assert camera.predict("addon:ak47",tick)==null;
         if(AK.equals(id)) {
-            assert path.get(6).right()==-1.445f && path.get(13).right()==3.655f;
-            assert path.get(18).right()==-2.465f && path.get(25).up()==9.52f && path.get(29).right()==2.975f;
+            assert path.get(6).right()==-1.53f && path.get(13).right()==3.87f;
+            assert path.get(18).right()==-2.61f && path.get(25).up()==10.08f && path.get(29).right()==3.15f;
         } else if(M4A4.equals(id)) {
-            assert path.get(9).right()==-1.7f && path.get(18).right()==3.57f;
-            assert path.get(29).right()==-.85f && path.get(29).up()==7.735f;
+            assert path.get(9).right()==-1.8f && path.get(18).right()==3.78f;
+            assert path.get(29).right()==-.9f && path.get(29).up()==8.19f;
         } else {
-            assert path.get(8).right()==-1.36f && path.get(17).right()==2.635f;
-            assert path.stream().allMatch(k->k.up()<=5.1f);
+            assert path.get(8).right()==-1.44f && path.get(17).right()==2.79f;
+            assert path.get(15).up()==5.4f && path.stream().allMatch(k->k.up()<=5.4f);
         }
         still.fire(rifle,rifle.stand(),tick+2,0,.24,true,20);
         assert still.continues(rifle,tick+1+rules.recoveryTicks());
