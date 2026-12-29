@@ -82,11 +82,11 @@ public final class StartVote {
     public static String cast(ServerPlayer player,int selected,String target) {
         var world=player.serverLevel();
         var maps=Arena.get(world);
-        if(selected!=maps.selected || !target.matches("[1-8]") || !Arena.ready(maps.slots.getCompound(target))) return "poll";
+        int slot=Arena.parseSlot(target);
+        if(selected!=maps.selected || slot<1 || !Arena.ready(maps.slots.getCompound(target))) return "poll";
         var room=eligible(world);
         if(room==null || !room.voters.contains(player.getUUID())) return "poll";
         tick(world.getServer());
-        int slot=Integer.parseInt(target);
         boolean first=active==null;
         if(first) active=new StartVote(world,room,world.getServer().getTickCount());
         if(active.world!=world || !active.room.equals(room)) return "poll";

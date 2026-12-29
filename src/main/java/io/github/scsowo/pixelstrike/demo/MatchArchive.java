@@ -101,7 +101,8 @@ public final class MatchArchive {
                 if(!name.isBlank()) continue;
                 id=game.getInt("slot");
             } else {
-                if(name.length()!=2 || name.charAt(0)!='#') continue;
+                // Only the original eight slots ever used these placeholders.
+                if(name.length()!=2 || name.charAt(0)!='#' || name.charAt(1)<'0' || name.charAt(1)>'8') continue;
                 id=name.charAt(1)-'0';
             }
             if(id<0 || id>Arena.SLOTS) continue;
@@ -119,6 +120,9 @@ public final class MatchArchive {
     static void snapshot(ServerLevel level,CompoundTag arena,List<MatchBoard.Row> rows,RoundClock clock) {
         var game=capture(arena,rows,clock);
         if(game==null) return;
+        // Bot UUIDs belong to one lineup and cannot identify a player across matches.
+        var entries=game.getList("rows",Tag.TAG_COMPOUND);
+        for(int i=0;i<rows.size();i++) if(Guards.isBot(rows.get(i).id())) entries.getCompound(i).putBoolean("bot",true);
         ServerMatches.get(level.getServer()).append(game);
         for(int i=0;i<rows.size();i++) {
             var p=level.getPlayerByUUID(rows.get(i).id());

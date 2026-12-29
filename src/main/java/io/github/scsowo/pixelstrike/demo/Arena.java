@@ -9,7 +9,7 @@ import net.minecraft.world.phys.Vec3;
 import java.util.*;
 
 public final class Arena extends SavedData {
-    public static final int SLOTS=8;
+    public static final int SLOTS=32;
     public static final String[] KEYS={"t","ct","a","b","bounds"};
     public int selected;
     // Transient operator input. A half-finished box is never part of a saved map.
@@ -32,6 +32,18 @@ public final class Arena extends SavedData {
     }
     public void cancelCorner(net.minecraft.server.level.ServerPlayer p) {corners.remove(p);}
     public void clearCorners() {corners.clear();}
+    /** Canonical decimal NBT keys only. Slot zero is reserved for sandbox editing. */
+    public static int parseSlot(String value) {
+        if(value==null || value.isEmpty() || (value.length()>1 && value.charAt(0)=='0')) return -1;
+        int slot=0;
+        for(int i=0;i<value.length();i++) {
+            char c=value.charAt(i);
+            if(c<'0' || c>'9') return -1;
+            slot=slot*10+(c-'0');
+            if(slot>SLOTS) return -1;
+        }
+        return slot;
+    }
     public void editSlot(int slot) {
         if(slot==selected || slot<0 || slot>SLOTS) return;
         clearCorners();
@@ -46,7 +58,8 @@ public final class Arena extends SavedData {
     }
     static Arena load(CompoundTag n) {
         Arena a=new Arena();
-        a.selected=n.getInt("selected");
+        int selected=n.getInt("selected");
+        if(selected>=0 && selected<=SLOTS) a.selected=selected;
         a.completed.addAll(n.getList("completed",10));
         a.slots.merge(n.getCompound("slots"));
         return a;
@@ -124,13 +137,10 @@ public final class Arena extends SavedData {
         return points;
     }
     public boolean selectPlayable(String target) {
-        for(int i=1;i<=SLOTS;i++) {
-            if(!Integer.toString(i).equals(target)) continue;
-            if(!ready(slots.getCompound(target))) return false;
-            editSlot(i);
-            return true;
-        }
-        return false;
+        int slot=parseSlot(target);
+        if(slot<1 || !ready(slots.getCompound(target))) return false;
+        editSlot(slot);
+        return true;
     }
     public static Vec3 spawn(ServerLevel w,int[] q,Set<BlockPos> taken) {
         return spawn(w,q,taken,v->w.noCollision(new net.minecraft.world.phys.AABB(

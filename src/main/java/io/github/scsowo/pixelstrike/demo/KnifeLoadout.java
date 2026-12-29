@@ -67,6 +67,25 @@ public final class KnifeLoadout {
         return n;
     }
 
+    static boolean equip(ServerPlayer p,int side,String key) {
+        var catalog=KnifeCatalog.get(p.serverLevel());
+        if(!key.equals("reset") && make(catalog.find(key)).isEmpty()) return false;
+        catalog.select(MatchArchive.profile(p),side==1,key);
+        return true;
+    }
+
+    static void stock(ServerPlayer p,CompoundTag tag) {
+        var choices=new ListTag();
+        choices.add(card("reset",RoundLoot.startingKnife()));
+        for(var entry:KnifeCatalog.get(p.serverLevel()).entries()) {
+            var stack=make(entry);
+            if(!stack.isEmpty()) choices.add(card(entry.key(),stack));
+        }
+        tag.put("knives",choices);
+        for(boolean ct:new boolean[]{false,true})
+            tag.putString(ct?"knifeCT":"knifeT",MatchArchive.profile(p).getString(KnifeCatalog.profileKey(ct)));
+    }
+
     public static void request(ServerPlayer p,String action,int side,String key) {
         if(p.isRemoved() || RoundDemo.running() || (side!=0 && side!=1)) return;
         boolean admin=p.hasPermissions(2);
@@ -79,10 +98,7 @@ public final class KnifeLoadout {
         String focus="";
         switch(action) {
             case "knives" -> {
-                if(!key.isEmpty() && (key.equals("reset") || !make(catalog.find(key)).isEmpty())) {
-                    catalog.select(profile,side==1,key);
-                    focus=key;
-                }
+                if(!key.isEmpty() && equip(p,side,key)) focus=key;
             }
             case "knifeAdd" -> {
                 if(!admin) return;

@@ -19,8 +19,13 @@ public class BotRosterTest {
         assert bots.skill(a)==3;
         bots.cycle(key);
         assert bots.skill(a)==0;
+        bots.setSkill(key,3);
+        bots.setSkill(key,4);
+        bots.setSkill(key,-1);
+        assert bots.skill(a)==3 && bots.skill(b)==1;
         bots.ids().remove(a);
         bots.add(replacement);
+        bots.setSkill(key,0);
         bots.cycle(key);
         assert bots.skill(replacement)==1 && bots.ids().size()==2;
         bots.ids().clear();

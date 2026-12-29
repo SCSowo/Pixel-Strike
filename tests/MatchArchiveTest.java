@@ -108,10 +108,12 @@ public class MatchArchiveTest {
         games.add(game("First name"));
         games.add(game("#1"));
         for(int i=7;i<10;i++) games.getCompound(i).putInt("slot",2);
+        games.add(game("#9"));
+        games.add(game("#A"));
         var before=games.copy();
         var review=MatchArchive.review(games,maps);
         assert games.equals(before) && maps.selected==8;
-        String[] expected={"Warehouse","Plaza","","","Original","#12","#x","Warehouse","First name","#1"};
+        String[] expected={"Warehouse","Plaza","","","Original","#12","#x","Warehouse","First name","#1","#9","#A"};
         for(int i=0;i<expected.length;i++) assert review.getCompound(i).getString("map").equals(expected[i]);
         assert review.getCompound(0).getInt("slot")==2;
         assert review.getCompound(2).contains("slot",Tag.TAG_INT) && review.getCompound(2).getInt("slot")==0;

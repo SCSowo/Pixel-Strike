@@ -16,6 +16,7 @@ public class MatchSeatsTest {
         for(int i=0;i<20;i++) {
             assert MatchSeats.number(i)==(i<10?1:6)+i%5;
             assert MatchSeats.attacker(i)==(i<5 || (i>=10 && i<15));
+            assert MatchSeats.index(MatchSeats.attacker(i)?0:1,MatchSeats.number(i)-1)==i;
             teams.put(full[i],MatchSeats.attacker(i));
             var wallet=new Wallet();
             wallet.cash=i*500;

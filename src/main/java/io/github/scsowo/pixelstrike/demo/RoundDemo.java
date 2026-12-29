@@ -45,6 +45,10 @@ public final class RoundDemo {
     private static int tLimit=MatchSeats.COMPETITIVE,ctLimit=MatchSeats.COMPETITIVE;
     public static int limit(boolean t) {return t?tLimit:ctLimit;}
     public static int teamSize() {return seats.length/2;}
+    // Before an explicit selection, keep the legacy capacity-based room label.
+    private static Boolean casualMode;
+    public static boolean casual() {return casualMode!=null?casualMode:teamSize()==MatchSeats.CASUAL;}
+    public static void selectMode(boolean casual) {if(!running()) casualMode=casual;}
     public static boolean teamSize(int size) {
         return limits(size,size);
     }
@@ -81,6 +85,15 @@ public final class RoundDemo {
         } else if(!add && Guards.ids.remove(seats[i])) {
             teams.remove(seats[i]);
             seats[i]=null;
+        }
+    }
+    public static void editBot(String key,int level) {
+        if(running()) return;
+        if(level!=-1) {Guards.roster.setSkill(key,level);return;}
+        UUID id=Guards.roster.find(key);
+        if(id!=null) for(int i=0;i<seats.length;i++) if(id.equals(seats[i])) {
+            bot(i,false);
+            return;
         }
     }
     public static boolean nameBots(ServerPlayer op,String action,String value) {
@@ -1446,6 +1459,7 @@ public final class RoundDemo {
         Guards.ids.clear();
         seats=new UUID[MatchSeats.PAGE];
         tLimit=ctLimit=MatchSeats.COMPETITIVE;
+        casualMode=null;
         teams.clear(); spawns.clear(); afterHalf.clear(); out.clear();
         if(level!=null) for(var p:level.getServer().getPlayerList().getPlayers()) restoreMode(p);
         names.clear(); carrierKills.clear(); kills.clear(); planterId=defuserId=null;

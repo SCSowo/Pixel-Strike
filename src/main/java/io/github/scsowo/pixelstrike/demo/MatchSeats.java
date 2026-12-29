@@ -9,6 +9,10 @@ public final class MatchSeats {
     public static final int COMPETITIVE=5, CASUAL=10;
     public static final int PAGE=COMPETITIVE*2;
 
+    /** Inverse of number() for zero-based rows in a single team column. */
+    public static int index(int side,int row) {
+        return row/COMPETITIVE*PAGE+side*COMPETITIVE+row%COMPETITIVE;
+    }
     public static boolean attacker(int slot) {return slot%PAGE<COMPETITIVE;}
     public static int number(int slot) {return slot/PAGE*COMPETITIVE+slot%COMPETITIVE+1;}
 

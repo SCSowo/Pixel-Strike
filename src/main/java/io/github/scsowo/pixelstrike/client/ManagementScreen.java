@@ -1,28 +1,25 @@
 package io.github.scsowo.pixelstrike.client;
 
 import io.github.scsowo.pixelstrike.demo.Arena;
-import io.github.scsowo.pixelstrike.demo.MatchSeats;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import java.util.Arrays;
-import org.lwjgl.glfw.GLFW;
 
 import static io.github.scsowo.pixelstrike.client.UiStyle.*;
 
 /** The same room as every player, with server-authorized configuration pages. */
 final class ManagementScreen extends ArenaScreen {
-    private final ItemStack map=new ItemStack(Items.MAP),gun=new ItemStack(Items.CROSSBOW),
-            bots=new ItemStack(Items.TARGET);
+    private static final int PAGE_SIZE=8;
+    private final ItemStack map=new ItemStack(Items.MAP);
     private final ZoneMap preview=new ZoneMap();
     private int zone;
+    private int mapPage=-1;
     private EditBox name;
     private Button quick;
     SpawnPanel points;
@@ -50,7 +47,10 @@ final class ManagementScreen extends ArenaScreen {
     }
     void refresh(CompoundTag next) {
         next.putString("msg",n.getString("msg"));
-        boolean changed=n.contains("corner")!=next.contains("corner") || Arrays.stream(Arena.KEYS)
+        boolean changed=n.contains("corner")!=next.contains("corner")
+                || n.getInt("mapSlots")!=next.getInt("mapSlots")
+                || (slot==0 && !java.util.Objects.equals(n.get("maps"),next.get("maps")))
+                || Arrays.stream(Arena.KEYS)
                 .anyMatch(key->n.contains(key)!=next.contains(key));
         n=next;
         if(page==RoomPage.MAP && changed) {
@@ -62,105 +62,51 @@ final class ManagementScreen extends ArenaScreen {
     @Override protected void init() {
         super.init();
         openingProfiles=false;
-        if(!page.managing() || !edit()) return;
-        if(page==RoomPage.MAP) {
-            mapControls();
-            return;
-        }
-        if(page==RoomPage.LIMITS) {
-            addRenderableWidget(new Capacity(0,138));
-            addRenderableWidget(new Capacity(1,177));
-            return;
-        }
-        int side="CT".equals(n.getString("team"))?1:0;
-        int y=managementTop()+18,h=(288-y)/2;
-        action(12,y,260,h,map,tr("mapSettings"),0,()->showPage(RoomPage.MAP));
-        action(278,y,260,h,gun,Component.translatableWithFallback("pixelstrike.menu.inventoryManagement",
-                "%s · %s",tr("loadout"),GunEditor.text("edit")),0,()->PersonalScreen.load(side*30,""));
-        boolean profiles=n.contains("profileRevision");
-        action(12,y+h+6,profiles?260:526,h,bots,GunEditor.text("botPool"),0,()->PersonalScreen.request("botPool",side*2,""))
-                .active=n.getBoolean("botPools");
-        if(profiles) action(278,y+h+6,260,h,new ItemStack(Items.NAME_TAG),tr("aiProfiles"),0,()->{
-            openingProfiles=true;
-            request("aiProfiles","");
-        });
-    }
-
-    private final class Capacity extends AbstractSliderButton {
-        private final int side;
-        private boolean dragging;
-        Capacity(int side,int row) {
-            super(90,row,393,18,tr("capacity"),(limit(side)-1)/9.0);
-            this.side=side;
-            updateMessage();
-        }
-        private int selected() {
-            return Mth.clamp((int)Math.round(value*9)+1,Math.max(1,n.getInt(side==0?"nt":"nc")),MatchSeats.CASUAL);
-        }
-        @Override protected void updateMessage() {
-            setMessage(Component.literal((side==0?ReviewStats.Team.A:ReviewStats.Team.B).label()+"  "+selected()));
-        }
-        @Override protected void applyValue() {
-            value=(selected()-1)/9.0;
-        }
-        @Override public void onClick(double mx,double my) {
-            dragging=true;
-            super.onClick(mx,my);
-        }
-        private void save() {
-            if(selected()!=limit(side)) request("teamLimit",(side==0?"t:":"ct:")+selected());
-        }
-        @Override public void onRelease(double mx,double my) {
-            super.onRelease(mx,my);
-            dragging=false;
-            save();
-        }
-        @Override public boolean keyPressed(int key,int scan,int mods) {
-            if(key!=GLFW.GLFW_KEY_RIGHT && key!=GLFW.GLFW_KEY_LEFT) return super.keyPressed(key,scan,mods);
-            value+=(key==GLFW.GLFW_KEY_RIGHT?1:-1)/9.0;
-            applyValue();
-            updateMessage();
-            save();
-            return true;
-        }
-        @Override public void renderWidget(GuiGraphics g,int mx,int my,float partial) {
-            if(!dragging) value=(limit(side)-1)/9.0;
-            int ink=side==0?T:CT;
-            int left=getX()+4,top=getY()+9,right=getX()+getWidth()-4;
-            int current=left+(right-left)*(selected()-1)/9;
-            g.drawString(font,(side==0?ReviewStats.Team.A:ReviewStats.Team.B).label(),getX()-54,top-4,ink,false);
-            g.fill(left,top-1,right,top+1,0xff46516a);
-            g.fill(left,top-1,current,top+1,ink);
-            for(int i=0;i<10;i++) {
-                int mark=left+(right-left)*i/9;
-                g.fill(mark-1,top-2,mark+1,top+2,mark<=current?ink:MUTED);
-            }
-            g.fill(current-3,top-6,current+4,top+6,isHoveredOrFocused()?WHITE:ink);
-            g.drawCenteredString(font,Integer.toString(selected()),right+31,top-4,ink);
+        if(page==RoomPage.MAP && edit()) mapControls();
+        else {
+            mapPage=-1;
+            name=null;
         }
     }
 
-    private int managementTop() {return RoomPage.movement(n)?104:54;}
+    private int mapSlots() {
+        int total=n.getInt("mapSlots");
+        return total>0?Math.min(total,Arena.SLOTS):PAGE_SIZE;
+    }
+    private int lastPage() {return (mapSlots()-1)/PAGE_SIZE;}
+    private void turnPage(int delta) {
+        int next=Math.max(0,Math.min(lastPage(),mapPage+delta));
+        if(mapPage==next) return;
+        mapPage=next;
+        rebuildWidgets();
+    }
 
     private void mapControls() {
+        // Browsing another group of slots must not change the live map or reset a draft.
+        mapPage=Math.min(lastPage(),mapPage<0?Math.max(0,slot-1)/PAGE_SIZE:mapPage);
+        int first=mapPage*PAGE_SIZE+1,last=Math.min(mapSlots(),first+PAGE_SIZE-1);
+        if(lastPage()>0) {
+            button(slot==0?318:202,11,20,tr("prev"),()->turnPage(-1)).active=mapPage>0;
+            button(433,11,20,tr("next"),()->turnPage(1)).active=mapPage<lastPage();
+        }
         if(slot==0) {
-            for(int i=1;i<=Arena.SLOTS;i++) {
+            for(int i=first;i<=last;i++) {
                 int index=i;
-                int x=12+(i-1)%4*133,y=51+(i-1)/4*125;
+                int x=12+(i-first)%4*133,y=51+(i-first)/4*125;
                 var caption=tr("slot",i);
                 for(var entry:n.getList("maps",net.minecraft.nbt.Tag.TAG_COMPOUND)) {
                     var saved=(CompoundTag)entry;
                     if(saved.getInt("slot")==i && !saved.getString("name").isBlank())
-                        caption=Component.literal(MapScreen.shorten(font,saved.getString("name"),80));
+                        caption=Component.literal(MapScreen.shorten(font,"#"+i+"  "+saved.getString("name"),111));
                 }
                 action(x,y,127,118,map,caption,0,()->request("editSlot",Integer.toString(index)));
             }
             return;
         }
-        for(int i=0;i<=Arena.SLOTS;i++) {
+        button(140,11,59,tr("test"),()->request("editSlot","0"));
+        for(int i=first;i<=last;i++) {
             int index=i;
-            var label=i==0?tr("test"):Component.literal(Integer.toString(i));
-            action(i==0?146:216+(i-1)*29,11,i==0?66:25,20,ItemStack.EMPTY,label,
+            action(225+(i-first)*26,11,23,20,ItemStack.EMPTY,Component.literal(Integer.toString(i)),
                     i==slot?ACCENT:0,()->request("editSlot",Integer.toString(index)));
         }
         boolean pending=n.contains("corner");
@@ -279,16 +225,22 @@ final class ManagementScreen extends ArenaScreen {
         return super.mouseClicked(x,y,button);
     }
 
+    @Override public boolean mouseScrolled(double x,double y,double amount) {
+        if(page==RoomPage.MAP && amount!=0 && lastPage()>0 && localY(y)>=11
+                && (slot==0?localX(x)>=12 && localX(x)<538 && localY(y)<294:
+                localX(x)>=202 && localX(x)<453 && localY(y)<31)) {
+            turnPage(amount>0?-1:1);
+            return true;
+        }
+        return super.mouseScrolled(x,y,amount);
+    }
+
     @Override void renderPage(GuiGraphics g,int mx,int my,float partial) {
         if(page==RoomPage.MAP) {
-            heading(g,tr("mapSettings"));
+            String current=slot>0?"#"+slot:"";
+            heading(g,Component.literal(MapScreen.shorten(font,tr("mapSettings").getString(),84-font.width(current))));
+            if(slot>0) g.drawString(font,current,135-font.width(current),16,ACCENT,false);
             drawMap(g,mx,my);
-        } else if(page==RoomPage.LIMITS) {
-            heading(g,tr("capacity"));
-            g.drawCenteredString(font,tr(casual()?"casual":"competitive"),W/2,99,ACCENT);
-            g.fill(12,124,538,209,0xff111c2c);
-        } else if(page==RoomPage.ADMIN) {
-            g.drawString(font,title,12,managementTop(),ACCENT,false);
         }
         super.renderPage(g,mx,my,partial);
     }
@@ -296,6 +248,7 @@ final class ManagementScreen extends ArenaScreen {
     private void drawMap(GuiGraphics g,int mx,int my) {
         if(slot==0) {
             g.drawString(font,tr("test"),154,16,ACCENT,false);
+            if(lastPage()>0) g.drawCenteredString(font,(mapPage+1)+" / "+(lastPage()+1),385,17,WHITE);
             return;
         }
         g.fill(12,50,168,72,0xff0b1321);
