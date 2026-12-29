@@ -77,6 +77,48 @@ public final class CompetitiveGunsTest {
         }
     }
 
+    // Check every face in both detail levels, including standalone attachments.
+    static HashMap<String,JsonObject> modelBones(JsonObject view,BufferedImage atlas,HashSet<String> visible) throws Exception {
+        var model=json("assets/pixelstrike/geo_models/"+localAsset(view,"model")+".json");
+        assert model.get("format_version").getAsString().equals("1.12.0");
+        var geometry=model.getAsJsonArray("minecraft:geometry").get(0).getAsJsonObject();
+        var description=geometry.getAsJsonObject("description");
+        assert description.get("texture_width").getAsInt()==atlas.getWidth();
+        assert description.get("texture_height").getAsInt()==atlas.getHeight();
+        var bones=new HashMap<String,JsonObject>();
+        for(var entry:geometry.getAsJsonArray("bones")) {
+            var bone=entry.getAsJsonObject();
+            String name=bone.get("name").getAsString();
+            assert !bones.containsKey(name) : name;
+            bones.put(name,bone);
+        }
+        // An animation pivot can move cubes nested several bones below it.
+        for(var bone:bones.values()) {
+            if(!bone.has("cubes") || bone.getAsJsonArray("cubes").isEmpty()) continue;
+            for(var cube:bone.getAsJsonArray("cubes")) modelCube(cube.getAsJsonObject(),atlas);
+            while(visible.add(bone.get("name").getAsString()) && bone.has("parent"))
+                bone=bones.get(bone.get("parent").getAsString());
+        }
+        assert !visible.isEmpty();
+        return bones;
+    }
+
+    static void attachmentModel(String name,JsonObject rifle,BufferedImage atlas) throws Exception {
+        var index=json("data/pixelstrike/index/attachments/"+name+".json");
+        String key=localAsset(index,"display");
+        assert key.equals(name+"_display");
+        var display=json("assets/pixelstrike/display/attachments/"+key+".json");
+        assert !display.has("adapter");
+        var icon=texture(display,"slot");
+        assert icon.getWidth()==64 && icon.getHeight()==64;
+        var lod=display.getAsJsonObject("lod");
+        for(var view:new JsonObject[]{display,lod}) {
+            assert view.get("texture").equals(rifle.get("texture"));
+            assert localAsset(view,"model").equals("attachment/"+name+(view==lod?"_lod":""));
+            modelBones(view,atlas,new HashSet<>());
+        }
+    }
+
     static void rifleModel(String id,JsonObject display,JsonObject actions) throws Exception {
         var slot=texture(display,"slot");
         var hud=texture(display,"hud");
@@ -88,29 +130,23 @@ public final class CompetitiveGunsTest {
         var lod=display.getAsJsonObject("lod");
         assert lod.get("texture").equals(display.get("texture"));
         assert !lod.get("model").equals(display.get("model"));
+        if(M4.equals(id)) for(String part:new String[]{"m4a1_s_stock","m4a1_s_suppressor"})
+            attachmentModel(part,display,atlas);
+        var pivots=new HashMap<String,com.google.gson.JsonArray>();
         for(var view:new JsonObject[]{lod,display}) {
-            var model=json("assets/pixelstrike/geo_models/"+localAsset(view,"model")+".json");
-            assert model.get("format_version").getAsString().equals("1.12.0");
-            var geometry=model.getAsJsonArray("minecraft:geometry").get(0).getAsJsonObject();
-            var description=geometry.getAsJsonObject("description");
-            assert description.get("texture_width").getAsInt()==atlas.getWidth();
-            assert description.get("texture_height").getAsInt()==atlas.getHeight();
-            var bones=new HashMap<String,JsonObject>();
-            for(var entry:geometry.getAsJsonArray("bones")) {
-                var bone=entry.getAsJsonObject();
-                String name=bone.get("name").getAsString();
-                assert !bones.containsKey(name) : name;
-                bones.put(name,bone);
-            }
-            // An animation pivot can move cubes nested several bones below it.
             var visible=new HashSet<String>();
-            for(var bone:bones.values()) {
-                if(!bone.has("cubes") || bone.getAsJsonArray("cubes").isEmpty()) continue;
-                for(var cube:bone.getAsJsonArray("cubes")) modelCube(cube.getAsJsonObject(),atlas);
-                while(visible.add(bone.get("name").getAsString()) && bone.has("parent"))
-                    bone=bones.get(bone.get("parent").getAsString());
+            var bones=modelBones(view,atlas,visible);
+            if(M4.equals(id)) {
+                assert visible.contains("carry_handle") && visible.contains("handguard_default");
+                for(String key:new String[]{"stock_pos","muzzle_pos"}) {
+                    var mount=bones.get(key);
+                    assert mount!=null && mount.get("parent").getAsString().equals("root") : key;
+                    var pivot=mount.getAsJsonArray("pivot");
+                    assert pivot.size()==3 && pivot.get(0).getAsDouble()==0 && pivot.get(1).getAsDouble()==9.55;
+                    if(view==lod) pivots.put(key,pivot);
+                    else assert pivot.equals(pivots.get(key)) : "Misaligned "+key;
+                }
             }
-            assert !visible.isEmpty();
             if(view==lod) continue;
             for(String name:new String[]{"muzzle_flash","shell","thirdperson_hand","ground","fixed","idle_view"})
                 assert bones.containsKey(name) : name;
@@ -183,7 +219,7 @@ public final class CompetitiveGunsTest {
             assert sounds.get("silence").equals(sounds.get("silence_3p"));
         } else assert !sounds.has("silence") && !sounds.has("silence_3p");
         var actions=json("assets/pixelstrike/animations/"+name+".animation.json").getAsJsonObject("animations");
-        if(!M4.equals(id)) rifleModel(id,display,actions);
+        rifleModel(id,display,actions);
         // TaCZ supplies rifle defaults for missing clips. Keep these additive tracks neutral.
         assert !data.get("can_slide").getAsBoolean();
         for(String key:new String[]{"run_start","run","run_hold","run_end"}) {
@@ -195,7 +231,7 @@ public final class CompetitiveGunsTest {
         }
         draw(id,name,display,data,actions.getAsJsonObject("draw"));
         var idle=actions.getAsJsonObject("static_idle").getAsJsonObject("bones");
-        // The M4 handguard pivots below the barrel. Scaling it moves the bore off axis.
+        // Keep the handguard aligned with the sight and the barrel throughout the action.
         if(!AK.equals(id)) assert !idle.has("handguard_default");
         for(String key:new String[]{"draw","put_away","shoot","inspect","inspect_empty","reload_empty","reload_tactical"}) {
             var action=actions.getAsJsonObject(key);
@@ -315,16 +351,12 @@ public final class CompetitiveGunsTest {
             var attachment=json("data/pixelstrike/index/attachments/m4a1_s_suppressor.json");
             assert attachment.get("data").getAsString().equals("tacz:muzzle_silencer_knight_qd_data");
             assert attachment.get("display").getAsString().equals(muzzle.getAsString()+"_display");
-            var display=json("assets/pixelstrike/display/attachments/m4a1_s_suppressor_display.json");
-            assert display.get("model").getAsString().equals("pixelstrike:attachment/m4a1_s_suppressor");
-            var model=json("assets/pixelstrike/geo_models/attachment/m4a1_s_suppressor.json");
-            assert !model.getAsJsonArray("minecraft:geometry").isEmpty();
             var stock=fixed.get("stock");
             assert stock.getAsString().equals("pixelstrike:m4a1_s_stock");
             var stockIndex=json("data/pixelstrike/index/attachments/m4a1_s_stock.json");
             assert stockIndex.get("type").getAsString().equals("stock");
             assert stockIndex.get("hidden").getAsBoolean();
-            assert stockIndex.get("display").getAsString().equals("tacz:oem_stock_tactical_display");
+            assert stockIndex.get("display").getAsString().equals(stock.getAsString()+"_display");
             assert stockIndex.get("data").getAsString().equals(stock.getAsString()+"_data");
             var stockData=json("data/pixelstrike/data/attachments/m4a1_s_stock_data.json");
             assert stockData.size()==1 && stockData.get("weight").getAsFloat()==0;

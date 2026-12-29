@@ -16,7 +16,7 @@
 
 装有 TaCZ 时，`CompetitiveGuns.register` 在首次扫描前通过 `ResourceManager.registerExportResource` 注册 `assets/pixelstrike/custom/pixelstrike_competitive`。枪包随 JAR 更新。未安装 TaCZ 时跳过注册。不要修改游戏目录中自动导出的副本。
 
-三把步枪各用独立的 `display/guns` 配置。动作状态机和 M4A1-S 枪身按 ID 引用 TaCZ，第一人称持枪、切枪、射击、换弹和检视动作在枪包的 `assets/pixelstrike/animations`。升级 TaCZ 时检查手臂、枪机、弹匣骨骼名称以及枪口挂点。
+三把步枪各用独立的 `display/guns` 配置。近远景模型、材质、物品栏图标和 HUD 剪影由 Pixel Strike 生成。动作状态机按 ID 引用 TaCZ，第一人称持枪、切枪、射击、换弹和检视动作在枪包的 `assets/pixelstrike/animations`。升级 TaCZ 时检查手臂、枪机、弹匣骨骼名称以及枪口挂点。
 
 AK-47 使用 Pixel Strike 自建的近景和远景模型，共用一张 128×128 像素材质图。每个模型单位对应两个纹理像素。下机匣主体宽 1.56 个模型单位，通过斜面过渡到原宽度的顶盖。枪托、握把、扳机护圈、弹匣和下护木随下机匣向两侧各加宽四分之一纹理像素。弹匣的三段折面与压筋共用接缝。近景和远景共用枪口、弹匣和持枪挂点。
 
@@ -26,9 +26,11 @@ M4A4 用 `node tools/m4a4/build.mjs` 生成近景、远景、共享材质和两�
 
 从正侧面检查 M4A4 的 `front_post`，靠枪口的立杆应垂直于枪管，靠护木的一侧为斜撑。检查快慢机时应用游戏里的 `static_auto` 姿态。M4A4 的 `selector` 会向下旋转 90°，末端应留在机匣侧面。AK 的 `safety3` 要在拉机柄后移时保持间隙。
 
-AK-47 和 M4A4 共用 `tools/ak47/surface.mjs` 的材质生成逻辑。金属高光沿斜面连续铺开，大面只保留轻微的分段明暗。修改共用材质后需要重新生成两把枪。
+三把步枪共用 `tools/ak47/surface.mjs` 的材质生成逻辑。金属高光沿斜面连续铺开，大面只保留轻微的分段明暗。修改共用材质后要重新生成三把枪。两把 M4 的动作骨架、上下机匣和弹匣在 `tools/m4/common.mjs`，修改该文件后要重新生成两把 M4。
 
-M4A1-S 专用消音器用独立配件 ID 和模型，数值沿用 TaCZ 的 Knight QD。内置枪托引用 TaCZ 的 `oem_stock_tactical_display`，使用独立的零重量、无属性加成配置。配件索引、白名单和内置配件 ID 要保持一致。护木骨骼 `handguard_default` 的缩放中心在枪管下方，保持原始比例才能与枪管和消音器对齐。
+M4A1-S 用 `node tools/m4a1_s/build.mjs` 生成枪身、枪托和消音器各自的近远景模型、共用的 128×128 材质、整枪图标和配件图标。提把和打开的防尘盖随枪身，银色枪机随 `m4a1_bolt`。圆护木的上下凹孔和两侧合模线在 `handguard.mjs`。检查检视动作时留意提把开口、护木两端、弹匣压筋和枪托尾垫。
+
+枪托和消音器按整枪坐标建模，先渲染装好配件的物品栏图标和剪影，再用 `stock_pos`、`muzzle_pos` 将配件转换为局部坐标。两档模型的挂点必须一致。内置枪托使用独立的零重量、无属性加成配置，消音器数值沿用 TaCZ 的 Knight QD。配件索引、白名单和内置配件 ID 要保持一致。
 
 物品栏缩略图由 `RifleBadgeMixin` 给内置步枪叠加蓝底 P 的 PS 角标。第一人称用零偏移的 `run_start`、`run`、`run_hold`、`run_end` 覆盖 TaCZ 默认疾跑动作，删除这些轨道会恢复默认动作。`can_slide: false` 关闭蹲下时的额外枪姿，保留正常行走与蹲射散布。
 

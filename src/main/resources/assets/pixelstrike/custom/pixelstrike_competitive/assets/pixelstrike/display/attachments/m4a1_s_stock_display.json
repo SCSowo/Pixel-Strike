@@ -1,0 +1,13 @@
+{
+  "slot": "pixelstrike:attachment/slot/m4a1_s_stock",
+  "model": "pixelstrike:attachment/m4a1_s_stock",
+  "texture": "pixelstrike:gun/uv/m4a1_s",
+  "lod": {
+    "model": "pixelstrike:attachment/m4a1_s_stock_lod",
+    "texture": "pixelstrike:gun/uv/m4a1_s"
+  },
+  "sounds": {
+    "install": "tacz:attachments/attachment_general_a",
+    "uninstall": "tacz:attachments/attachment_general_uninstall"
+  }
+}

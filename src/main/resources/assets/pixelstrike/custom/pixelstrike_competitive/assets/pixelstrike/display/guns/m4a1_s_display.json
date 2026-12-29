@@ -1,12 +1,12 @@
 {
-  "model": "tacz:gun/m4a1_geo",
-  "texture": "tacz:gun/uv/m4a1",
+  "model": "pixelstrike:gun/m4a1_s",
+  "texture": "pixelstrike:gun/uv/m4a1_s",
   "lod": {
-    "model": "tacz:gun/lod/m4a1",
-    "texture": "tacz:gun/lod/m4a1"
+    "model": "pixelstrike:gun/m4a1_s_lod",
+    "texture": "pixelstrike:gun/uv/m4a1_s"
   },
-  "hud": "tacz:gun/hud/m4a1",
-  "slot": "tacz:gun/slot/m4a1",
+  "hud": "pixelstrike:gun/hud/m4a1_s",
+  "slot": "pixelstrike:gun/slot/m4a1_s",
   "animation": "pixelstrike:m4a1_s",
   "state_machine": "tacz:m4a1_state_machine",
   "use_default_animation": "rifle",
