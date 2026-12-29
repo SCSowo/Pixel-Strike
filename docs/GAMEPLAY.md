@@ -16,7 +16,11 @@
 
 装有 TaCZ 时，`CompetitiveGuns.register` 在首次扫描前通过 `ResourceManager.registerExportResource` 注册 `assets/pixelstrike/custom/pixelstrike_competitive`。枪包随 JAR 更新。未安装 TaCZ 时跳过注册。不要修改游戏目录中自动导出的副本。
 
-两把步枪各用独立的 `display/guns` 配置。枪身模型、材质和动作状态机按 ID 引用 TaCZ，第一人称持枪、切枪、射击、换弹和检视动作在枪包的 `assets/pixelstrike/animations`。升级 TaCZ 时检查手臂、枪机、弹匣骨骼名称以及枪口挂点。
+两把步枪各用独立的 `display/guns` 配置。动作状态机和 M4A1-S 枪身按 ID 引用 TaCZ，第一人称持枪、切枪、射击、换弹和检视动作在枪包的 `assets/pixelstrike/animations`。升级 TaCZ 时检查手臂、枪机、弹匣骨骼名称以及枪口挂点。
+
+AK-47 使用 Pixel Strike 自建的近景和远景模型，共用一张 128×128 像素材质图。枪托、机匣和护木用大块斜面塑形，弹匣的三段折面与压筋共用接缝。每个模型单位约对应两个纹理像素。近景和远景共用枪口、弹匣和持枪挂点，待机时护木和准星保持原始比例。
+
+修改 `tools/ak47/build.mjs` 的几何或 `surface.mjs` 的配色后，用 Node.js 22.15 或更高版本执行 `node tools/ak47/build.mjs`，同时生成枪包里的两个模型、材质、物品栏图标和 HUD 剪影。生成结果随仓库提交，构建和游玩无需 Node.js。物品栏图标左上角留给 PS 角标。检查空仓换弹时弹匣和左手的接触位置，以及拉机柄与手臂的相对运动。
 
 M4A1-S 专用消音器用独立配件 ID 和模型，数值沿用 TaCZ 的 Knight QD。内置枪托引用 TaCZ 的 `oem_stock_tactical_display`，使用独立的零重量、无属性加成配置。配件索引、白名单和内置配件 ID 要保持一致。护木骨骼 `handguard_default` 的缩放中心在枪管下方，保持原始比例才能与枪管和消音器对齐。
 
@@ -30,7 +34,7 @@ M4A1-S 专用消音器用独立配件 ID 和模型，数值沿用 TaCZ 的 Knigh
 
 两支步枪的掏枪动画均为 0.98 秒，旧枪收起时间另算。`draw_time` 为 0.9 秒。AK 在 0.301 秒、M4 在 0.265 秒开始拉栓，拉到底后分别停留约 60 和 83 毫秒，在 0.541 和 0.590 秒完成复位。左手沿弧线回抓护木。
 
-第一人称与第三人称共用 48 kHz 单声道单发音效，保留尾响。替换枪声后按实际射速叠加一整匣，检查削波。切枪和换弹用 `sound_effects` 分段播放 `tacz_sounds/rifles` 下的采样。按采样里的金属撞击声对齐动作，触发时刻要扣掉采样前奏。显示配置的 `draw_charge` 和 M4 的 `draw_raise` 只用来预加载。留空 `sounds.draw`，也不要配整段换弹音轨，避免叠播。
+AK-47 的 `shoot` 给开枪者播放 48 kHz 立体声，`shoot_3p` 给旁人播放单声道以保留方位。M4A1-S 沿用 48 kHz 单声道。替换枪声后按实际射速叠加一整匣，检查各声道削波。切枪和换弹用 `sound_effects` 分段播放 `tacz_sounds/rifles` 下的采样。按采样里的金属撞击声对齐动作，触发时刻要扣掉采样前奏。显示配置的 `draw_charge` 和 M4 的 `draw_raise` 只用来预加载。留空 `sounds.draw`，也不要配整段换弹音轨，避免叠播。
 
 `LocalRifleAimMixin` 在客户端拦截这两个枪械 ID 的开镜请求，`RifleAimMixin` 在服务端强制腰射。松开瞄准键和其他枪械沿用 TaCZ 行为。玩家的视场角效果设置不变。
 

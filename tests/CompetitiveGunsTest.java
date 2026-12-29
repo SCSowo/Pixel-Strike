@@ -2,8 +2,12 @@ package io.github.scsowo.pixelstrike.demo;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import java.awt.image.BufferedImage;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.HashSet;
+import javax.imageio.ImageIO;
 import static io.github.scsowo.pixelstrike.demo.CompetitiveGuns.*;
 
 public final class CompetitiveGunsTest {
@@ -21,11 +25,99 @@ public final class CompetitiveGunsTest {
             assert header.length==44 : name;
             assert new String(header,0,4,StandardCharsets.US_ASCII).equals("OggS");
             assert new String(header,29,6,StandardCharsets.US_ASCII).equals("vorbis");
-            assert header[39]==1 : "positional sounds must be mono";
-            if(name.endsWith("_fire")) {
+            boolean stereo=name.equals("ak47_fire_stereo");
+            assert header[39]==(stereo?2:1) : name+" channel count";
+            if(stereo || name.endsWith("_fire")) {
                 int rate=java.nio.ByteBuffer.wrap(header).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt(40);
                 assert rate==48000 : name+" sample rate";
             }
+        }
+    }
+
+    static String localAsset(JsonObject view,String key) {
+        String id=view.get(key).getAsString();
+        assert id.startsWith("pixelstrike:") : id;
+        return id.substring("pixelstrike:".length());
+    }
+
+    static BufferedImage texture(JsonObject view,String key) throws Exception {
+        String path=ROOT+"/assets/pixelstrike/textures/"+localAsset(view,key)+".png";
+        try(var in=CompetitiveGunsTest.class.getResourceAsStream(path)) {
+            assert in!=null : path;
+            var image=ImageIO.read(in);
+            assert image!=null : path;
+            return image;
+        }
+    }
+
+    static void akCube(JsonObject box,BufferedImage atlas) {
+        // Sloped pieces may rotate and have fractional dimensions. Only UVs use whole pixels.
+        for(String key:new String[]{"origin","size","pivot","rotation"}) {
+            if(!box.has("rotation") && (key.equals("pivot") || key.equals("rotation"))) continue;
+            var vector=box.getAsJsonArray(key);
+            assert vector!=null && vector.size()==3 : key;
+            for(var axis:vector) {
+                double value=axis.getAsDouble();
+                assert Double.isFinite(value) && (!key.equals("size") || value>0) : key;
+            }
+        }
+        var uv=box.getAsJsonObject("uv");
+        for(String side:new String[]{"north","south","east","west","up","down"}) {
+            var face=uv.getAsJsonObject(side);
+            assert face!=null : side;
+            var origin=face.getAsJsonArray("uv");
+            var size=face.getAsJsonArray("uv_size");
+            assert origin.size()==2 && size.size()==2 : side;
+            int x=origin.get(0).getAsBigDecimal().intValueExact(), y=origin.get(1).getAsBigDecimal().intValueExact();
+            int w=size.get(0).getAsBigDecimal().intValueExact(), h=size.get(1).getAsBigDecimal().intValueExact();
+            assert x>=0 && w>0 && x<=atlas.getWidth()-w : face;
+            assert y>=0 && h>0 && y<=atlas.getHeight()-h : face;
+            for(int j=y;j<y+h;j++) for(int i=x;i<x+w;i++)
+                assert (atlas.getRGB(i,j)>>>24)==255 : "Unpainted AK texel at "+i+","+j;
+        }
+    }
+
+    static void akModel(JsonObject display,JsonObject actions) throws Exception {
+        var slot=texture(display,"slot");
+        var hud=texture(display,"hud");
+        assert slot.getWidth()==64 && slot.getHeight()==64;
+        assert hud.getWidth()==384 && hud.getHeight()==128;
+        for(int x=0;x<24;x++) for(int y=0;y<14;y++)
+            assert (slot.getRGB(x,y)>>>24)==0 : "Leave space for the PS badge";
+        var atlas=texture(display,"texture");
+        var lod=display.getAsJsonObject("lod");
+        assert lod.get("texture").equals(display.get("texture"));
+        assert !lod.get("model").equals(display.get("model"));
+        for(var view:new JsonObject[]{lod,display}) {
+            var model=json("assets/pixelstrike/geo_models/"+localAsset(view,"model")+".json");
+            assert model.get("format_version").getAsString().equals("1.12.0");
+            var geometry=model.getAsJsonArray("minecraft:geometry").get(0).getAsJsonObject();
+            var description=geometry.getAsJsonObject("description");
+            assert description.get("texture_width").getAsInt()==atlas.getWidth();
+            assert description.get("texture_height").getAsInt()==atlas.getHeight();
+            var bones=new HashMap<String,JsonObject>();
+            for(var entry:geometry.getAsJsonArray("bones")) {
+                var bone=entry.getAsJsonObject();
+                String name=bone.get("name").getAsString();
+                assert !bones.containsKey(name) : name;
+                bones.put(name,bone);
+            }
+            // An animation pivot can move cubes nested several bones below it.
+            var visible=new HashSet<String>();
+            for(var bone:bones.values()) {
+                if(!bone.has("cubes") || bone.getAsJsonArray("cubes").isEmpty()) continue;
+                for(var cube:bone.getAsJsonArray("cubes")) akCube(cube.getAsJsonObject(),atlas);
+                while(visible.add(bone.get("name").getAsString()) && bone.has("parent"))
+                    bone=bones.get(bone.get("parent").getAsString());
+            }
+            assert !visible.isEmpty();
+            if(view==lod) continue;
+            for(String name:new String[]{"muzzle_flash","shell","thirdperson_hand","ground","fixed","idle_view"})
+                assert bones.containsKey(name) : name;
+            for(var action:actions.entrySet())
+                for(String name:action.getValue().getAsJsonObject().getAsJsonObject("bones").keySet())
+                    assert bones.containsKey(name) : action.getKey()+" missing "+name;
+            assert visible.contains("bolt") && visible.contains("mag_and_bullet");
         }
     }
 
@@ -84,13 +176,14 @@ public final class CompetitiveGunsTest {
         assert display.get("animation").getAsString().equals(id);
         assert display.get("iron_zoom").getAsFloat()==1;
         var sounds=display.getAsJsonObject("sounds");
-        sound(name+"_fire",sounds.get("shoot").getAsString());
-        assert sounds.get("shoot").equals(sounds.get("shoot_3p"));
+        sound(name+(AK.equals(id)?"_fire_stereo":"_fire"),sounds.get("shoot").getAsString());
+        sound(name+"_fire",sounds.get("shoot_3p").getAsString());
         if(M4.equals(id)) {
             assert sounds.get("shoot").equals(sounds.get("silence"));
             assert sounds.get("silence").equals(sounds.get("silence_3p"));
         }
         var actions=json("assets/pixelstrike/animations/"+name+".animation.json").getAsJsonObject("animations");
+        if(AK.equals(id)) akModel(display,actions);
         // TaCZ supplies rifle defaults for missing clips. Keep these additive tracks neutral.
         assert !data.get("can_slide").getAsBoolean();
         for(String key:new String[]{"run_start","run","run_hold","run_end"}) {

@@ -8,8 +8,6 @@
         "righthand": {"position":[-6.72,-14.28,7.45],"rotation":[99,6,-176],"scale":[1,1.48,1]},
         "lefthand": {"position":[7.5,-11.9,-8.85],"rotation":[94,-30,-135],"scale":[1,1.48,1]},
         "constraint": {"rotation":[0.22,0.17,0.28],"position":[0.1,0.1,0.1]},
-        "handguard2": {"scale":[1.055,1.045,1]},
-        "iron_sight4": {"scale":[1,0.94,1]},
         "root": {"position":[-3.72,-1.04,-1.51],"rotation":[1.74,6.95,-0.48]}
       }
     },

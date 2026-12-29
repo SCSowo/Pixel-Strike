@@ -1,12 +1,12 @@
 {
-  "model": "tacz:gun/ak47_geo",
-  "texture": "tacz:gun/uv/ak47",
+  "model": "pixelstrike:gun/ak47",
+  "texture": "pixelstrike:gun/uv/ak47",
   "lod": {
-    "model": "tacz:gun/lod/ak47",
-    "texture": "tacz:gun/lod/ak47"
+    "model": "pixelstrike:gun/ak47_lod",
+    "texture": "pixelstrike:gun/uv/ak47"
   },
-  "hud": "tacz:gun/hud/ak47",
-  "slot": "tacz:gun/slot/ak47",
+  "hud": "pixelstrike:gun/hud/ak47",
+  "slot": "pixelstrike:gun/slot/ak47",
   "animation": "pixelstrike:ak47",
   "state_machine": "tacz:ak47_state_machine",
   "use_default_animation": "rifle",
@@ -15,7 +15,7 @@
   "preload_sounds": ["draw_charge"],
   "sounds": {
     "draw_charge": "pixelstrike:rifles/ak47_draw",
-    "shoot": "pixelstrike:rifles/ak47_fire",
+    "shoot": "pixelstrike:rifles/ak47_fire_stereo",
     "shoot_3p": "pixelstrike:rifles/ak47_fire",
     "put_away": "tacz:ak47/ak47_put_away",
     "melee_push": "tacz:melee_stock/melee_stock_01",
