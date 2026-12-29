@@ -29,9 +29,17 @@ function rifle(lod) {
         box(m,x,(y1+y2)/2,(z1+z2)/2,width,h,Math.hypot(z2-z1,y2-y1),
             Math.atan2(y2-y1,z2-z1)/deg);
     }
-    function tube(m,y,start,end,r,x=0) {
-        if (lod) return box(m,x,y,(start+end)/2,2*r,2*r,end-start);
-        for (let i=0;i<4;i++) box(m,x,y,(start+end)/2,2*r,.829*r,end-start-i*.004,0,45*i);
+    function tube(m,y,start,end,r,x=0,steps=4) {
+        if (lod && steps===4) return box(m,x,y,(start+end)/2,2*r,2*r,end-start);
+        const n=lod ? 4 : steps;
+        // Keep the original octagonal width on small parts such as the magazine round.
+        const face=n===4 ? .829*r : 2*r*Math.tan(Math.PI/(2*n));
+        // Opposite faces share one box. Stagger the caps to avoid coplanar ends.
+        for (let i=0;i<n;i++) box(m,x,y,(start+end)/2,2*r,face,end-start-i*.004,0,180*i/n);
+    }
+    // Cross section around the bore. A positive turn points from the top to the left.
+    function radial(m,angle,r,z,w,h,d) {
+        box(m,r*Math.sin(angle*deg),9.55+r*Math.cos(angle*deg),z,w,h,d,0,angle);
     }
     function stud(m,x,y,z,r) {
         box(m,x,y,z,.092,r*1.48,r*1.48,45);
@@ -56,38 +64,92 @@ function rifle(lod) {
         bone('righthand_pos',[0,8,0],'righthand');
     }
 
-    // Black telescoping stock, open triangular brace and inset adjustment latch.
+    // Collapsible stock. The offset cheek rest slopes back to the latch at its nose.
     bone('carbine_stock',[0,9.55,1.5]);
-    tube('plate',9.55,1.05,6.56,.583);
-    box('dark',0,9.06,4.54,.77,.701,4.2);
+    tube('plate',9.55,1.05,6.56,.583,0,6);
     tube('steel',9.55,1.59,2.03,.717);
-    tube('blue',9.55,5.61,14.976,.823);
-    box('well',0,8.599,10.122,1.439,1.109,8.922);
-    beam('plate',0,10.12,8.35,15.627,5.532,1.289,.605);
-    beam('dark',0,14.797,10.281,15.72,5.399,1.63,.541);
-    beam('blue',0,14.717,10.302,15.638,5.432,1.672,.207);
-    beam('plate',0,13.582,8.221,15.149,6.141,.88,.485);
-    box('dark',0,8.126,7.7,1.418,.971,2.98);
-    for (const s of sides) {
-        beam('well',s*.69,6.862,8.18,8.85,8.176,.288,.565);
-        beam('blue',s*.683,8.713,8.209,10.823,7.573,.338,.642);
-        if (lod) continue;
-        beam('steel',s*.799,8.978,8.437,10.828,7.88,.132,.09);
-        for (let i=0;i<5;i++) box('plate',s*.859,7.814+i*.049,10.536-i*.164,.047,.361,.069,-17);
-        stud('dark',s*.834,8.161,7.233,.232);
-        stud('edge',s*.876,8.161,7.233,.115);
-        stud('edge',s*.724,8.105,12.224,.336);
-        stud('rivet',s*.769,8.105,12.224,.218);
-        beam('steel',s*.726,13.205,8.078,14.623,9.184,.148,.16);
-        box('dark',s*.719,8.841,6.319,.051,.326,.342,45);
-    }
+    box('dark',0,9.067,5.119,.692,.851,2.961);
+    beam('well',0,3.384,9.061,3.822,8.746,.621,.276);
+    if (!lod) for (let i=0;i<3;i++) tube('blue',9.55,2.02+i*.11,2.09+i*.11,.616);
+
+    // Broad cheeks with a rolled top and a tucked-under lower edge.
+    box('well',0,9.18,10.453,lod ? 1.64 : 1.304,1.731,9.018);
+    box('blue',0,10.06,9.823,.6,.349,10.342);
+    beam('well',0,4.803,10.024,6.167,8.481,1.386,.431);
+    box('plate',0,8.303,10.474,1.391,.287,8.972);
     if (!lod) {
-        box('edge',0,10.354,10.169,.481,.058,8.713);
-        for (let i=0;i<12;i++) box('well',0,10.074-i*.398,15.125+i*.075,1.383,.16,.114,10.7);
-        tube('edge',9.55,2.034,2.15,.643);
-        box('dark',0,8.06,5.839,.723,.955,.185);
-        box('dark',0,7.633,6.189,.728,.168,.796);
+        for (const s of sides) {
+            box('blue',s*.429,9.997,9.872,.426,.34,10.223,0,s*22.5);
+            box('blue',s*.675,9.888,9.985,.275,.255,9.983,0,s*50);
+            box('well',s*.754,9.508,10.187,.281,.708,9.551,0,-s*6.4);
+            box('well',s*.752,8.868,10.366,.29,.661,9.152,0,s*6.5);
+            box('plate',s*.658,8.401,10.458,.247,.423,8.928,0,s*28);
+            beam('well',s*.712,4.935,9.97,6.033,8.587,.267,.282);
+        }
     }
+
+    // Thin triangular web, pierced right through for the two sling slots.
+    // The inclined rim hides the stepped lower edges of the inset web.
+    box('plate',0,8.091,10.52,.916,.228,8.834);
+    box('plate',0,7.803,8.452,1.15,.639,4.716);
+    box('plate',0,7.622,14.273,.884,.78,1.338);
+    box('plate',0,6.396,14.475,.872,1.788,.756);
+    box('plate',0,5.837,14.068,.865,.282,.623);
+    beam('plate',0,14.178,5.73,14.91,5.339,.877,.355);
+    box('plate',0,7.426,12.232,.89,.538,3.094);
+    box('plate',0,6.844,13.043,.883,.693,1.451);
+    box('plate',0,6.245,13.563,.864,.67,.425);
+    beam('plate',0,11.3,7.418,13.591,6.209,.868,.564);
+    beam('well',0,9.749,7.884,14.904,5.164,1.117,.223);
+    beam('well',0,5.975,8.32,6.409,7.609,1.138,.219);
+    if (!lod) {
+        for (const s of sides) for (const t of sides) {
+            box('plate',0,7.835+s*.136,12.207+t*1.392,.911,.133,.133,45);
+            box('plate',0,6.599+s*.632,13.935+t*.167,.861,.13,.13,45);
+        }
+        beam('blue',0,12.52,6.559,14.475,8.121,1.037,.118);
+        box('plate',0,6.914,14.832,1.079,3.059,.153);
+        box('well',0,6.518,14.626,1.19,.452,.367);
+        // The steel socket has a dark recess and an annular rim on both sides.
+        const radius=.328;
+        for (let i=0;i<12;i++) {
+            const a=i*30;
+            box('blue',0,6.918+radius*Math.cos(a*deg),13.102-radius*Math.sin(a*deg),
+                1.311-i*.002,.142,.217,a);
+        }
+        for (const s of sides) {
+            stud('rivet',s*.496,6.918,13.102,.251);
+            stud('dark',s*.6,7.895,6.505,.152);
+            box('blue',s*.46,7.675,12.174,.075,.059,2.487);
+        }
+    }
+
+    // Latch paddle follows the slope of the web, with a small exposed pivot below.
+    box('well',0,7.733,8.112,1.342,.675,2.09);
+    beam('well',0,9.035,7.719,10.859,6.863,1.361,.69);
+    beam('well',0,6.869,7.649,7.165,7.796,1.327,.509);
+    box('plate',0,7.249,8.233,.431,.455,.513);
+    if (!lod) {
+        beam('blue',0,9.179,8.027,11.003,7.171,1.372,.056);
+        beam('plate',0,9.042,7.395,10.77,6.584,1.34,.103);
+        for (const s of sides) {
+            stud('rivet',s*.218,7.187,8.234,.126);
+            for (let i=0;i<5;i++) box('plate',s*.682,6.901+i*.074,10.704-i*.157,.034,.459,.067,-25);
+        }
+    }
+
+    // Nearly vertical rubber pad, with separate rounded shoulders and heel.
+    box('dark',0,7.628,15.278,1.465,4.528,.821);
+    box('plate',0,7.62,15.024,1.593,4.631,.322);
+    for (const s of sides) {
+        box('dark',0,7.633+s*2.322,15.2,1.39,.419,.679);
+        box('dark',0,7.633+s*2.255,15.482,1.432,.341,.431,-s*45);
+        box('plate',0,7.632+s*2.335,15.018,1.493,.314,.382,s*36);
+        if (lod) continue;
+        box('plate',s*.735,7.63,15.448,.184,4.383,.414,0,0,-s*23);
+        box('rivet',s*.797,7.623,15.156,.063,4.238,.089);
+    }
+    if (!lod) for (let i=0;i<14;i++) box('plate',0,5.537+i*.321,15.682,1.233,.139,.108);
 
     // Forged lower, slanted magazine collar and the trigger guard.
     bone('lower_receiver',[0,8.2,-4.2]);
@@ -134,25 +196,33 @@ function rifle(lod) {
     // Split the upper around the ejection port so the moving carrier can recede
     // completely inside the stock even when the draw and bolt-caught tracks overlap.
     bone('upper_receiver',[0,9.55,-4.01]);
-    tube('blue',9.55,-8.722,-7.779,.721);
-    tube('blue',9.55,-3.614,1.519,.721);
-    box('blue',.201,9.553,-5.699,1.044,.754,4.264);
-    box('blue',0,9.885,-5.699,1.129,.323,4.218);
-    box('blue',0,10.108,-5.699,.693,.332,4.199);
-    box('well',0,9.172,-5.685,1.283,.337,4.218);
-    box('plate',0,10.294,-4.38,1.201,.304,8.218);
+    // Continuous curved shoulders. Only close the right side ahead of and behind the port.
+    const step=lod ? 30 : 15;
+    const faceWidth=2*.753*Math.tan(step*deg/2);
+    for (let a=-60;a<=120;a+=step) {
+        const m=Math.abs(a)<=45 ? 'steel' : a>90 ? 'plate' : 'well';
+        radial(m,a,.354,-3.602,faceWidth,.798,10.244-(a+60)/step*.003);
+    }
+    for (let a=-120;a<-60;a+=step) {
+        const trim=(a+120)/step*.003;
+        radial('well',a,.354,-8.248,faceWidth,.798,.952-trim);
+        radial('well',a,.354,-1.052,faceWidth,.798,5.139-trim);
+    }
+    box('plate',0,9.155,1.23,.941,.336,.56);
+    box('well',0,9.186,-5.685,1.283,.302,4.218);
+    box('plate',0,10.294,-4.38,.825,.304,8.218);
     box('dark',-.325,9.518,-5.695,.056,.702,4.197);
-    box('steel',-.582,9.922,-5.695,.316,.292,4.197);
+    box('steel',-.566,9.848,-5.695,.283,.103,4.197);
     box('plate',-.824,9.054,-5.722,.228,.4,4.335);
     box('well',-.847,9.566,-3.312,.412,.928,.632,-19);
-    box('edge',0,10.533,-4.48,1.254,.197,8.107);
+    box('blue',0,10.502,-4.48,1.016,.15,8.107);
     if (!lod) {
-        box('edge',.647,9.826,-4.271,.143,.17,8.546);
+        for (const s of sides) box('steel',s*.504,10.546,-4.48,.139,.152,8.094,0,-s*45);
         box('steel',-.942,9.437,-1.244,1.285,.427,.464,0,0,31);
         box('plate',-1.499,9.437,-.902,.303,.645,.678,0,0,31);
         box('edge',-.939,9.171,-5.762,.119,.109,4.086);
         box('steel',-.941,8.941,-5.692,.061,.129,3.72);
-        for (let i=0;i<14;i++) box('blue',0,10.708,-8.259+i*.574,1.313,.208,.341);
+        for (let i=0;i<14;i++) box('blue',0,10.68,-8.259+i*.574,1.153,.219,.341);
     }
     bone('m4a1_pull',[0,11,0]);
     box('plate',0,10.232,-2.244,.579,.279,6.207);
@@ -186,41 +256,69 @@ function rifle(lod) {
         stud('dark',-.865,11.194,-1.591,.186);
     }
 
-    // Separate ribbed top cover, vent strip and lower rail on the short fore-end.
+    // The barrel is visible through the diagonal openings between the four rails.
     bone('handguard_default',[0,9.55,-13.812]);
-    tube('plate',9.55,-9.822,-8.502,1.091);
-    box('well',0,9.412,-14.147,1.718,1.743,8.688);
-    box('blue',0,10.387,-14.956,1.305,.843,6.982);
-    box('plate',0,8.421,-14.168,1.437,.437,8.686);
-    for (const s of sides) {
-        box('steel',s*.689,10.467,-14.955,.572,.437,6.971,0,s*45);
-        box('plate',s*.885,8.807,-14.157,.303,.746,8.679);
-        for (let i=0;i<6;i++) {
-            const z=-17.697+i*1.355;
-            box('rivet',s*.863,9.514,z,.058,.383,.71);
-            if (!lod) box('steel',s*.876,9.289,z,.061,.083,.602);
-        }
-        if (lod) continue;
-        for (let i=0;i<15;i++) box('blue',s*1.052,8.815,-18.135+i*.57,.13,.735,.356);
-        for (let i=0;i<9;i++) box('well',s*1.08,9.55,-9.631+i*.122,.066,.84,.064);
-    }
-    box('steel',0,10.383,-10.708,1.4,.505,1.578);
+    tube('dark',9.55,-18.459,-9.738,.408);
+    tube('plate',9.55,-9.822,-8.502,1.026,0,8);
     if (!lod) {
-        for (let i=0;i<8;i++) {
-            const z=-18.167+i*.914;
-            box('well',0,10.826,z,1.27,.097,.1);
-            for (const s of sides) box('well',s*.817,10.606,z,.506,.165,.107,0,s*45);
+        for (let i=0;i<16;i++) radial('well',i*22.5,1.04,-9.163,.249,.078,1.151);
+        tube('steel',9.55,-18.526,-18.29,.806,0,6);
+    }
+    // A cover curls around the rail flange. Its narrow lips run continuously
+    // below the ribs, leaving a recessed line between neighbouring pads.
+    const panelPitch=.773, panelFront=-18.413;
+    function cover(angle,count) {
+        const length=count*panelPitch, mid=panelFront+length/2;
+        const radius=.648, base=.656;
+        function arc(m,a,r,h,z,d) {
+            const dir=angle+a;
+            const x=base*Math.sin(angle*deg)+r*Math.sin(dir*deg);
+            const y=base*Math.cos(angle*deg)+r*Math.cos(dir*deg);
+            box(m,x,9.55+y,z,2*(r+h/2)*Math.tan(13*deg),h,d,0,dir);
         }
-        for (let i=0;i<15;i++) box('blue',0,8.153,-18.135+i*.57,1.213,.151,.351);
-        box('plate',0,10.617,-10.663,.607,.203,.922);
-        for (const s of sides) stud('edge',s*.914,8.85,-17.686,.138);
+        for (const a of [-52,-26,0,26,52]) {
+            const lip=Math.abs(a)===52;
+            const trim=(a+52)*.00015;
+            if (lod || lip) {
+                arc('plate',a,radius-.099,.198,mid,length-trim);
+                continue;
+            }
+            arc('dark',a,radius-.128,.178,mid,length-trim);
+            for (let i=0;i<count;i++) {
+                const z=panelFront+(i+.5)*panelPitch;
+                arc('well',a,radius-.027,.054,z,panelPitch-.059-trim);
+            }
+        }
+    }
+    for (const angle of [0,90,180,270]) {
+        const pads=angle===180 ? 0 : angle===90 ? 8 : 11;
+        // Offset end faces at the intersecting roots. The T-section remains
+        // visible from the front even with all three covers in place.
+        radial('plate',angle,.643,-14.145,.524,.674,8.688-angle*.0001);
+        radial('blue',angle,1.011,-14.145,.892,.167,8.656);
+        if (!lod) {
+            for (let i=0;i<7;i++) {
+                radial('plate',angle+45,.676,-18.202+i*1.351,.674,.214,.621);
+            }
+            for (let i=0;i<15;i++) {
+                const z=-18.135+i*.57;
+                if (z > panelFront+pads*panelPitch) radial('steel',angle,1.127,z,.784,.13,.356);
+            }
+        }
+        if (pads) cover(angle,pads);
+    }
+    if (!lod) {
+        box('steel',1.212,9.55,-11.801,.128,.645,.468);
+        box('plate',1.282,9.55,-11.812,.063,.317,.206);
+        box('steel',0,10.785,-10.205,.536,.185,.347);
     }
 
     // Open triangular sight, sling loop and a short, slotted flash hider.
     bone('front_post',[0,9.55,-20.73]);
     tube('blue',9.55,-23.181,-18.253,.371);
     tube('steel',9.55,-21.453,-20.572,.513);
-    beam('blue',0,-21.198,9.764,-20.552,11.682,.626,.404);
+    beam('blue',0,-21.198,9.764,-20.552,11.682,.424,.404);
+    for (const s of sides) box('well',s*.223,10.651,-20.893,.123,1.856,.382,-18.6,s*3.8);
     beam('steel',0,-20.472,11.623,-18.597,9.976,.403,.238);
     box('well',0,11.659,-20.531,.744,.337,.759);
     box('dark',0,11.986,-20.576,.112,.529,.115);
@@ -230,20 +328,25 @@ function rifle(lod) {
         tube('steel',9.55,-19.06,-18.58,.541);
         for (const s of sides) {
             stud('pin',s*.321,10.084,-20.993,.107);
-            box('well',s*.745,8.617,-19.241,.164,1.205,.191,14);
+            box('well',s*.739,8.473,-19.205,.125,.263,.152,14);
+            for (const t of sides) {
+                box('blue',s*.671,8.473+t*.184,-19.205-t*.046,.13,.212,.158,14,-s*t*45);
+            }
         }
-        box('steel',0,8.061,-19.104,1.62,.161,.195);
-        box('steel',0,9.142,-19.372,1.623,.162,.189);
+        box('plate',0,8.944,-19.315,.333,.547,.248,14);
+        box('steel',0,8.228,-19.144,1.246,.131,.151,14);
+        box('steel',0,8.718,-19.266,1.246,.131,.151,14);
     }
     bone('flash_hider',[0,9.55,-25.62]);
     tube('steel',9.55,-23.787,-22.877,.49);
-    tube('plate',9.55,-25.949,-23.655,.531);
-    tube('rivet',9.55,-25.977,-25.921,.333);
+    tube('plate',9.55,-25.858,-23.655,.483,0,8);
+    tube('rivet',9.55,-25.884,-25.839,.332,0,6);
     if (!lod) {
+        for (let i=0;i<16;i++) radial('steel',i*22.5,.404,-25.891,.194,.143,.16-i*.002);
         for (const z of [-23.69,-23.378]) tube('edge',9.55,z-.05,z+.053,.522);
         for (const s of sides) {
-            for (let i=0;i<6;i++) box('dark',s*.531,9.55,-25.645+i*.268,.067,.418,.144);
-            box('steel',s*.332,9.892,-24.888,.381,.119,1.883,0,s*45);
+            for (let i=0;i<6;i++) box('dark',s*.472,9.55,-25.645+i*.268,.067,.325,.144);
+            box('steel',s*.317,9.867,-24.888,.242,.107,1.826,0,s*45);
         }
     }
 
