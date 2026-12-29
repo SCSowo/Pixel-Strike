@@ -67,13 +67,13 @@ final class ManagementScreen extends ArenaScreen {
             mapControls();
             return;
         }
-        int top=managementTop();
-        if(n.contains("tLimit")) {
-            addRenderableWidget(new Capacity(0,top+25));
-            addRenderableWidget(new Capacity(1,top+55));
+        if(page==RoomPage.LIMITS) {
+            addRenderableWidget(new Capacity(0,138));
+            addRenderableWidget(new Capacity(1,177));
+            return;
         }
         int side="CT".equals(n.getString("team"))?1:0;
-        int y=top+91,h=(288-y)/2;
+        int y=managementTop()+18,h=(288-y)/2;
         action(12,y,260,h,map,tr("mapSettings"),0,()->showPage(RoomPage.MAP));
         action(278,y,260,h,gun,Component.translatableWithFallback("pixelstrike.menu.inventoryManagement",
                 "%s · %s",tr("loadout"),GunEditor.text("edit")),0,()->PersonalScreen.load(side*30,""));
@@ -283,12 +283,12 @@ final class ManagementScreen extends ArenaScreen {
         if(page==RoomPage.MAP) {
             heading(g,tr("mapSettings"));
             drawMap(g,mx,my);
+        } else if(page==RoomPage.LIMITS) {
+            heading(g,tr("capacity"));
+            g.drawCenteredString(font,tr(casual()?"casual":"competitive"),W/2,99,ACCENT);
+            g.fill(12,124,538,209,0xff111c2c);
         } else if(page==RoomPage.ADMIN) {
-            int top=managementTop();
-            g.drawString(font,title,12,top,ACCENT,false);
-            var limits=tr(casual()?"casual":"competitive").copy().append("  ·  ").append(tr("capacity"));
-            g.drawString(font,limits,538-font.width(limits),top,MUTED,false);
-            g.fill(12,top+16,538,top+83,0xff111c2c);
+            g.drawString(font,title,12,managementTop(),ACCENT,false);
         }
         super.renderPage(g,mx,my,partial);
     }

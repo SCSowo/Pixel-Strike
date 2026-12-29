@@ -160,11 +160,11 @@ public class ArenaScreen extends MenuPage {
         hits.clear();
         if(page==RoomPage.ROOM) return;
         button(458,11,80,tr("spawn_back"),this::onClose);
-        if(page!=RoomPage.MAP && RoomPage.movement(n)) movementButton();
+        if(page.settingsHome() && RoomPage.movement(n)) movementButton();
     }
     @Override void renderPage(GuiGraphics g,int mx,int my,float partial) {
         if(page==RoomPage.ROOM) {room(g,mx,my);return;}
-        if(page!=RoomPage.MAP) {
+        if(page.settingsHome()) {
             heading(g,Component.translatable("options.title"));
             if(RoomPage.movement(n)) playerSettings(g);
         }
@@ -435,6 +435,9 @@ public class ArenaScreen extends MenuPage {
                 String clock="00:"+(time<10?"0":"")+time;
                 g.drawString(font,clock,368+headerWidth-font.width(clock),18,time<=5?WARNING:WHITE,false);
             }
+        } else if(this instanceof ManagementScreen && RoomPage.canSetLimits(n)) {
+            var limits=tr("capacity").copy().append("  "+limit(0)+" v "+limit(1)+"  ").append(tr("next"));
+            buttonLabel(g,368,12,headerWidth,limits,ACCENT,false,()->showPage(RoomPage.LIMITS));
         } else if(!active) {
             var state="-".equals(n.getString("team"))?tr("title"):n.getInt("nt")==0 || n.getInt("nc")==0?tr("need"):
                     Component.translatableWithFallback("pixelstrike.room.wait","等待开赛");
