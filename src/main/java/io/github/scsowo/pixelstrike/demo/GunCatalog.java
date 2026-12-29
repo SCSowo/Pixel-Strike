@@ -42,6 +42,12 @@ public final class GunCatalog extends SavedData {
     private final Set<Pool> autoBots=EnumSet.noneOf(Pool.class);
     private final Set<Pool> autoStarters=EnumSet.noneOf(Pool.class);
     Set<String> pool(Pool pool) {return autoBots.contains(pool)?Set.of():choices(pool,false);}
+    public static int manualPools(ServerLevel level) {
+        var catalog=get(level);
+        int count=0;
+        for(var pool:Pool.values()) if(!catalog.pool(pool).isEmpty()) count++;
+        return count;
+    }
     Set<String> choices(Pool pool,boolean starter) {
         return Collections.unmodifiableSet((starter?starters:pools).getOrDefault(pool,Set.of()));
     }

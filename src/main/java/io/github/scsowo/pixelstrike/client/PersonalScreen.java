@@ -12,7 +12,8 @@ final class PersonalScreen extends Screen {
     private static final int W=540,H=296,BLUE=UiStyle.CT,PINK=UiStyle.T,PRICE=0xff72ead1,
             TEXT=UiStyle.WHITE,DIM=UiStyle.MUTED;
     private final CompoundTag data;
-    private final ReviewPanel review;
+    private final GameHistoryPanel history;
+    private final LockerPanel locker;
     final Screen parent;
     private int selected,page;
     private boolean editingEmptyPool;
@@ -27,11 +28,9 @@ final class PersonalScreen extends Screen {
                 Component.translatable("pixelstrike.menu."+("records".equals(data.getString("msg"))?"review":"loadout")));
         this.data=data;
         this.parent=parent;
-        review="records".equals(data.getString("msg"))
-                ?new ReviewPanel(data.getList("games",Tag.TAG_COMPOUND),this::onClose,
-                        data.getInt("page"),data.getInt("pages"),i->request("historyPage",i,"")):null;
+        history="records".equals(data.getString("msg"))?new GameHistoryPanel(data,this):null;
+        locker="roomStock".equals(data.getString("group"))?new LockerPanel(data):null;
         selected=data.getInt("code")%10;
-        if(review!=null && data.getBoolean("last")) review.select(data.getList("games",Tag.TAG_COMPOUND).size()-1);
         if(!data.getString("focus").isEmpty()) {
             int pending=0;
             for(var row:data.getList("items",Tag.TAG_COMPOUND)) {
@@ -46,6 +45,16 @@ final class PersonalScreen extends Screen {
             }
         }
     }
+    static void stock() {request("roomStock",0,"");}
+    boolean accept(CompoundTag n) {
+        if(history!=null) return history.accept(n);
+        if(locker==null || !"roomStock".equals(n.getString("group"))) return false;
+        locker.accept(n);
+        return true;
+    }
+    void roomUpdate(CompoundTag n) {
+        if(locker!=null) locker.music(n);
+    }
     static void load(int code,String key) {
         PixelStrikeNetwork.CHANNEL.sendToServer(new ArenaPackets.Request("loadout",code,key));
     }
@@ -54,46 +63,43 @@ final class PersonalScreen extends Screen {
     }
     private boolean botPool() {return starter() || "botPool".equals(data.getString("group"));}
     private boolean starter() {return data.getString("group").startsWith("start");}
-    private boolean managing() {return parent instanceof ManagementScreen admin && admin.rules && admin.edit();}
+    private boolean managing() {return parent instanceof ManagementScreen admin && admin.page==RoomPage.ADMIN && admin.edit();}
     @Override public boolean isPauseScreen(){return false;}
     @Override public void onClose(){
+        if(history!=null && history.back() || locker!=null && locker.back()) return;
         if(parent!=null) {minecraft.setScreen(parent);return;}
         super.onClose();
         PixelStrikeNetwork.CHANNEL.sendToServer(new ArenaPackets.Request("open",0,""));
     }
     @Override public void tick(){
         if(ShopScreen.enrolled()) minecraft.setScreen(null);
-        else if(parent instanceof ManagementScreen manager) manager.tick();
+        else if(parent instanceof ArenaScreen room) room.tick();
     }
-    private float reviewScale() {
-        return MenuPage.scale(width,height)*MenuPage.W/ReviewPanel.W;
-    }
-    private double localX(double x) {return (x-width*.5)/reviewScale()+ReviewPanel.W*.5;}
-    private double localY(double y) {return (y-height*.5)/reviewScale()+ReviewPanel.H*.5;}
+    private double localX(double x) {return (x-width*.5)/MenuPage.scale(width,height)+MenuPage.W*.5;}
+    private double localY(double y) {return (y-height*.5)/MenuPage.scale(width,height)+MenuPage.H*.5;}
     @Override public boolean mouseScrolled(double x,double y,double amount) {
+        if(locker!=null) return locker.scroll(localX(x),localY(y),amount);
+        if(history!=null) return history.scroll(localX(x),localY(y),amount);
         if(botPool() && amount!=0) {
             int last=Math.max(0,(data.getList("items",Tag.TAG_COMPOUND).size()-1)/15);
             page=Math.max(0,Math.min(last,page+(amount<0?1:-1)));
             return true;
         }
-        if(review!=null && localX(x)>=0 && localX(x)<ReviewPanel.LEFT && amount!=0) {
-            if(amount>0 && review.selected()==0 && data.getInt("page")>0)
-                request("historyPage",data.getInt("page")-1,"last");
-            else review.move(amount<0?1:-1);
-            return true;
-        }
         return super.mouseScrolled(x,y,amount);
     }
     @Override public boolean mouseClicked(double x,double y,int button) {
-        if(review!=null) {
+        if(history!=null || locker!=null) {
             double rx=localX(x),ry=localY(y);
-            if(button!=0) return false;
-            if(rx<600 || rx>=628 || ry<69 || ry>=87) return review.click(rx,ry);
-            long id=data.getList("games",Tag.TAG_COMPOUND).getCompound(review.selected()).getLong("matchId");
-            var range=review.replayRounds();
-            if(!TacticalReplay.available(id,range)) return false;
-            minecraft.setScreen(new TacticalReplay(this,id,range));
-            return true;
+            if(button==0 && parent instanceof ArenaScreen room && !(history!=null && history.detail())) {
+                int tab=RoomChrome.hit(rx,ry,false,true);
+                if(tab>=0) {
+                    if(tab==0) minecraft.setScreen(room);
+                    else if(tab==3) ArenaScreen.preferences(room,locker!=null?1:2);
+                    else if(tab!=(locker!=null?1:2)) room.navigate(tab);
+                    return true;
+                }
+            }
+            return locker!=null?locker.click(rx,ry,button):history.click(rx,ry,button);
         }
         if(button!=0 || click==null) {pendingRemoval=null;return false;}
         var run=click;
@@ -120,21 +126,17 @@ final class PersonalScreen extends Screen {
     }
     @Override public void render(GuiGraphics g,int mx,int my,float partial) {
         renderBackground(g);
-        if(review!=null) {
-            float s=reviewScale();
+        if(history!=null || locker!=null) {
+            float s=MenuPage.scale(width,height);
             var pose=g.pose();
             pose.pushPose();
-            pose.translate((width-ReviewPanel.W*s)/2,(height-ReviewPanel.H*s)/2,0);
+            pose.translate((width-MenuPage.W*s)/2,(height-MenuPage.H*s)/2,0);
             pose.scale(s,s,1);
-            review.render(new ReviewPainter(g,minecraft),localX(mx),localY(my));
-            g.fill(0,0,ReviewPanel.W,1,UiStyle.ACCENT);
-            click=null;
-            long id=data.getList("games",Tag.TAG_COMPOUND).getCompound(review.selected()).getLong("matchId");
-            if(TacticalReplay.available(id,review.replayRounds())) {
-                u=localX(mx);v=localY(my);
-                g.fill(600,69,628,87,u>=600 && u<628 && v>=69 && v<87?0xff454365:0xff312e48);
-                for(int i=0;i<8;i++) g.fill(610+i,73+i/2,611+i,82-i/2,UiStyle.ACCENT);
-            }
+            int x=(int)Math.floor(localX(mx)),y=(int)Math.floor(localY(my));
+            if(history!=null && history.detail()) RoomChrome.background(g);
+            else RoomChrome.draw(g,x,y,locker!=null?1:2,false,parent instanceof ArenaScreen);
+            if(locker!=null) locker.draw(g,x,y);
+            else history.draw(g,x,y);
             pose.popPose();
             return;
         }

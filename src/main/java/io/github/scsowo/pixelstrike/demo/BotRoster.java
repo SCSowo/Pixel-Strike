@@ -24,13 +24,17 @@ public final class BotRoster {
     }
 
     // Only resolve current bot identities. An old click must not edit a replacement.
-    private UUID find(String compactId) {
+    UUID find(String compactId) {
         for(var id:ids()) if(id.toString().replace("-","").equals(compactId)) return id;
         return null;
     }
     void cycle(String compactId) {
         var bot=bots.get(find(compactId));
         if(bot!=null) bot.skill=(bot.skill+1)%4;
+    }
+    void setSkill(String compactId,int level) {
+        var bot=bots.get(find(compactId));
+        if(bot!=null && level>=0 && level<=3) bot.skill=level;
     }
     static boolean valid(String value,int limit) {
         return value.length()<=limit && value.codePoints().noneMatch(c->c=='§' || Character.isISOControl(c)

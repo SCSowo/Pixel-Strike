@@ -28,7 +28,7 @@ public final class ZonePreview {
     static boolean accept(Minecraft mc,CompoundTag n) {
         String msg=n.getString("msg");
         if(msg.equals("zoneWalk")) {
-            if(mc.screen instanceof ManagementScreen menu && menu.mapSettings && menu.slot==n.getInt("slot")
+            if(mc.screen instanceof ManagementScreen menu && menu.page==RoomPage.MAP && menu.slot==n.getInt("slot")
                     && n.getBoolean("editSpawns") && n.contains("corner")) {
                 n.putString("msg","");
                 menu.n=n;

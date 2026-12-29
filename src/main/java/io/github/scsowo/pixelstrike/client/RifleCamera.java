@@ -9,63 +9,99 @@ import net.minecraftforge.client.event.ViewportEvent;
 
 /** Render-only kick. The server applies the full pattern relative to unmodified mouse input. */
 public final class RifleCamera {
-    private RifleCamera() {}
     private static final float FOLLOW=.45f;
-    private static RifleAccuracy burst;
-    private static Offset from,target;
-    private static double fired;
-    private static String gun;
+    private static RifleCamera active;
 
-    static void clear() {burst=null;}
+    private final String gun;
+    private final RifleAccuracy burst=new RifleAccuracy();
+    private Offset target,pending;
+    private float fromRight;
+    private double fired;
 
-    private static boolean playing(LocalPlayer p) {
-        return p!=null && (ClientMovement.active(p) || ShopScreen.enrolled() && !ShopScreen.paused()
-                && p.isAlive() && !p.isSpectator() && !MatchView.halftime());
+    RifleCamera(String gun) {this.gun=gun;}
+
+    static void clear() {active=null;}
+
+    private static boolean holdingRifle(LocalPlayer p) {
+        return p!=null && p.isAlive() && !p.isSpectator() && CompetitiveGuns.hipFireOnly(p.getMainHandItem());
     }
 
     public static boolean fire() {
         var mc=Minecraft.getInstance();
         var p=mc.player;
-        if(!playing(p) || !CompetitiveGuns.hipFireOnly(p.getMainHandItem())) return false;
+        if(!holdingRifle(p)) return false;
         String id=p.getMainHandItem().getTag().getString("GunId");
-        double now=p.tickCount+(double)mc.getFrameTime();
-        if(burst==null || !id.equals(gun)) {
-            burst=new RifleAccuracy();
-            from=Offset.ZERO;
-            gun=id;
-        } else {
-            from=new Offset(value(from.right(),target.right(),now),value(from.up(),target.up(),now));
-        }
-        fired=now;
-        target=burst.predict(id,p.tickCount);
+        if(active==null || !id.equals(active.gun)) active=new RifleCamera(id);
+        active.shot(p.tickCount);
         return true;
     }
 
-    private static float value(float start,float end,double now) {
-        float age=(float)Math.max(0,now-fired);
-        if(age<1.5f) {
-            float t=1-age/1.5f;
-            return end+(start-end)*t*t;
+    void shot(int tick) {
+        pending=burst.predict(gun,tick);
+    }
+
+    // Only horizontal drift eases towards the next sample.
+    private float lateral(float age) {
+        float t=Math.max(0,1-age/1.5f);
+        return target.right()+(fromRight-target.right())*t*t;
+    }
+
+    static float follow(float age,int recoveryTicks) {
+        float t=Math.max(0,Math.min(1,(age-2)/(recoveryTicks-2)));
+        return 1-t*t*(3-2*t);
+    }
+
+    // Start at full pitch on the firing frame. Retrigger the envelope on each
+    // shot, without carrying residual impact into the next spray sample.
+    static float kick(String gun,float age) {
+        final float duration=7f; // 350 ms at 20 TPS
+        if(age<0 || age>=duration) return 0;
+        float degrees=switch(gun) {
+            case CompetitiveGuns.AK -> 1.375f;
+            case CompetitiveGuns.M4A4 -> 1.42f;
+            case CompetitiveGuns.M4 -> 1.02f;
+            default -> 0f;
+        };
+        float t=age/duration;
+        return degrees*(1-t)*(1-t)*(1+t);
+    }
+
+    record Angles(float yaw,float rise,float roll) {}
+
+    Angles frame(double now) {
+        float age=(float)(now-fired);
+        if(pending!=null) {
+            // TaCZ may submit the shot before the frame's tick updates. Anchor
+            // both the previous drift and the new peak on the render clock.
+            fromRight=target==null || age<0 ? 0 : lateral(age)*follow(age,burst.recoveryTicks());
+            target=pending;
+            pending=null;
+            fired=now;
+            age=0;
         }
-        float t=net.minecraft.util.Mth.clamp((age-2)/(burst.recoveryTicks()-2),0f,1f);
-        return end*(1-t*t*(3-2*t));
+        if(target==null || age>=burst.recoveryTicks() || age< -1) return null;
+        age=Math.max(0,age);
+        float impact=kick(gun,age);
+        float gain=FOLLOW*follow(age,burst.recoveryTicks());
+        return new Angles(gain*lateral(age),gain*target.up()+impact,impact*.2f);
     }
 
     static void apply(ViewportEvent.ComputeCameraAngles event) {
-        if(burst==null) return;
+        if(active==null) return;
         var mc=Minecraft.getInstance();
         var p=mc.player;
-        if(!playing(p) || !p.getMainHandItem().hasTag() || !gun.equals(p.getMainHandItem().getTag().getString("GunId"))) {
+        if(!holdingRifle(p) || !active.gun.equals(p.getMainHandItem().getTag().getString("GunId"))) {
             clear();
             return;
         }
-        double now=p.tickCount+event.getPartialTick();
-        if(now-fired>=burst.recoveryTicks() || now<fired-1) {
+        var angles=active.frame(p.tickCount+event.getPartialTick());
+        if(angles==null) {
             clear();
             return;
         }
         if(event.getCamera().getEntity()!=p || !mc.options.getCameraType().isFirstPerson()) return;
-        event.setYaw(event.getYaw()+FOLLOW*value(from.right(),target.right(),now));
-        event.setPitch(event.getPitch()-FOLLOW*value(from.up(),target.up(),now));
+        event.setYaw(event.getYaw()+angles.yaw());
+        event.setPitch(event.getPitch()-angles.rise());
+        event.setRoll(event.getRoll()+angles.roll());
     }
 }

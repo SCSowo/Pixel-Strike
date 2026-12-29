@@ -10,6 +10,7 @@ import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.*;
 import net.minecraft.network.protocol.game.*;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.*;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
@@ -26,19 +27,127 @@ public final class MovementGameTest {
     }
 
     private static final class Capture extends Connection {
-        int token;
+        int token,syncs;
+        boolean airStrafe;
+        CompoundTag menu;
         Capture() {super(PacketFlow.SERVERBOUND);}
         @Override public void send(Packet<?> packet) {
             if(packet instanceof ClientboundCustomPayloadPacket payload
                     && payload.getIdentifier().getNamespace().equals("pixelstrike")) {
                 var buf=payload.getData();
                 try {
-                    if(buf.readVarInt()!=9) return;
-                    var tag=buf.readNbt();
-                    if("movement".equals(tag.getString("overlay"))) token=tag.getInt("token");
+                    int id=buf.readVarInt();
+                    if(id==8) menu=buf.readNbt();
+                    if(id==9) {
+                        var tag=buf.readNbt();
+                        if("movement".equals(tag.getString("overlay"))) {
+                            token=tag.getInt("token");
+                            airStrafe=tag.getBoolean("airStrafe");
+                            syncs++;
+                        }
+                    }
                 } finally {buf.release();}
             }
         }
+    }
+
+    private static void personalMovement(GameTestHelper h,java.lang.reflect.Method handle,
+                                         FakePlayer p,Capture connection,FakePlayer legacy,Capture peer)
+            throws ReflectiveOperationException {
+        int peerToken=peer.token;
+        handle.invoke(null,p,new ArenaPackets.Request("compact1",31,""));
+        h.assertTrue(MatchMovement.eligible(p),"current client should default to enabled");
+        MatchMovement.begin(p);
+        int initial=connection.token;
+        h.assertTrue(initial>0 && connection.airStrafe,"current movement negotiation");
+        var rules=MovementRules.CURRENT;
+        double empty=MatchMovement.limit(p,rules);
+        h.assertTrue(Math.abs(empty*20-7.26)<1e-8,"empty hand speed");
+        p.getInventory().setItem(0,new ItemStack(Items.IRON_SWORD));
+        h.assertTrue(MatchMovement.limit(p,rules)==empty,"knife and empty hand should match");
+        p.getInventory().setItem(0,new ItemStack(Items.STICK));
+        h.assertTrue(MatchMovement.limit(p,rules)==rules.run,"other held items should use run speed");
+        p.getInventory().setItem(0,ItemStack.EMPTY);
+
+        handle.invoke(null,p,new ArenaPackets.Request("csMovement",0,"false"));
+        h.assertTrue(MatchMovement.eligible(p) && connection.syncs==1 && connection.menu==null,"invalid preference");
+        // Even a slot naming another actor can only change the sender's settings.
+        handle.invoke(null,p,new ArenaPackets.Request("csMovement",legacy.getId(),"0"));
+        h.assertTrue(connection.syncs==2 && connection.token==0 && !MatchMovement.eligible(p),"stop movement");
+        h.assertTrue(connection.menu!=null && connection.menu.contains("csMovement")
+                && !connection.menu.getBoolean("csMovement"),"disabled menu state");
+        h.assertTrue(MatchMovement.eligible(legacy) && peer.token==peerToken && peer.syncs==1,"disabled peer");
+        // Forge transfers only this part of player data on respawn.
+        var respawn=new FakePlayer(p.serverLevel(),p.getGameProfile());
+        var saved=p.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG);
+        respawn.getPersistentData().put(Player.PERSISTED_NBT_TAG,saved.copy());
+        h.assertFalse(MatchMovement.enabled(respawn),"lost preference on respawn");
+        handle.invoke(null,p,new ArenaPackets.Request("csMovement",0,"1"));
+        h.assertTrue(connection.syncs==3 && connection.token>0 && connection.token!=initial
+                && connection.airStrafe && MatchMovement.eligible(p),"restart movement with fresh token");
+        h.assertTrue(connection.menu.getBoolean("csMovement"),"enabled menu state");
+        handle.invoke(null,p,new ArenaPackets.Request("csMovement",0,"1"));
+        h.assertTrue(connection.syncs==3,"duplicate preference restarted movement");
+        h.assertTrue(peer.token==peerToken && peer.syncs==1 && !peer.airStrafe && peer.menu==null,"updated peer");
+
+        MatchMovement.keys(p,new ArenaPackets.MotionKeys(initial,1,MovementGuard.MOVING));
+        h.assertFalse(MatchMovement.reject(p,new ServerboundMovePlayerPacket.Pos(p.getX()+.9,p.getY(),p.getZ(),true)),
+                "stale input armed the new session");
+        MatchMovement.keys(p,new ArenaPackets.MotionKeys(connection.token,1,MovementGuard.MOVING));
+        h.assertFalse(MatchMovement.reject(p,new ServerboundMovePlayerPacket.Pos(p.getX()+empty,p.getY(),p.getZ(),true)),
+                "server rejected current empty hand speed");
+    }
+
+    @GameTest(template="rollback",timeoutTicks=40)
+    public static void worldRifleSpray(GameTestHelper h) {
+        var level=h.getLevel();
+        var p=new FakePlayer(level,new GameProfile(UUID.randomUUID(),"Practice"));
+        var other=new FakePlayer(level,new GameProfile(UUID.randomUUID(),"Practice2"));
+        // Capture exact aim before Projectile adds random spread.
+        class Shot extends net.minecraft.world.entity.projectile.Snowball {
+            float pitch,yaw;
+            Shot(net.minecraft.server.level.ServerLevel world) {super(world,p);}
+            @Override public void shootFromRotation(net.minecraft.world.entity.Entity shooter,float pitch,float yaw,
+                                                     float roll,float speed,float spread) {
+                this.pitch=pitch;
+                this.yaw=yaw;
+            }
+        }
+        var shot=new Shot(level);
+        try {
+            h.assertFalse(RoundDemo.participant(p),"practice must not require a match");
+            for(String id:List.of(CompetitiveGuns.AK,CompetitiveGuns.M4,CompetitiveGuns.M4A4)) {
+                var gun=new ItemStack(Items.STICK);
+                gun.getOrCreateTag().putString("GunId",id);
+                p.getInventory().setItem(0,gun);
+                other.getInventory().setItem(0,gun.copy());
+                var path=CompetitiveGuns.get(id).rules().spray();
+                for(int i=0;i<path.size();i++) {
+                    h.assertTrue(MatchMovement.shoot(p,gun,shot,20,0,2,3),id+" outside match");
+                    var offset=path.get(i);
+                    h.assertTrue(shot.pitch==2-offset.up() && shot.yaw==3+offset.right(),id+" shot "+(i+1));
+                    if(i==3) {
+                        MatchMovement.shoot(other,other.getMainHandItem(),shot,20,0,2,3);
+                        h.assertTrue(shot.pitch==2 && shot.yaw==3,"shared player spray");
+                    }
+                    MatchMovement.tick(level.getServer());
+                }
+                p.getInventory().setItem(0,ItemStack.EMPTY);
+                MatchMovement.tick(level.getServer());
+                p.getInventory().setItem(0,gun);
+                MatchMovement.shoot(p,gun,shot,20,0,2,3);
+                h.assertTrue(shot.pitch==2 && shot.yaw==3,"holstered burst was retained");
+            }
+            for(String id:List.of("tacz:ak47","tacz:m4a1","cs2_wt:ak47","tacz:m4a4","cs2_wt:m4a4")) {
+                var gun=new ItemStack(Items.STICK);
+                gun.getOrCreateTag().putString("GunId",id);
+                h.assertFalse(MatchMovement.shoot(p,gun,shot,20,0,0,0),"unexpected takeover "+id);
+            }
+        } finally {
+            MatchMovement.disconnect(p);
+            MatchMovement.disconnect(other);
+        }
+        h.succeed();
     }
 
     @GameTest(template="rollback",timeoutTicks=60)
@@ -48,9 +157,13 @@ public final class MovementGameTest {
         var p=new FakePlayer(level,new GameProfile(UUID.randomUUID(),"Movement"));
         var connection=new Capture();
         new ServerGamePacketListenerImpl(level.getServer(),connection,p);
+        var current=new FakePlayer(level,new GameProfile(UUID.randomUUID(),"Current"));
+        var currentConnection=new Capture();
+        new ServerGamePacketListenerImpl(level.getServer(),currentConnection,current);
         var pos=h.absolutePos(new BlockPos(3,3,3));
         level.setBlockAndUpdate(pos.below(),Blocks.STONE.defaultBlockState());
         p.setPos(Vec3.atBottomCenterOf(pos));
+        current.setPos(p.position());
         var previous=new LinkedHashMap<java.lang.reflect.Field,Object>();
         for(String name:List.of("level","clock","arena","solo","pause")) {
             var f=field(name);
@@ -93,18 +206,24 @@ public final class MovementGameTest {
             clock.phase=RoundClock.Phase.PLANTED;
             handle.invoke(null,p,new ArenaPackets.Request("compact1",7,""));
             h.assertFalse(MatchMovement.eligible(p),"legacy client");
+            handle.invoke(null,p,new ArenaPackets.Request("csMovement",0,"0"));
+            h.assertTrue(MatchMovement.enabled(p) && connection.menu==null,"unnegotiated preference");
             handle.invoke(null,p,new ArenaPackets.Request("compact1",15,""));
             h.assertTrue(MatchMovement.eligible(p),"live participant");
+            var rules=MovementRules.LEGACY;
+            h.assertTrue(MatchMovement.limit(p,rules)==rules.run,"legacy empty hand speed");
             var knife=new ItemStack(Items.STICK);
             knife.getOrCreateTag().putBoolean("pixelstrike:knife",true);
             p.getInventory().setItem(0,knife);
-            h.assertTrue(MatchMovement.limit(p)==MovementRules.KNIFE,"custom knife speed");
+            h.assertTrue(MatchMovement.limit(p,rules)==rules.knife,"custom knife speed");
             p.setShiftKeyDown(true);
-            h.assertTrue(MatchMovement.limit(p)==MovementRules.WALK,"walk speed");
+            h.assertTrue(MatchMovement.limit(p,rules)==rules.walk,"walk speed");
             p.setShiftKeyDown(false);
             MatchMovement.begin(p);
             int token=connection.token;
-            h.assertTrue(token>0,"movement session not sent");
+            h.assertTrue(token>0 && !connection.airStrafe,"legacy movement session");
+            spawns.put(current.getUUID(),new SpawnPoints.Spawn(current.position(),0,0));
+            personalMovement(h,handle,current,currentConnection,p,connection);
             MatchMovement.keys(p,new ArenaPackets.MotionKeys(token,1,MovementGuard.MOVING));
             var before=p.position();
             var packet=new ServerboundMovePlayerPacket.Pos(before.x+.25,before.y,before.z,true);
@@ -131,6 +250,9 @@ public final class MovementGameTest {
             MatchMovement.disconnect(p);
             ArenaPackets.forget(p);
             spawns.remove(p.getUUID());
+            MatchMovement.disconnect(current);
+            ArenaPackets.forget(current);
+            spawns.remove(current.getUUID());
             out.remove(p.getUUID());
             for(var entry:previous.entrySet()) entry.getKey().set(null,entry.getValue());
         }

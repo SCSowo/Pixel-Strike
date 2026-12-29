@@ -1,7 +1,11 @@
 {
-  "slot": "tacz:attachment/slot/muzzle_silencer_knight_qd",
+  "slot": "pixelstrike:attachment/slot/m4a1_s_suppressor",
   "model": "pixelstrike:attachment/m4a1_s_suppressor",
-  "texture": "tacz:attachment/uv/muzzle_silencer_knight_qd",
+  "texture": "pixelstrike:gun/uv/m4a1_s",
+  "lod": {
+    "model": "pixelstrike:attachment/m4a1_s_suppressor_lod",
+    "texture": "pixelstrike:gun/uv/m4a1_s"
+  },
   "sounds": {
     "install": "tacz:attachments/muzzle_general",
     "uninstall": "tacz:attachments/muzzle_general"

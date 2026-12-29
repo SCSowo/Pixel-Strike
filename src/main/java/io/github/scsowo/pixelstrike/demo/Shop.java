@@ -180,6 +180,11 @@ public final class Shop {
         if(product!=null) products.add(product);
     }
 
+    private static void addRifle(String id) {
+        var rules=CompetitiveGuns.get(id).rules();
+        add("rifles",id,rules.price(),rules.team());
+    }
+
     static Optional<?> gunIndex(ResourceLocation id) throws ReflectiveOperationException {
         if(id==null) return Optional.empty();
         var api=Class.forName("com.tacz.guns.api.TimelessAPI");
@@ -206,7 +211,14 @@ public final class Shop {
                 var fixed=(Map<?,?>)data.getClass().getMethod("getBuiltInAttachments").invoke(data);
                 var attach=type.getMethod("putAttachment",Class.forName("com.tacz.guns.api.item.attachment.AttachmentType"),
                         ResourceLocation.class);
-                for(var entry:fixed.entrySet()) attach.invoke(builder,entry.getKey(),entry.getValue());
+                for(var entry:fixed.entrySet()) {
+                    // A single ID in our pack is a ResourceLocation in 1.1.x and the
+                    // display attachment of a BuiltInAttachment in TaCZ 1.2.
+                    var part=entry.getValue();
+                    var partId=part instanceof ResourceLocation location ? location
+                            : (ResourceLocation)part.getClass().getMethod("getDisplayAttachment").invoke(part);
+                    attach.invoke(builder,entry.getKey(),partId);
+                }
             }
             if (!modes.isEmpty()) type.getMethod("setFireMode",Class.forName("com.tacz.guns.api.item.gun.FireMode"))
                     .invoke(builder,modes.get(0));
@@ -252,6 +264,10 @@ public final class Shop {
     private static void ensureCatalog(ServerLevel level) {
         if(products.isEmpty() || catalogData!=GunCatalog.get(level)) catalog(level);
     }
+    public static int gunCount(ServerLevel level) {
+        ensureCatalog(level);
+        return (int)products.stream().filter(v->!v.group.equals("gear")).count();
+    }
     static void beginHalf(ServerLevel level,Set<UUID> ids) {
         beginHalf(level,ids,false);
     }
@@ -274,10 +290,8 @@ public final class Shop {
             add("smgs","ump45",1200,"");
             add("smgs","hk_mp5a5",1500,"");
             add("smgs","p90",2350,"");
-            for(String id:List.of(CompetitiveGuns.AK,CompetitiveGuns.M4)) {
-                var rules=CompetitiveGuns.get(id).rules();
-                add("rifles",id,rules.price(),rules.team());
-            }
+            addRifle(CompetitiveGuns.AK);
+            addRifle(CompetitiveGuns.M4);
             add("rifles","aug",3300,"CT");
             add("rifles","ai_awp",4750,"");
             add("pistols","p320",350,"");
@@ -296,6 +310,8 @@ public final class Shop {
             add("rifles","fn_fal",2950,"T");
             add("rifles","scar_h",3400,"");
             add("rifles","qbz_191",2800,"");
+            // Append to the reserve pool without displacing the five default CT rifles.
+            addRifle(CompetitiveGuns.M4A4);
             var files=level.getServer().getResourceManager().listResources("pixelstrike/guns",id->id.getPath().endsWith(".json"));
             for(var path:new TreeSet<>(files.keySet())) {
                 try(var reader=files.get(path).openAsReader()) {
@@ -688,6 +704,11 @@ public final class Shop {
     public static void loadout(ServerPlayer p,int code,String key) {
         if(RoundDemo.running() || code<0 || code>=60) return;
         ensureCatalog(p.serverLevel());
+        if(!key.isEmpty()) equipSlot(p,code,key);
+        showLoadout(p,code,"");
+    }
+
+    private static void equipSlot(ServerPlayer p,int code,String key) {
         String team=code>=30?"CT":"T",group=GROUPS.get(code%30/10);
         int slot=code%10;
         var active=lineup(p,team,group);
@@ -699,7 +720,55 @@ public final class Shop {
             active.forEach(k->list.add(StringTag.valueOf(k)));
             MatchArchive.profile(p).put("pixelstrike:"+team+"_"+group,list);
         }
-        showLoadout(p,code,"");
+    }
+
+    /** The personal inventory needs both teams together. Send each clean product stack once. */
+    public static void roomStock(ServerPlayer p,String action,int code,String key) {
+        if(p.isRemoved() || RoundDemo.running()) return;
+        ensureCatalog(p.serverLevel());
+        switch(action) {
+            case "roomStock" -> { }
+            case "roomSet" -> {
+                if(code<0 || code>=60 || code%10>=5 || key.isEmpty()) return;
+                equipSlot(p,code,key);
+            }
+            case "roomStart" -> {
+                if(code<0 || code>=Pool.values().length) return;
+                var pool=Pool.values()[code];
+                var gun=findGun(key);
+                if(gun!=null && pool.accepts(gun.team,gun.group) && catalogData.starters(pool).contains(key))
+                    MatchArchive.profile(p).putString("pixelstrike:start_"+pool.name(),key);
+            }
+            case "roomKnife" -> {
+                if(code!=0 && code!=1) return;
+                KnifeLoadout.equip(p,code,key);
+            }
+            default -> {return;}
+        }
+        var tag=new CompoundTag();
+        tag.putString("msg","loadout");
+        tag.putString("group","roomStock");
+        var items=new ListTag();
+        var guns=new LinkedHashMap<String,CompoundTag>();
+        for(var v:products) if(GROUPS.contains(v.group)) guns.put(v.key,details(v));
+        for(String team:List.of("T","CT")) {
+            for(String group:GROUPS) {
+                var equipped=lineup(p,team,group);
+                for(int i=0;i<equipped.size();i++) guns.get(equipped.get(i)).putByte(team,(byte)(i+1));
+            }
+            for(boolean pistol:new boolean[]{true,false}) {
+                var pool=Pool.of(team.equals("T"),pistol);
+                var selected=startingGun(p,pool);
+                var choices=catalogData.starters(pool);
+                for(var v:products) if(pool.accepts(v.team,v.group) && (v==selected || choices.contains(v.key)))
+                    guns.get(v.key).putByte("start"+team,(byte)(v==selected?2:1));
+            }
+        }
+        items.addAll(guns.values());
+        tag.put("items",items);
+        KnifeLoadout.stock(p,tag);
+        MusicKit.selected(p).write(tag);
+        ArenaPackets.send(p,new ArenaPackets.Menu(tag));
     }
 
     private static void showLoadout(ServerPlayer p,int code,String focus) {

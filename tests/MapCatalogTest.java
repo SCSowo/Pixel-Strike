@@ -17,6 +17,10 @@ public class MapCatalogTest {
 
     public static void main(String[] args) {
         var arena=new Arena();
+        assert Arena.SLOTS==32;
+        for(int slot=0;slot<=Arena.SLOTS;slot++) assert Arena.parseSlot(Integer.toString(slot))==slot;
+        for(String bad:new String[]{"","00","-1","+2","033","01","1 "," 8","９","33","100","2147483648",null})
+            assert Arena.parseSlot(bad)==-1;
         assert arena.playable().isEmpty();
         var first=map("same",0,0);
         first.putLong("corner",17);
@@ -34,7 +38,8 @@ public class MapCatalogTest {
         arena.slots.put("4",outside);
         arena.slots.put("5",map("",42,19));
         arena.slots.put("6",broken);
-        arena.slots.put("9",first.copy());
+        arena.slots.put("33",first.copy());
+        arena.slots.put("01",first.copy());
         var maps=arena.playable();
         assert maps.size()==3 && arena.selected==0 && !arena.isDirty();
         var row=maps.getCompound(0);
@@ -53,7 +58,7 @@ public class MapCatalogTest {
         assert Arrays.equals(row.getIntArray("layout"),maps.getCompound(2).getIntArray("layout"));
         row.putString("name","changed");
         assert first.getString("name").equals("same");
-        for(String invalid:new String[]{"","0","2","3","4","6","9","-1","01","1 ","+1","2147483648"}) {
+        for(String invalid:new String[]{"","0","2","3","4","6","9","33","-1","01","1 ","+1","2147483648"}) {
             assert !arena.selectPlayable(invalid);
             assert arena.selected==0 && !arena.isDirty();
         }
@@ -63,6 +68,24 @@ public class MapCatalogTest {
         saved.slots.getCompound("1").remove("ct");
         assert !saved.selectPlayable("1") && saved.selected==8 && !saved.isDirty();
         assert saved.selectPlayable("5") && saved.current().getString("name").isEmpty();
+        assert saved.slots.getCompound("0").equals(first);
+        saved.editSlot(9);
+        saved.store(map("New",42,19));
+        assert saved.selectPlayable("9") && saved.current().getString("name").equals("New");
+        saved.editSlot(32);
+        saved.store(map("Last",47,10));
+        var restored=Arena.load(saved.save(new CompoundTag()));
+        assert restored.selected==32 && restored.current().getString("name").equals("Last");
+        assert restored.selectPlayable("9") && restored.selectPlayable("32");
+        restored.editSlot(33);
+        restored.editSlot(-1);
+        assert restored.selected==32 && !restored.selectPlayable("33");
+        var corrupt=restored.save(new CompoundTag());
+        for(int invalid:new int[]{-1,33,Integer.MAX_VALUE}) {
+            corrupt.putInt("selected",invalid);
+            var fallback=Arena.load(corrupt);
+            assert fallback.selected==0 && fallback.slots.equals(restored.slots);
+        }
 
         var same=map("",0,0);
         for(int i=1;i<4;i++) same.putIntArray(Arena.KEYS[i],same.getIntArray("t"));
@@ -73,6 +96,6 @@ public class MapCatalogTest {
             assert all.getCompound(i).getInt("slot")==i+1;
             assert Arrays.equals(all.getCompound(i).getIntArray("layout"),new int[8]);
         }
-        System.out.println("Playable map catalog, projection and selection tests passed");
+        System.out.println("32 map slots, legacy saves, projection and selection tests passed");
     }
 }

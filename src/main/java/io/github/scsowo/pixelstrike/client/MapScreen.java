@@ -1,26 +1,28 @@
 package io.github.scsowo.pixelstrike.client;
 
-import io.github.scsowo.pixelstrike.demo.Arena;
-import io.github.scsowo.pixelstrike.network.ArenaPackets;
-import io.github.scsowo.pixelstrike.network.PixelStrikeNetwork;
+import io.github.scsowo.pixelstrike.demo.MatchSeats;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.nbt.*;
 import net.minecraft.network.chat.Component;
 import static io.github.scsowo.pixelstrike.client.ArenaScreen.tr;
+import static io.github.scsowo.pixelstrike.client.RoomChrome.text;
+import static io.github.scsowo.pixelstrike.client.RoomMaps.Grid.*;
 import static io.github.scsowo.pixelstrike.client.UiStyle.*;
 import static org.lwjgl.glfw.GLFW.*;
 
+/** The room stays visible underneath. Only the server can commit a rule, a map or a vote. */
 final class MapScreen extends MenuPage {
-    private static final int TOP=50,STEP=31;
-    private static final String[] LABELS={"T","CT","A","B"};
-    private static final int[] COLORS={T,CT,0xffffdc84,0xffffdc84};
-    private static final int[] OFFSETS={0,-20,20,-40,40,-60,60,-80,80,-100,100,-120,120,-140,140};
+    private static final int EDGE=300,MODE_END=405,FIELD_TOP=54,FIELD_BOTTOM=77;
+    private static final int FIELD=59,FOOT=H-35,INK=0xffc1bfd4,PANEL=0xff292c40,HOVER=0xff464261;
     private final MapRadar radar=new MapRadar();
+    private final EditBox[] limit=new EditBox[2];
     final ArenaScreen parent;
     private CompoundTag menu;
     private ListTag maps;
-    private int age,focus;
-    private boolean keyboard,drawn;
+    private RoomMaps.Grid grid;
+    private int age,focus,picked,scroll,pendingUntil;
+    private boolean keyboard,drawn,dropdown;
 
     MapScreen(CompoundTag menu,ArenaScreen parent) {
         super(tr("maps"));
@@ -28,165 +30,335 @@ final class MapScreen extends MenuPage {
         refresh(menu);
     }
 
+    private boolean editable() {return parent instanceof ManagementScreen && parent.edit();}
+    private boolean switching() {return age<pendingUntil;}
+    private boolean voting() {return menu.getInt("voteNeed")>0 && !maps.isEmpty();}
+    private boolean casual() {return menu.contains("casual")?menu.getBoolean("casual"):menu.getInt("teamSize")==MatchSeats.CASUAL;}
+    private int slot(int index) {return maps.getCompound(index).getInt("slot");}
+
     boolean refresh(CompoundTag next) {
-        if(!next.contains("maps",Tag.TAG_LIST) || (menu!=null && !menu.getBoolean("active")
-                && next.getBoolean("active") && ShopScreen.enrolled())) return false;
+        if(!next.contains("maps",Tag.TAG_LIST) || next.getBoolean("op")!=(parent instanceof ManagementScreen)
+                || (menu!=null && !menu.getBoolean("active") && next.getBoolean("active") && ShopScreen.enrolled())) return false;
         var rows=next.getList("maps",Tag.TAG_COMPOUND);
-        if(menu==null || !rows.equals(maps) || next.getInt("slot")!=menu.getInt("slot")) {
-            drawn=false;
-            keyboard=false;
-            focus=0;
-            for(int i=0;i<rows.size();i++) if(rows.getCompound(i).getInt("slot")==next.getInt("slot")) focus=i;
-        }
+        if(switching() && (next.getInt("slot")!=menu.getInt("slot") || "refresh".equals(next.getString("msg"))))
+            pendingUntil=0;
+        boolean changed=menu==null || !rows.equals(maps) || next.getInt("slot")!=menu.getInt("slot");
+        boolean controls=menu!=null && RoomPage.canSetLimits(menu)!=RoomPage.canSetLimits(next);
+        if(menu!=null) parent.update(next);
         menu=next;
         maps=rows;
+        if(!editable()) dropdown=false;
+        var layout=new RoomMaps.Grid(rows.size(),editable()?110:81,voting()?FOOT-8:H-12);
+        if(changed || !layout.equals(grid)) {
+            grid=layout;
+            drawn=false;
+            keyboard=false;
+            focus=RoomMaps.index(rows,menu,editable()?menu.getInt("slot"):picked);
+            picked=maps.isEmpty()?0:slot(focus);
+            scroll=grid.reveal(focus,scroll);
+        }
+        if(controls) rebuildWidgets();
+        syncLimits();
         return true;
     }
 
-    void focusSlot(int slot) {
-        for(int i=0;i<maps.size();i++) if(maps.getCompound(i).getInt("slot")==slot) {
-            focus=i;
-            keyboard=true;
-            return;
+    @Override protected void init() {
+        for(int side=0;side<2;side++) {
+            limit[side]=null;
+            if(!RoomPage.canSetLimits(menu)) continue;
+            final int team=side;
+            var field=addRenderableWidget(new EditBox(font,fieldX(side)+22,FIELD_TOP+8,20,11,tr("capacity")));
+            field.setMaxLength(2);
+            field.setBordered(false);
+            field.setFilter(s->s.matches("[0-9]*"));
+            field.setTextColor(WHITE);
+            field.setValue(Integer.toString(parent.limit(team)));
+            field.setResponder(s->{
+                if(switching() || !field.isFocused() || !valid(team,s)) return;
+                parent.request("teamLimit",(team==0?"t:":"ct:")+s);
+            });
+            limit[team]=field;
         }
     }
 
-    private boolean editable() {
-        return parent instanceof ManagementScreen && menu.getBoolean("op") && !menu.getBoolean("active");
+    private int fieldX(int side) {return RIGHT-FIELD-(1-side)*(FIELD+5);}
+    private int min(int side) {return Math.max(1,menu.getInt(side==0?"nt":"nc"));}
+    private boolean valid(int side,String value) {
+        return !value.isEmpty() && value.charAt(0)!='0' && Integer.parseInt(value)>=min(side)
+                && Integer.parseInt(value)<=MatchSeats.CASUAL;
     }
+    private void syncLimits() {
+        for(int side=0;side<2;side++) {
+            EditBox field=limit[side];
+            if(field==null || field.isFocused()) continue;
+            String value=Integer.toString(parent.limit(side));
+            if(!field.getValue().equals(value)) field.setValue(value);
+        }
+    }
+    private void editLimit(int side,int delta) {
+        var field=limit[side];
+        setFocused(field);
+        if(delta!=0) {
+            int current=valid(side,field.getValue())?Integer.parseInt(field.getValue()):parent.limit(side);
+            int value=Math.max(min(side),Math.min(MatchSeats.CASUAL,current+delta));
+            if(value!=current) field.setValue(Integer.toString(value));
+        }
+        field.setCursorPosition(field.getValue().length());
+        field.setHighlightPos(0);
+    }
+
     @Override public void tick() {
         if(!maps.isEmpty()) radar.tick(maps.getCompound(focus));
-        if(++age%20==0) request("poll","");
+        for(var field:limit) if(field!=null) field.tick();
+        if(++age%20==0) parent.request("poll","");
     }
-    private void request(String action,String value) {
-        PixelStrikeNetwork.CHANNEL.sendToServer(new ArenaPackets.Request(action,menu.getInt("slot"),value));
-    }
+
     @Override public void onClose() {
-        menu.putString("msg","");
-        ArenaScreen.open(menu);
+        if(dropdown) {dropdown=false;return;}
+        ArenaScreen.returnFromMap(menu,parent);
     }
-    void accept(CompoundTag data) { radar.accept(data,maps); }
-    @Override public void removed() { radar.clear(); }
-    @Override public boolean isPauseScreen() { return false; }
-    private boolean back(double x,double y) { return x>=458 && x<538 && y>=11 && y<31; }
-    private int row(double x,double y) {
-        if(x<12 || x>=278 || y<TOP || (y-TOP)%STEP>=STEP-2) return -1;
-        int index=(int)(y-TOP)/STEP;
-        return index<maps.size()?index:-1;
-    }
+    void accept(CompoundTag data) {radar.accept(data,maps);}
+    @Override public void removed() {radar.clear();}
+
     private void choose(int index) {
         focus=index;
-        if(!editable()) return;
-        int slot=maps.getCompound(index).getInt("slot");
-        if(slot==menu.getInt("slot")) onClose();
-        else request("selectMap",Integer.toString(slot));
+        picked=slot(index);
+        if(editable() && picked!=menu.getInt("slot")) {
+            // Every edit carries the previous slot. Wait for the server to confirm the new one.
+            pendingUntil=age+40;
+            parent.request("selectMap",Integer.toString(picked));
+        }
     }
+    private boolean permitted(boolean next) {
+        return menu.contains("casual") || next || Math.max(min(0),min(1))<=MatchSeats.COMPETITIVE;
+    }
+    private void mode(boolean next) {
+        dropdown=false;
+        if(next==casual() || !permitted(next)) return;
+        if(menu.contains("casual")) parent.request("mode",next?"casual":"competitive");
+        else parent.request("teamSize",next?"10":"5");
+    }
+
     @Override public boolean mouseClicked(double mx,double my,int button) {
         if(button!=0) return false;
-        if(back(localX(mx),localY(my))) { onClose(); return true; }
-        int index=row(localX(mx),localY(my));
-        if(index<0 || !drawn) return false;
-        if(menu.contains("voteNeed") && localX(mx)>=197) {
-            request("voteStart",Integer.toString(maps.getCompound(index).getInt("slot")));
+        int x=(int)Math.floor(localX(mx)),y=(int)Math.floor(localY(my));
+        if(x<EDGE || (x>=RIGHT-42 && x<RIGHT && y>=8 && y<29)) {
+            dropdown=false;
+            onClose();
             return true;
         }
-        choose(index);
-        return true;
-    }
-    @Override public void mouseMoved(double mx,double my) { keyboard=false; }
-    @Override public boolean keyPressed(int key,int scan,int mods) {
-        if(!maps.isEmpty() && drawn) {
-            if(key==GLFW_KEY_UP || key==GLFW_KEY_DOWN) {
-                keyboard=true;
-                focus=Math.floorMod(focus+(key==GLFW_KEY_UP?-1:1),maps.size());
+        if(switching()) return true;
+        if(dropdown) {
+            if(x>=LEFT && x<MODE_END && y>=FIELD_BOTTOM && y<FIELD_BOTTOM+40) mode(y>=FIELD_BOTTOM+20);
+            dropdown=false;
+            return true;
+        }
+        if(editable() && y>=FIELD_TOP && y<FIELD_BOTTOM) {
+            if(x>=LEFT && x<MODE_END) {setFocused(null);syncLimits();dropdown=true;return true;}
+            for(int side=0;side<2;side++) {
+                int offset=x-fieldX(side);
+                if(limit[side]==null || offset<0 || offset>=FIELD) continue;
+                editLimit(side,offset>=FIELD-16?(y<FIELD_TOP+12?1:-1):0);
                 return true;
             }
-            if(key==GLFW_KEY_ENTER || key==GLFW_KEY_KP_ENTER) { choose(focus); return true; }
+        }
+        setFocused(null);
+        syncLimits();
+        if(!drawn) return true;
+        int index=grid.at(x,y,scroll);
+        if(index>=0) choose(index);
+        else if(voting() && x>=LEFT && x<RIGHT && y>=FOOT && y<H-10 && picked!=menu.getInt("voteMine")) {
+            parent.request("voteStart",Integer.toString(picked));
+        }
+        return true;
+    }
+
+    @Override public void mouseMoved(double mx,double my) {keyboard=false;}
+    @Override public boolean mouseScrolled(double x,double y,double amount) {
+        int mx=(int)localX(x),my=(int)localY(y);
+        if(amount==0 || dropdown || switching()) return false;
+        int step=amount>0?-1:1;
+        if(my>=FIELD_TOP && my<FIELD_BOTTOM) for(int side=0;side<2;side++) {
+            if(limit[side]!=null && mx>=fieldX(side) && mx<fieldX(side)+FIELD) {
+                editLimit(side,-step);
+                return true;
+            }
+        }
+        if(mx<EDGE || my<grid.top() || my>=grid.bottom()) return false;
+        scroll=Math.max(0,Math.min(grid.maxScroll(),scroll+step));
+        keyboard=false;
+        return true;
+    }
+
+    @Override public boolean keyPressed(int key,int scan,int mods) {
+        if(switching() && key!=GLFW_KEY_ESCAPE) return true;
+        boolean enter=key==GLFW_KEY_ENTER || key==GLFW_KEY_KP_ENTER;
+        if(dropdown) {
+            if(key==GLFW_KEY_UP || key==GLFW_KEY_DOWN) mode(key==GLFW_KEY_DOWN);
+            else if(enter || key==GLFW_KEY_ESCAPE) dropdown=false;
+            return true;
+        }
+        for(int side=0;side<2;side++) if(limit[side]!=null && limit[side].isFocused()) {
+            if(key==GLFW_KEY_UP || key==GLFW_KEY_DOWN) {editLimit(side,key==GLFW_KEY_UP?1:-1);return true;}
+            if(enter) {setFocused(null);syncLimits();return true;}
+            return super.keyPressed(key,scan,mods);
+        }
+        if(!maps.isEmpty() && drawn) {
+            int delta=switch(key) {
+                case GLFW_KEY_LEFT -> -1;
+                case GLFW_KEY_RIGHT -> 1;
+                case GLFW_KEY_UP -> -grid.columns();
+                case GLFW_KEY_DOWN -> grid.columns();
+                default -> 0;
+            };
+            if(delta!=0) {
+                keyboard=true;
+                focus=Math.floorMod(focus+delta,maps.size());
+                scroll=grid.reveal(focus,scroll);
+                return true;
+            }
+            if(enter) {choose(focus);return true;}
         }
         return super.keyPressed(key,scan,mods);
     }
 
     static String shorten(net.minecraft.client.gui.Font font,String name,int width) {
-        return font.width(name)<=width?name:font.plainSubstrByWidth(name,width-font.width("..."))+"...";
+        return font.width(name)<=width?name:font.plainSubstrByWidth(name,Math.max(0,width-font.width("...")))+"...";
     }
     private String name(CompoundTag row) {
         String name=row.getString("name");
-        return name.isBlank()?tr("unnamed").getString():name;
+        return name.isBlank()?tr("slot",row.getInt("slot")).getString():name;
     }
-    @Override void renderPage(GuiGraphics g,int mx,int my,float partial) {
-        heading(g,title);
-        String count=tr("playable").getString()+"  "+maps.size()+" / "+Arena.SLOTS;
-        g.drawString(font,count,278-font.width(count),17,ACCENT,false);
-        g.fill(458,11,538,31,back(mx,my)?0xff443d60:0xff242e40);
-        g.drawCenteredString(font,tr("spawn_back"),498,17,WHITE);
 
-        int need=menu.getInt("voteNeed");
-        if(need>0) {
-            var info=RoomMaps.goal(menu)
-                    .append("  "+(menu.contains("voteTime")?menu.getInt("voteTime"):45)+"s");
-            g.drawCenteredString(font,shorten(font,info.getString(),165),367,17,ACCENT);
-        }
-        int hover=row(mx,my);
-        if(!keyboard && hover>=0) focus=hover;
-        String tooltip=null;
-        if(maps.isEmpty()) g.drawCenteredString(font,tr("noMaps"),W/2,H/2+13,MUTED);
+    @Override void renderPage(GuiGraphics g,int mx,int my,float partial) {
+        parent.renderPage(g,-1,-1,partial);
+        g.pose().pushPose();
+        g.pose().translate(0,0,160);
+        g.fill(0,0,EDGE,H,0xb8020313);
+        g.fill(EDGE,0,W,H,0xff1a1b29);
+        g.fill(EDGE,0,EDGE+1,H,0xff9886d5);
+        g.drawString(font,editable()?text("matchSettings","对局设置"):text("matchInfo","对局信息"),LEFT,14,WHITE,false);
+        boolean close=mx>=RIGHT-42 && mx<RIGHT && my>=8 && my<29;
+        g.fill(RIGHT-42,8,RIGHT,29,close?HOVER:PANEL);
+        g.drawCenteredString(font,"× Esc",RIGHT-21,14,close?WHITE:INK);
+        g.fill(EDGE+1,36,W,37,0xff313146);
+        if(editable()) drawRules(g,mx,my,partial);
         else {
-            for(int i=0;i<maps.size();i++) {
-                var entry=maps.getCompound(i);
-                int slot=entry.getInt("slot"),top=TOP+i*STEP;
-                boolean current=slot==menu.getInt("slot"),over=i==focus;
-                g.fill(12,top,278,top+STEP-2,over?0xff393550:current?0xff2b2841:0xff1e293a);
-                if(current) g.fill(12,top,14,top+STEP-2,ACCENT);
-                g.drawString(font,tr("slot",slot),21,top+10,current?ACCENT:MUTED,false);
-                String label=current?tr("currentMap").getString():editable() && over?">":"";
-                if(need>0) {
-                    boolean mine=slot==menu.getInt("voteMine");
-                    g.fill(197,top,278,top+STEP-2,mine?ACCENT:i==hover && mx>=197?0xff534972:0xff313d56);
-                    var vote=mine?Component.translatableWithFallback("pixelstrike.vote.mine","已投"):
-                            Component.translatableWithFallback("pixelstrike.vote.cast","投票");
-                    vote.append("  "+menu.getInt("votes"+slot)+"/"+need);
-                    g.drawCenteredString(font,shorten(font,vote.getString(),77),237,top+10,mine?0xff101b28:WHITE);
-                }
-                int right=(need>0?191:269)-font.width(label);
-                g.drawString(font,label,right,top+10,ACCENT,false);
-                String name=name(entry);
-                String visible=shorten(font,name,right-78);
-                if(i==hover && !visible.equals(name)) tooltip=name;
-                g.drawString(font,visible,70,top+10,WHITE,false);
-            }
-            preview(g,maps.getCompound(focus));
+            g.drawString(font,tr(casual()?"casual":"competitive"),LEFT,48,ACCENT,false);
+            String sizes=parent.limit(0)+" v "+parent.limit(1);
+            g.drawString(font,sizes,RIGHT-font.width(sizes),48,ACCENT,false);
         }
-        if(tooltip!=null) g.renderTooltip(font,Component.literal(tooltip),mx,my);
+        g.drawString(font,tr("maps"),LEFT,grid.top()-15,INK,false);
+        var count=text("mapCount","共 %s 张",maps.size());
+        g.drawString(font,count,RIGHT-font.width(count),grid.top()-15,INK,false);
+        int hover=dropdown || switching()?-1:grid.at(mx,my,scroll);
+        if(!keyboard && hover>=0) focus=hover;
+        if(maps.isEmpty()) {
+            RoomChrome.icon(g,RoomChrome.MAP,LEFT+104,161,18,0xff706d8a);
+            g.drawCenteredString(font,tr("noMaps"),(LEFT+RIGHT)/2,189,INK);
+        } else {
+            int first=scroll*grid.columns(),end=Math.min(first+grid.visibleRows()*grid.columns(),maps.size());
+            for(int index=first;index<end;index++) tile(g,index,index==hover || keyboard && index==focus);
+            if(grid.maxScroll()>0) {
+                int track=grid.bottom()-grid.top();
+                int y=grid.top()+track*scroll/grid.rows();
+                g.fill(RIGHT+4,grid.top(),RIGHT+6,grid.bottom(),PANEL);
+                g.fill(RIGHT+4,y,RIGHT+6,y+Math.max(5,track*grid.visibleRows()/grid.rows()),ACCENT);
+            }
+            if(voting()) drawVote(g,mx,my);
+            if(hover>=0 || keyboard || !editable()) preview(g,maps.getCompound(focus));
+        }
+        if(switching()) g.fill(LEFT,FIELD_TOP,RIGHT,H-10,0x60131425);
+        if(dropdown) {
+            for(int i=0;i<2;i++) {
+                int y=FIELD_BOTTOM+i*20;
+                boolean over=mx>=LEFT && mx<MODE_END && my>=y && my<y+20;
+                g.fill(LEFT,y,MODE_END,y+20,over?HOVER:PANEL);
+                g.drawString(font,tr(i==1?"casual":"competitive"),LEFT+6,y+6,
+                        !permitted(i==1)?MUTED:(i==1)==casual()?ACCENT:WHITE,false);
+            }
+        }
+        g.pose().popPose();
         drawn=true;
     }
 
-    private void preview(GuiGraphics g,CompoundTag entry) {
-        g.fill(290,TOP,538,296,0xff111721);
-        g.fill(290,TOP,538,80,0xff242e40);
-        g.drawString(font,tr("slot",entry.getInt("slot")),300,61,ACCENT,false);
-        g.drawString(font,shorten(font,name(entry),179),349,61,WHITE,false);
-        if(radar.draw(g,entry,306,80,216)) return;
-        for(int x=294;x<538;x+=20) g.fill(x,80,x+1,296,0xff1d2b3d);
-        for(int y=80;y<296;y+=20) g.fill(290,y,538,y+1,0xff1d2b3d);
-        int[] layout=entry.getIntArray("layout");
-        if(layout.length!=8) return;
-        int[] x=new int[4],y=new int[4];
-        for(int i=0;i<4;i++) {
-            x[i]=414+layout[2*i]*172/1000;
-            int center=188+layout[2*i+1]*172/1000;
-            // Vertically stacked sites can share the very same X/Z centre.
-            for(int offset:OFFSETS) {
-                int candidate=center+offset;
-                if(candidate<90 || candidate>286) continue;
-                boolean clear=true;
-                for(int j=0;j<i;j++) if(Math.abs(x[i]-x[j])<26 && Math.abs(candidate-y[j])<19) clear=false;
-                if(clear) { y[i]=candidate; break; }
+    private void drawRules(GuiGraphics g,int mx,int my,float partial) {
+        g.drawString(font,text("mode","对局模式"),LEFT,42,INK,false);
+        g.drawString(font,tr("capacity"),fieldX(0),42,INK,false);
+        boolean over=my>=FIELD_TOP && my<FIELD_BOTTOM;
+        g.fill(LEFT,FIELD_TOP,MODE_END,FIELD_BOTTOM,dropdown || over && mx>=LEFT && mx<MODE_END?HOVER:PANEL);
+        g.drawString(font,shorten(font,tr(casual()?"casual":"competitive").getString(),MODE_END-LEFT-20),LEFT+6,62,WHITE,false);
+        RoomChrome.icon(g,RoomChrome.DOWN,MODE_END-14,61,9,ACCENT);
+        for(int side=0;side<2;side++) {
+            int x=fieldX(side);
+            var field=limit[side];
+            boolean active=field!=null && field.isFocused();
+            boolean invalid=active && !valid(side,field.getValue());
+            g.fill(x,FIELD_TOP,x+FIELD,FIELD_BOTTOM,active?0xff33354e:PANEL);
+            g.drawString(font,side==0?"A":"B",x+7,62,side==0?T:CT,false);
+            if(field==null) {
+                g.drawString(font,Integer.toString(parent.limit(side)),x+22,62,WHITE,false);
+                continue;
             }
-            if(y[i]!=center) g.vLine(x[i],center,y[i],0xff68778e);
+            if(active) g.renderOutline(x,FIELD_TOP,FIELD,FIELD_BOTTOM-FIELD_TOP,invalid?WARNING:ACCENT);
+            if(invalid) g.drawString(font,min(side)+" – "+MatchSeats.CASUAL,x+3,81,WARNING,false);
+            int cx=x+FIELD-8;
+            for(int d:new int[]{-1,1}) {
+                int cy=65+5*d;
+                boolean arrow=over && mx>=cx-8 && mx<cx+8 && (my<66)==(d<0);
+                for(int j=0;j<3;j++) {
+                    int y=cy+(1-j)*d;
+                    g.fill(cx-j,y,cx+j+1,y+1,arrow?WHITE:INK);
+                }
+            }
         }
-        for(int i=0;i<4;i++) {
-            g.fill(x[i]-11,y[i]-8,x[i]+12,y[i]+8,COLORS[i]);
-            g.drawString(font,LABELS[i],x[i]-font.width(LABELS[i])/2,y[i]-4,0xff101b28,false);
+        super.renderPage(g,mx,my,partial);
+    }
+
+    private void drawVote(GuiGraphics g,int mx,int my) {
+        boolean mine=picked==menu.getInt("voteMine");
+        boolean over=mx>=LEFT && mx<RIGHT && my>=FOOT && my<H-10;
+        var action=mine?Component.translatableWithFallback("pixelstrike.vote.mine","已投"):
+                menu.getInt("voteMine")!=0?Component.translatableWithFallback("pixelstrike.vote.change","改投"):
+                Component.translatableWithFallback("pixelstrike.vote.cast","投票");
+        var goal=RoomMaps.goal(menu);
+        if(menu.contains("voteTime")) goal.append("  "+menu.getInt("voteTime")+"s");
+        g.fill(LEFT,FOOT,RIGHT,H-10,mine?PANEL:over?WHITE:ACCENT);
+        int ink=mine?INK:0xff211c33;
+        String chosen=name(maps.getCompound(RoomMaps.index(maps,menu,picked)));
+        g.drawString(font,shorten(font,action.getString()+"  "+chosen,RIGHT-LEFT-20-font.width(goal)),LEFT+7,FOOT+8,ink,false);
+        g.drawString(font,goal,RIGHT-7-font.width(goal),FOOT+8,ink,false);
+    }
+
+    private void tile(GuiGraphics g,int index,boolean over) {
+        int x=grid.left(index),y=grid.y(index,scroll),w=grid.width(),h=grid.height();
+        var row=maps.getCompound(index);
+        int id=slot(index);
+        boolean chosen=id==(editable() && !switching()?menu.getInt("slot"):picked);
+        g.fill(x,y,x+w,y+h,over?HOVER:chosen?0xff3c345c:PANEL);
+        if(chosen || over) g.renderOutline(x,y,w,h,chosen?ACCENT:INK);
+        g.fill(x+4,y+4,x+w-4,y+h-16,0xff11121e);
+        int size=Math.min(w-8,h-20);
+        radar.drawPreview(g,row,x+(w-size)/2,y+4+(h-20-size)/2,size,true);
+        g.drawCenteredString(font,shorten(font,name(row),w-5),x+w/2,y+h-12,chosen?WHITE:INK);
+        if(voting()) {
+            String tally=menu.getInt("votes"+id)+"/"+menu.getInt("voteNeed");
+            g.fill(x+2,y+2,x+font.width(tally)+6,y+14,0xe111121e);
+            g.drawString(font,tally,x+4,y+4,id==menu.getInt("voteMine")?ACCENT:WHITE,false);
         }
+        if(chosen) {
+            int end=x+w;
+            g.fill(end-13,y,end,y+12,ACCENT);
+            for(int i=0;i<3;i++) g.fill(end-10+i,y+5+i,end-9+i,y+7+i,0xff211c33);
+            for(int i=0;i<5;i++) g.fill(end-8+i,y+7-i,end-7+i,y+9-i,0xff211c33);
+        }
+    }
+
+    private void preview(GuiGraphics g,CompoundTag row) {
+        g.fill(35,24,265,282,0xff1a1b29);
+        g.fill(35,24,265,51,0xff292c40);
+        g.drawString(font,"#"+row.getInt("slot"),45,34,ACCENT,false);
+        g.drawString(font,shorten(font,name(row),183),73,34,WHITE,false);
+        radar.drawPreview(g,row,42,58,216,false);
     }
 }

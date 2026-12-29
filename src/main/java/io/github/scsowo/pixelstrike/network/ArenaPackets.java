@@ -29,6 +29,7 @@ public final class ArenaPackets {
 
     // Protocol 16 clients that predate partial snapshots ignore this overlay. Only
     // opt in the replying connection, never another player logging in with its UUID.
+    public static final int COMPACT_FEATURES=1|2|4|8|16;
     private static final Map<net.minecraft.server.network.ServerGamePacketListenerImpl,Integer> compact=new WeakHashMap<>();
     public static void offerCompact(ServerPlayer p) {
         var tag=new CompoundTag();
@@ -40,6 +41,7 @@ public final class ArenaPackets {
     public static boolean radarDeltas(ServerPlayer p) {return (compact.getOrDefault(p.connection,0)&2)!=0;}
     public static boolean utilityDeltas(ServerPlayer p) {return (compact.getOrDefault(p.connection,0)&4)!=0;}
     public static boolean movement(ServerPlayer p) {return (compact.getOrDefault(p.connection,0)&8)!=0;}
+    public static boolean airStrafe(ServerPlayer p) {return (compact.getOrDefault(p.connection,0)&16)!=0;}
     public static void forget(ServerPlayer p) {compact.remove(p.connection);}
 
     public static void register() {
@@ -105,7 +107,7 @@ public final class ArenaPackets {
     }
     private static int valueLimit(String action) {
         return switch(action) {
-            case "loadout","buy","buyDrop","refund","starter","startAllow","startBlock","botAllow","botBlock" -> GunCatalog.MAX_KEY;
+            case "loadout","roomSet","roomStart","buy","buyDrop","refund","starter","startAllow","startBlock","botAllow","botBlock" -> GunCatalog.MAX_KEY;
             case "botName" -> 32+BotRoster.NAME_LIMIT;
             case "botPro" -> 32+BotRoster.TEAM_LIMIT;
             case "aiSave","aiUse","aiDelete","aiOverwrite" -> 15+BotRoster.TEAM_LIMIT;
@@ -154,9 +156,13 @@ public final class ArenaPackets {
         if(showSpawns && n.getBoolean("editSpawns")) n.put(SpawnPoints.KEY,n.getCompound(SpawnPoints.KEY));
         else n.remove(SpawnPoints.KEY);
         n.putBoolean("records",!RoundDemo.running());
+        n.putBoolean("roomStock",true);
+        n.putBoolean("casual",RoundDemo.casual());
         n.putString("serverBuild",io.github.scsowo.pixelstrike.PixelStrike.BUILD);
         n.putInt("slot",a.selected);
+        n.putInt("mapSlots",Arena.SLOTS);
         n.putBoolean("op",p.hasPermissions(2));
+        if(movement(p)) n.putBoolean("csMovement",MatchMovement.enabled(p));
         n.putBoolean("active",RoundDemo.running());
         RoundDemo.describeSurrender(p,n);
         if(!showSpawns) {
@@ -190,6 +196,9 @@ public final class ArenaPackets {
         }
         if(n.getBoolean("op") && !n.getBoolean("active")) {
             n.putBoolean("botPools",true);
+            n.putBoolean("botMenu",true);
+            n.putInt("gunCount",Shop.gunCount(p.serverLevel()));
+            n.putInt("manualPools",GunCatalog.manualPools(p.serverLevel()));
             var teams=new net.minecraft.nbt.ListTag();
             BotRoster.lineups(io.github.scsowo.pixelstrike.Config.BOT_PRO_TEAMS.get()).forEach((name,players)->{
                 var team=new CompoundTag();
@@ -215,7 +224,13 @@ public final class ArenaPackets {
     }
     private static void handle(ServerPlayer p,Request m) {
         if (p.isRemoved()) return;
-        if (m.action.equals("compact1")) { compact.put(p.connection,m.slot & 15); return; }
+        if (m.action.equals("compact1")) { compact.put(p.connection,m.slot & COMPACT_FEATURES); return; }
+        if (m.action.equals("csMovement")) {
+            if(!movement(p) || !("1".equals(m.value) || "0".equals(m.value))) return;
+            MatchMovement.setEnabled(p,"1".equals(m.value));
+            open(p,"poll");
+            return;
+        }
         if (m.action.equals("watch")) { RoundDemo.cycle(p,m.slot); return; }
         if (m.action.equals("throw")) { UtilityItem.release(p,m.slot,m.value); return; }
         if (m.action.equals("refund")) { Shop.refund(p,m.slot,m.value); return; }
@@ -256,12 +271,18 @@ public final class ArenaPackets {
             case "starter","startPool","startAllow","startBlock","startReset","startManual" -> { Shop.starter(p,m.action,m.slot,m.value); return; }
             case "botPool","botAllow","botBlock","botAuto","botManual" -> { Shop.botPool(p,m.action,m.slot,m.value); return; }
             case "loadout" -> { Shop.loadout(p,m.slot,m.value); return; }
+            case "roomStock","roomSet","roomStart","roomKnife" -> {
+                Shop.roomStock(p,m.action,m.slot,m.value);return;
+            }
             case "knives","knifeAdd","knifeRemove" -> { KnifeLoadout.request(p,m.action,m.slot,m.value); return; }
             case "records","roomRecords","historyPage" -> {
                 var tag=new CompoundTag();
                 tag.putString("msg","records");
                 var archive=ServerMatches.get(p.serverLevel().getServer());
-                archive.page(tag,m.action.equals("historyPage")?m.slot:0,p.getUUID());
+                if(!m.action.equals("records") || !"rank".equals(m.value))
+                    archive.page(tag,m.action.equals("historyPage")?m.slot:0,p.getUUID());
+                if(!m.action.equals("historyPage"))
+                    archive.rankings(tag,m.action.equals("records")?m.slot:0,p.getUUID());
                 tag.putBoolean("last",m.value.equals("last"));
                 send(p,new Menu(tag)); return;
             }
@@ -290,7 +311,12 @@ public final class ArenaPackets {
                 return;
             }
             case "editSlot" -> {
-                if(m.value.matches("[0-8]")) a.editSlot(Integer.parseInt(m.value));
+                a.editSlot(Arena.parseSlot(m.value));
+                open(p,"");return;
+            }
+            case "mode" -> {
+                if(m.value.equals("casual") || m.value.equals("competitive"))
+                    RoundDemo.selectMode(m.value.equals("casual"));
                 open(p,"");return;
             }
             case "teamLimit" -> {
@@ -311,6 +337,10 @@ public final class ArenaPackets {
             }
             case "swap" -> RoundDemo.swap();
             case "skill" -> Guards.cycleSkill(m.value);
+            case "botSkill0","botSkill1","botSkill2","botSkill3","botRemove" -> {
+                RoundDemo.editBot(m.value,m.action.equals("botRemove")?-1:m.action.charAt(8)-'0');
+                open(p,"");return;
+            }
             case "bot" -> {
                 if(m.value.matches("[+-][0-9]{1,2}")) RoundDemo.bot(Integer.parseInt(m.value.substring(1)),m.value.startsWith("+"));
             }

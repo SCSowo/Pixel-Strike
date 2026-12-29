@@ -14,7 +14,7 @@ import net.minecraftforge.fml.ModList;
 public final class CompetitiveGuns {
     private CompetitiveGuns() {}
     static final String ROOT="/assets/pixelstrike/custom/pixelstrike_competitive";
-    static final String AK="pixelstrike:ak47", M4="pixelstrike:m4a1_s";
+    public static final String AK="pixelstrike:ak47", M4="pixelstrike:m4a1_s", M4A4="pixelstrike:m4a4";
 
     public static void register() {
         if(!ModList.get().isLoaded("tacz")) return;
@@ -43,11 +43,11 @@ public final class CompetitiveGuns {
 
     public static boolean hipFireOnly(ItemStack gun) {
         var tag=gun.getTag();
-        return tag!=null && isHipFireOnly(tag.getString("GunId"));
+        return tag!=null && isBuiltInRifle(tag.getString("GunId"));
     }
 
-    static boolean isHipFireOnly(String id) {
-        return AK.equals(id) || M4.equals(id);
+    public static boolean isBuiltInRifle(String id) {
+        return AK.equals(id) || M4.equals(id) || M4A4.equals(id);
     }
 
     record Balance(String team,int price,int reserve,int reward,int hearing,
@@ -69,21 +69,24 @@ public final class CompetitiveGuns {
             int size=data.get("ammo_amount").getAsInt();
             if(rules.spray().size()!=size || !rules.spray().get(0).equals(RifleAccuracy.Offset.ZERO))
                 throw new IllegalStateException("Expected one offset per round starting at zero: "+id);
+            // TaCZ truncates the firing interval to whole milliseconds before scheduling shots.
+            int intervalMs=60_000/data.get("rpm").getAsInt();
             return new Rifle(new KitRules.Supply(size,rules.reserve()),
                     accuracy.get("stand").getAsFloat(),accuracy.get("move").getAsFloat(),
-                    1200f/data.get("rpm").getAsInt(),rules);
+                    intervalMs/50f,rules);
         } catch(IOException ex) {
             throw new IllegalStateException(path,ex);
         }
     }
 
     private static final class Pack {
-        static final Rifle ak=read(AK), m4=read(M4);
+        static final Rifle ak=read(AK), m4=read(M4), m4a4=read(M4A4);
     }
     static Rifle get(String id) {
         return switch(id) {
             case AK -> Pack.ak;
             case M4 -> Pack.m4;
+            case M4A4 -> Pack.m4a4;
             default -> null;
         };
     }

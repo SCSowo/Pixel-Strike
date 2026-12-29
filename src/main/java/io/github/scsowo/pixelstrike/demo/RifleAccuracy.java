@@ -11,16 +11,22 @@ public final class RifleAccuracy {
     private long lastShot;
     private float burst,index;
 
+    boolean continues(CompetitiveGuns.Rifle rifle,long tick) {
+        return last!=null && last==rifle
+                && tick>=lastShot && tick-lastShot<recoveryTicks();
+    }
+
     private void advance(CompetitiveGuns.Rifle rifle,long tick) {
         var b=rifle.rules();
         long gap=tick-lastShot;
-        if(last!=rifle || gap<0 || gap>=b.recoveryTicks()) {
+        if(!continues(rifle,tick)) {
             burst=0;
             index=0;
         }
         else {
-            // A 600 rpm stream can alternate between one and three ticks on the server.
-            float retained=Math.min(1f,(b.recoveryTicks()-gap)/Math.max(1f,b.recoveryTicks()-rifle.ticksPerShot()-1));
+            // A fractional interval can round up, with one extra tick of network jitter.
+            float grace=(float)Math.ceil(rifle.ticksPerShot())+1;
+            float retained=Math.min(1f,(b.recoveryTicks()-gap)/Math.max(1f,b.recoveryTicks()-grace));
             index=Math.min(index+1,b.spray().size()-1)*retained*retained;
             burst=Math.min(b.burstMax(),burst+b.burstStep())*retained;
         }

@@ -1,0 +1,55 @@
+{
+  "model": "pixelstrike:gun/m4a4",
+  "texture": "pixelstrike:gun/uv/m4a4",
+  "lod": {
+    "model": "pixelstrike:gun/m4a4_lod",
+    "texture": "pixelstrike:gun/uv/m4a4"
+  },
+  "hud": "pixelstrike:gun/hud/m4a4",
+  "slot": "pixelstrike:gun/slot/m4a4",
+  "animation": "pixelstrike:m4a4",
+  "state_machine": "tacz:m4a1_state_machine",
+  "use_default_animation": "rifle",
+  "third_person_animation": "default",
+  "player_animator_3rd": "tacz:rifle_default.player_animation",
+  "preload_sounds": ["draw_raise", "draw_charge"],
+  "sounds": {
+    "draw_raise": "pixelstrike:rifles/m4a4_raise",
+    "draw_charge": "pixelstrike:rifles/m4a4_draw",
+    "shoot": "pixelstrike:rifles/m4a4_fire_stereo",
+    "shoot_3p": "pixelstrike:rifles/m4a4_fire",
+    "melee_push": "tacz:melee_stock/melee_stock_01",
+    "melee_stock": "tacz:melee_stock/melee_stock_02"
+  },
+  "iron_zoom": 1.0,
+  "muzzle_flash": {
+    "texture": "tacz:flash/common_muzzle_flash",
+    "scale": 0.75
+  },
+  "shell": {
+    "initial_velocity": [5, 2, 1],
+    "random_velocity": [1, 1, 0.25],
+    "acceleration": [0, -10, 0],
+    "angular_velocity": [360, -1200, 90],
+    "living_time": 1
+  },
+  "transform": {
+    "scale": {
+      "thirdperson": [0.6, 0.6, 0.6],
+      "ground": [0.6, 0.6, 0.6],
+      "fixed": [1.2, 1.2, 1.2]
+    }
+  },
+  "offhand_show": {
+    "pos": [1, 19, 4],
+    "rotate": [0, 0, 50],
+    "scale": [0.5, 0.5, 0.5]
+  },
+  "hotbar_show": {
+    "0": {
+      "pos": [-1, 19, 3],
+      "rotate": [-180, 0, 130],
+      "scale": [0.5, 0.5, 0.5]
+    }
+  }
+}

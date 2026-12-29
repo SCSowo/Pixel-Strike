@@ -19,21 +19,40 @@ import net.minecraft.world.phys.Vec3;
 /** The server selects the players. Only a negotiated connection gets movement controls. */
 public final class MatchMovement {
     private MatchMovement() {}
+    private static final String PREFERENCE="pixelstrike:cs_movement";
     private static final Map<ServerPlayer,Session> sessions=new IdentityHashMap<>();
-    // A client without negotiated movement can still fire a TaCZ weapon.
+    // Rifle bursts belong to the shooter, including outside matches and across movement corrections.
     private static final Map<ServerPlayer,RifleAccuracy> bursts=new IdentityHashMap<>();
     private static int generation;
 
     private static final class Session {
         final int token=++generation;
-        final MovementGuard guard=new MovementGuard();
+        final MovementGuard guard;
         Vec3 from,delta=Vec3.ZERO;
         long lastMove=-1,landing=-1;
         boolean takeoff;
+
+        Session(MovementRules rules) {guard=new MovementGuard(rules);}
+    }
+
+    public static boolean enabled(ServerPlayer p) {
+        var saved=p.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG);
+        return !saved.contains(PREFERENCE) || saved.getBoolean(PREFERENCE);
+    }
+
+    public static void setEnabled(ServerPlayer p,boolean enabled) {
+        if(enabled(p)==enabled) return;
+        var root=p.getPersistentData();
+        var saved=root.getCompound(Player.PERSISTED_NBT_TAG);
+        saved.putBoolean(PREFERENCE,enabled);
+        root.put(Player.PERSISTED_NBT_TAG,saved);
+        if(!enabled) {
+            if(sessions.remove(p)!=null) sync(p,null);
+        } else if(eligible(p)) begin(p);
     }
 
     static boolean eligible(ServerPlayer p) {
-        return ArenaPackets.movement(p) && RoundDemo.participant(p) && RoundDemo.inPlay(p)
+        return ArenaPackets.movement(p) && enabled(p) && RoundDemo.participant(p) && RoundDemo.inPlay(p)
                 && p.isAlive() && !p.isSpectator() && !p.isRemoved()
                 && RoundDemo.arenaGlass(p.serverLevel(),p.blockPosition());
     }
@@ -44,8 +63,10 @@ public final class MatchMovement {
                 && !p.isSleeping() && !p.isInPowderSnow;
     }
 
-    public static double limit(Player p) {
-        return MovementRules.limit(RoundLoot.matchKnife(p.getMainHandItem()),
+    public static double limit(Player p,MovementRules rules) {
+        var held=p.getMainHandItem();
+        boolean light=RoundLoot.matchKnife(held) || (rules==MovementRules.CURRENT && held.isEmpty());
+        return rules.limit(light,
                 p.getAttributeValue(Attributes.MOVEMENT_SPEED),p.isShiftKeyDown() || p.isCrouching());
     }
 
@@ -54,11 +75,18 @@ public final class MatchMovement {
         tag.putString("overlay","movement");
         tag.putInt("actor",p.getId());
         tag.putInt("token",session==null?0:session.token);
+        if(session!=null && session.guard.rules==MovementRules.CURRENT) tag.putBoolean("airStrafe",true);
         ArenaPackets.send(p,new ArenaPackets.Radar(tag));
     }
 
     public static void tick(MinecraftServer server) {
-        if(!bursts.isEmpty()) bursts.keySet().removeIf(p->p.isRemoved() || !RoundDemo.participant(p) || !RoundDemo.inPlay(p));
+        if(!bursts.isEmpty()) bursts.entrySet().removeIf(entry->{
+            var p=entry.getKey();
+            if(!p.isAlive() || p.isSpectator()) return true;
+            var tag=p.getMainHandItem().getTag();
+            return tag==null || !entry.getValue().continues(CompetitiveGuns.get(tag.getString("GunId")),
+                    p.serverLevel().getGameTime());
+        });
         if(sessions.isEmpty() && !RoundDemo.running()) return;
         sessions.keySet().removeIf(p->{
             if(eligible(p)) return false;
@@ -72,8 +100,7 @@ public final class MatchMovement {
     }
 
     static void begin(ServerPlayer p) {
-        bursts.remove(p);
-        var session=new Session();
+        var session=new Session(ArenaPackets.airStrafe(p)?MovementRules.CURRENT:MovementRules.LEGACY);
         sessions.put(p,session);
         sync(p,session);
     }
@@ -122,7 +149,7 @@ public final class MatchMovement {
         boolean takeoff=ground && dy>.001 && !supported(p,box.move(x,dy,z));
         if(p.isSprinting()) p.setSprinting(false);
         long tick=p.serverLevel().getGameTime();
-        double maximum=s.guard.allowance(limit(p),tick,p.latency);
+        double maximum=s.guard.allowance(limit(p,s.guard.rules),tick,p.latency);
         if(!s.guard.accept(tick,Math.hypot(x,z),maximum,ground,takeoff)) {
             p.connection.teleport(p.getX(),p.getY(),p.getZ(),p.getYRot(),p.getXRot());
             return true;
@@ -157,13 +184,15 @@ public final class MatchMovement {
     public static boolean shoot(ServerPlayer p,ItemStack gun,Projectile bullet,float speed,float nativeSpread,
                                 float pitch,float yaw) {
         var rifle=gun.hasTag()?CompetitiveGuns.get(gun.getTag().getString("GunId")):null;
-        if(rifle==null || !RoundDemo.participant(p) || !RoundDemo.inPlay(p)) return false;
+        // TaCZ has already accepted the shot. Match restrictions are checked before firing.
+        if(rifle==null || !p.isAlive() || p.isSpectator()) return false;
         long tick=p.serverLevel().getGameTime();
         var session=sessions.get(p);
         long landed=session==null || session.landing<0?Long.MAX_VALUE:tick-session.landing;
         var delta=displacement(p,p.position().subtract(p.xOld,p.yOld,p.zOld));
         boolean ground=walking(p) && supported(p,p.getBoundingBox());
-        double run=MovementRules.limit(false,p.getAttributeValue(Attributes.MOVEMENT_SPEED),false);
+        var rules=session==null?MovementRules.LEGACY:session.guard.rules;
+        double run=rules.limit(false,p.getAttributeValue(Attributes.MOVEMENT_SPEED),false);
         var shots=bursts.computeIfAbsent(p,k->new RifleAccuracy());
         float spread=shots.fire(rifle,nativeSpread,tick,
                 delta.horizontalDistance(),run,ground,landed);
@@ -178,10 +207,10 @@ public final class MatchMovement {
             var s=sessions.get(server);
             if(s==null) return false;
             var delta=s.from!=null?p.position().subtract(s.from):displacement(server,Vec3.ZERO);
-            return MovementRules.quiet(true,delta.horizontalDistance());
+            return s.guard.rules.quiet(true,delta.horizontalDistance());
         }
         return p.level().isClientSide && p.isLocalPlayer() && ClientMovement.active(p)
-                && MovementRules.quiet(true,p.getDeltaMovement().horizontalDistance());
+                && ClientMovement.rules().quiet(true,p.getDeltaMovement().horizontalDistance());
     }
 
     static boolean quietForBots(ServerPlayer p) {

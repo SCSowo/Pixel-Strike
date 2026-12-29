@@ -10,8 +10,9 @@ public final class KitRules {
         return new Supply(size,size*spares);
     }
     public static Supply supply(String key) {
+        var rifle=CompetitiveGuns.get(key);
+        if(rifle!=null) return rifle.supply();
         return switch(key) {
-            case CompetitiveGuns.AK,CompetitiveGuns.M4 -> CompetitiveGuns.get(key).supply();
             case "tacz:glock_17" -> magazines(20,3);
             case "tacz:m1911","tacz:cz75" -> magazines(12,2);
             case "tacz:deagle" -> magazines(7,3);
