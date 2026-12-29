@@ -72,6 +72,23 @@ function rifle(lod) {
     beam('well',0,3.384,9.061,3.822,8.746,.621,.276);
     if (!lod) for (let i=0;i<3;i++) tube('blue',9.55,2.02+i*.11,2.09+i*.11,.616);
 
+    // Butterfly sling plate between the receiver and the stock collar.
+    // Mirror the open outline, leaving both slots clear in the distant model too.
+    const plateZ=1.548;
+    tube('well',9.55,plateZ-.077,plateZ+.077,.705,0,6);
+    box('well',0,8.816,plateZ,.923,1.066,.154);
+    if (!lod) box('plate',0,8.623,plateZ+.079,.604,.314,.052);
+    const wing=lod
+        ? [[.4,9.052],[1.153,9.01],[1.153,8.57],[.954,8.34],[.346,8.34]]
+        : [[.4,9.067],[1.021,9.046],[1.175,8.902],[1.175,8.657],
+           [.985,8.412],[.817,8.34],[.346,8.34]];
+    for (const s of sides) for (let i=1;i<wing.length;i++) {
+        const [x,y]=wing[i-1], [endX,endY]=wing[i];
+        const dx=endX-x,dy=endY-y;
+        box('steel',s*(x+dx/2),y+dy/2,plateZ,Math.hypot(dx,dy)+.058,.108,
+            .132-(i%2)*.009,0,-s*Math.atan2(dy,dx)/deg);
+    }
+
     // Square off the front of the cheek rest at the buffer tube. Recess the
     // overlapping end faces very slightly so they don't flicker in close-ups.
     function cheek(m,x,y,w,h,end,roll=0,inset=0) {
