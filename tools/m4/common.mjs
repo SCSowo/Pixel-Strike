@@ -1,6 +1,7 @@
 // Pixel Strike M4 family. X points left, Y up, -Z forward.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { atlas, png, render } from '../ak47/surface.mjs';
+import { correctLength } from '../rifle-proportions.mjs';
 
 const output = new URL('../../src/main/resources/assets/pixelstrike/custom/pixelstrike_competitive/assets/pixelstrike/', import.meta.url);
 const deg = Math.PI / 180;
@@ -336,12 +337,13 @@ function writeModel(folder,name,bones,tex) {
 }
 
 function icon(bones,tex) {
-    return png(render(bones,tex,64,64,{angle:26,yaw:7,elevation:10,margin:2,icon:true}));
+    return png(render(bones,tex,64,64,{angle:23,yaw:7,elevation:10,margin:2,icon:true}));
 }
 
 // Author removable parts in the same frame as the rifle. Keep them on the icons,
 // then translate both the box origins and rotation pivots into attachment space.
 export function writeRifle(id,near,far,attachments=[]) {
+    correctLength(id,near,far,attachments);
     const full=near.concat(...attachments.map(a=>a.near));
     const tex=atlas([...full,...far,...attachments.flatMap(a=>a.far)]);
     save('textures/gun/uv/'+id+'.png',png(tex));

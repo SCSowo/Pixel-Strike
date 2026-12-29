@@ -136,6 +136,8 @@ public final class CompetitiveGunsTest {
         for(var view:new JsonObject[]{lod,display}) {
             var visible=new HashSet<String>();
             var bones=modelBones(view,atlas,visible);
+            float muzzle=AK.equals(id)?-13.8125f:M4A4.equals(id)?-20.1f:-27.1725f;
+            assert bones.get("muzzle_flash").getAsJsonArray("pivot").get(2).getAsFloat()==muzzle : id;
             if(M4.equals(id)) {
                 assert visible.contains("carry_handle") && visible.contains("handguard_default");
                 for(String key:new String[]{"stock_pos","muzzle_pos"}) {
@@ -143,6 +145,7 @@ public final class CompetitiveGunsTest {
                     assert mount!=null && mount.get("parent").getAsString().equals("root") : key;
                     var pivot=mount.getAsJsonArray("pivot");
                     assert pivot.size()==3 && pivot.get(0).getAsDouble()==0 && pivot.get(1).getAsDouble()==9.55;
+                    assert pivot.get(2).getAsFloat()==(key.equals("stock_pos")?4.2975f:-20.3925f) : key;
                     if(view==lod) pivots.put(key,pivot);
                     else assert pivot.equals(pivots.get(key)) : "Misaligned "+key;
                 }
@@ -241,6 +244,10 @@ public final class CompetitiveGunsTest {
         assert trackAway.size()==2 && trackAway.get("0.0").equals(trackAway.get(hidden.get("animation_length").getAsString()));
         assert trackAway.getAsJsonArray("0.0").get(1).getAsDouble()<=-100 : name+" must disappear immediately";
         var idle=actions.getAsJsonObject("static_idle").getAsJsonObject("bones");
+        assert idle.getAsJsonObject("righthand").getAsJsonArray("position").get(2).getAsFloat()
+                ==(AK.equals(id)?7.45f:-1.65f);
+        assert idle.getAsJsonObject("lefthand").getAsJsonArray("position").get(2).getAsFloat()
+                ==(AK.equals(id)?-4.775f:-9.7875f);
         // Keep the handguard aligned with the sight and the barrel throughout the action.
         if(!AK.equals(id)) assert !idle.has("handguard_default");
         for(String key:new String[]{"draw","shoot","inspect","inspect_empty","reload_empty","reload_tactical"}) {
@@ -281,7 +288,19 @@ public final class CompetitiveGunsTest {
                 }
             }
         }
-        assert !actions.getAsJsonObject("shoot").has("sound_effects");
+        var shoot=actions.getAsJsonObject("shoot");
+        assert !shoot.has("sound_effects") && shoot.get("animation_length").getAsFloat()==.32f;
+        var pitch=shoot.getAsJsonObject("bones").getAsJsonObject("root").getAsJsonObject("rotation");
+        float peak=AK.equals(id)?2.54f:M4A4.equals(id)?1.81f:1.36f;
+        assert pitch.getAsJsonArray("0.008").get(0).getAsFloat()==-peak;
+        assert -pitch.getAsJsonArray("0.104").get(0).getAsFloat()>.45f*peak;
+        float remaining=peak;
+        for(var key:pitch.entrySet()) {
+            if(Float.parseFloat(key.getKey())<=.008f) continue;
+            float up=-key.getValue().getAsJsonArray().get(0).getAsFloat();
+            assert up>=0 && up<remaining : name+" recoil must settle without bouncing";
+            remaining=up;
+        }
         for(String type:new String[]{"empty","tactical"}) {
             assert !sounds.has("reload_"+type);
             var reload=actions.getAsJsonObject("reload_"+type);
@@ -440,14 +459,14 @@ public final class CompetitiveGunsTest {
         }
         assert camera.predict("addon:ak47",tick)==null;
         if(AK.equals(id)) {
-            assert path.get(6).right()<0 && path.get(13).right()>4;
-            assert path.get(18).right()<-2 && path.get(25).up()>11 && path.get(29).right()>3;
+            assert path.get(6).right()==-1.445f && path.get(13).right()==3.655f;
+            assert path.get(18).right()==-2.465f && path.get(25).up()==9.52f && path.get(29).right()==2.975f;
         } else if(M4A4.equals(id)) {
-            assert path.get(9).right()<-1.8f && path.get(18).right()>4;
-            assert path.get(29).right()<0 && path.get(29).up()>9;
+            assert path.get(9).right()==-1.7f && path.get(18).right()==3.57f;
+            assert path.get(29).right()==-.85f && path.get(29).up()==7.735f;
         } else {
-            assert path.get(8).right()<-1 && path.get(17).right()>3;
-            assert path.stream().allMatch(k->k.up()<=6.1f);
+            assert path.get(8).right()==-1.36f && path.get(17).right()==2.635f;
+            assert path.stream().allMatch(k->k.up()<=5.1f);
         }
         still.fire(rifle,rifle.stand(),tick+2,0,.24,true,20);
         assert still.continues(rifle,tick+1+rules.recoveryTicks());

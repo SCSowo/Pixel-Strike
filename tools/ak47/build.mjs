@@ -2,6 +2,7 @@
 // +X is the player's left, +Y is up, -Z points downrange. No source meshes or bitmaps.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { atlas, density, png, render } from './surface.mjs';
+import { correctLength } from '../rifle-proportions.mjs';
 
 const output = new URL('../../src/main/resources/assets/pixelstrike/custom/pixelstrike_competitive/assets/pixelstrike/', import.meta.url);
 const deg = Math.PI / 180;
@@ -92,6 +93,8 @@ function rifle(lod) {
     beam('toe',0,10.04,7.76,20.29,5.59,wider(1.335),1.28);
     beam('walnut',0,13.35,7.39,20.31,6.12,wider(1.35),1.06);
     box('walnut',0,6.95,18.35,wider(1.36),1.09,4.14);
+    // Fill the narrow gap between the bevelled toe and the flat butt plate.
+    box('toe',0,6.06,20.275,wider(1.31),2.12,.32);
     box('plate',0,6.832,20.522,wider(1.42),3.753,.26);
     if (!lod) {
         box('comb',0,8.659,16.98,wider(1.065),.346,6.9);
@@ -415,6 +418,7 @@ function save(path,bytes) {
 }
 
 const near=rifle(false), far=rifle(true);
+correctLength('ak47',near,far);
 const tex=atlas([...near,...far]);
 save('textures/gun/uv/ak47.png',png(tex));
 for (const [name,bones] of [['ak47',near],['ak47_lod',far]]) {
@@ -430,5 +434,5 @@ for (const [name,bones] of [['ak47',near],['ak47_lod',far]]) {
     save('geo_models/gun/'+name+'.json',json+'\n');
     console.log(name,bones.length,'bones',bones.flatMap(b=>b.cubes??[]).length,'boxes');
 }
-save('textures/gun/slot/ak47.png',png(render(near,tex,64,64,{angle:26,yaw:7,elevation:10,margin:2,icon:true})));
+save('textures/gun/slot/ak47.png',png(render(near,tex,64,64,{angle:23,yaw:7,elevation:10,margin:2,icon:true})));
 save('textures/gun/hud/ak47.png',png(render(near,tex,384,128,{margin:6,mask:true})));

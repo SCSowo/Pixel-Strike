@@ -4,13 +4,13 @@
     "stopFraction": 0.25, "airborne": 22, "landingTicks": 4,
     "burstStep": 0.11, "burstMax": 0.68, "recoveryTicks": 7,
     "spray": [
-      {"right": 0, "up": 0}, {"right": 0, "up": 0.25}, {"right": 0.2, "up": 0.9},
-      {"right": -0.1, "up": 1.9}, {"right": 0.3, "up": 2.9}, {"right": 0.5, "up": 3.9},
-      {"right": -0.3, "up": 4.6}, {"right": -0.7, "up": 5.2}, {"right": -1.6, "up": 5.3},
-      {"right": -1.2, "up": 5.6}, {"right": -0.4, "up": 5.9}, {"right": 0.8, "up": 5.8},
-      {"right": 1.8, "up": 5.7}, {"right": 2.7, "up": 5.5}, {"right": 2.5, "up": 5.7},
-      {"right": 2.1, "up": 6.0}, {"right": 2.6, "up": 5.9}, {"right": 3.1, "up": 5.7},
-      {"right": 3.0, "up": 5.9}, {"right": 3.0, "up": 5.9}
+      {"right": 0, "up": 0}, {"right": 0, "up": 0.2125}, {"right": 0.17, "up": 0.765},
+      {"right": -0.085, "up": 1.615}, {"right": 0.255, "up": 2.465}, {"right": 0.425, "up": 3.315},
+      {"right": -0.255, "up": 3.91}, {"right": -0.595, "up": 4.42}, {"right": -1.36, "up": 4.505},
+      {"right": -1.02, "up": 4.76}, {"right": -0.34, "up": 5.015}, {"right": 0.68, "up": 4.93},
+      {"right": 1.53, "up": 4.845}, {"right": 2.295, "up": 4.675}, {"right": 2.125, "up": 4.845},
+      {"right": 1.785, "up": 5.1}, {"right": 2.21, "up": 5.015}, {"right": 2.635, "up": 4.845},
+      {"right": 2.55, "up": 5.015}, {"right": 2.55, "up": 5.015}
     ]
   },
   "ammo": "tacz:556x45",
