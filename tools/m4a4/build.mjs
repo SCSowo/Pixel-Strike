@@ -240,20 +240,52 @@ function rifle(lod) {
         box('brass',0,9.55,-9.939,.312,.312,1.775);
     }
 
-    // Aperture and windage knob. Keep the opening clear through both detail levels.
+    // Folding sight. The cheeks are separate from the thin central peep plate.
     bone('rear_aperture',[0,10.84,-1.639]);
-    box('well',0,10.69,-1.739,1.149,.249,1.397);
-    box('plate',0,10.875,-1.739,1.558,.254,1.755);
-    box('blue',0,11.161,-1.578,.795,.409,.882);
+    const sightZ=-1.603;
+    box('well',0,10.687,-1.739,1.149,.264,1.558);
+    box('plate',0,10.871,-1.739,1.327,.211,1.755);
+    box('well',0,11.061,-1.69,1.038,.226,1.137);
+    box('blue',0,11.328,sightZ,.993,.361,.693);
+    box('plate',0,11.602,sightZ,.284,.246,.259);
     for (const s of sides) {
-        box('steel',s*.391,11.654,-1.603,.252,.674,.357);
-        box('edge',s*.265,11.986,-1.603,.232,.469,.361,0,-45*s);
+        const x=s*.445;
+        box('well',x,11.651,sightZ,.174,.66,.665);
+        // A rounded end in profile, leaving an open slot on either side of the peep.
+        box('blue',x,11.989,sightZ,.169,.343,.317);
+        for (const t of sides) box('blue',x,11.982,sightZ+t*.154,.166,.246,.258,-t*45);
+        if (!lod) {
+            box('plate',s*.573,10.966,-1.394,.204,.223,.78);
+            stud('steel',s*.666,10.912,-2.202,.123);
+            stud('rivet',s*.522,11.292,-1.769,.091);
+        }
     }
-    box('steel',0,12.127,-1.603,.441,.154,.36);
-    box('well',-.59,11.199,-1.591,.529,.473,.467,45);
+
+    // Build the rim around a clear hole, including on the distant model.
+    const segments=lod ? 8 : 12;
+    const rimWidth=2*.222*Math.tan(Math.PI/segments);
+    for (let i=0;i<segments;i++) {
+        const a=i*360/segments;
+        box('steel',.173*Math.sin(a*deg),11.933+.173*Math.cos(a*deg),sightZ,
+            rimWidth,.098,.139-.001*i,0,a);
+    }
+
+    // Left adjustment wheel, right axle cap and the folding hinge at the base.
+    const facets=lod ? 2 : 5;
+    for (let i=0;i<facets;i++) {
+        box('plate',.618,11.707,sightZ,.231-i*.004,.609,.609*Math.tan(Math.PI/(2*facets)),180*i/facets);
+    }
     if (!lod) {
-        for (const s of sides) stud('pin',s*.785,10.871,-2.196,.172);
-        stud('dark',-.865,11.194,-1.591,.186);
+        for (let i=0;i<10;i++) {
+            const a=i*36;
+            box('well',.641,11.707+.307*Math.cos(a*deg),sightZ-.307*Math.sin(a*deg),
+                .191,.061,.109,a);
+        }
+        stud('dark',.751,11.707,sightZ,.178);
+        stud('edge',.793,11.707,sightZ,.089);
+        stud('steel',-.546,11.707,sightZ,.135);
+        box('dark',0,11.105,-1.129,.702,.202,.334);
+        for (let i=-2;i<=2;i++) box('blue',i*.134,11.117,-.964,.072,.173,.06);
     }
 
     // The barrel is visible through the diagonal openings between the four rails.
