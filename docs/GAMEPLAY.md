@@ -68,7 +68,7 @@ M4A4 位于 CT 库存的步枪备选池，默认五个槽位保持原配置。�
 
 数值在枪包的 `data/pixelstrike/data/guns/*_data.json` 内调整。TaCZ 负责子弹飞行、重量和移速属性，`pixelstrike` 字段控制经济、AI 听声、射击散布和扫射轨迹。M4A1-S 同时需要枪口白名单和发枪时的配件安装，单独声明内置枪口无法激活消音属性。商店安装枪口和枪托时，TaCZ 1.1.x 直接返回配件 ID，1.2.0 则从单个 ID 对应的 `BuiltInAttachment.getDisplayAttachment()` 读取。
 
-`RifleSpreadMixin` 在服务端为玩家使用的 `pixelstrike:ak47`、`pixelstrike:m4a1_s` 和 `pixelstrike:m4a4` 设置发射方向。局外练枪、单人测试和多人对局共用同一套轨迹，比赛对开火的限制仍然有效。AK 和 M4A1-S 的轨迹参考 [CS2 靶场实测](https://imbaboost.com/tools/cs2-recoil-patterns)，M4A4 的 30 发轨迹参考 [Betrefs 弹道图](https://betrefs.gg/cs2-spray-patterns/m4a4) 调整。`spray` 每发一项，首发归零。三把枪的横向和纵向偏移已按初始轨迹的 99% 写入数据，读取时直接使用。`right` 和 `up` 是相对当前瞄准方向的角度，向右、向上为正，不能逐发累加。每名射手独立计数，正常射速允许一刻的到包波动。停火后逐渐恢复，AK 停 8 刻、M4 停 7 刻或切到另一把枪后重新从首发开始。
+`RifleSpreadMixin` 在服务端为玩家使用的 `pixelstrike:ak47`、`pixelstrike:m4a1_s` 和 `pixelstrike:m4a4` 设置发射方向。局外练枪、单人测试和多人对局共用同一套轨迹，比赛对开火的限制仍然有效。AK 和 M4A1-S 的轨迹参考 [CS2 靶场实测](https://imbaboost.com/tools/cs2-recoil-patterns)，M4A4 的 30 发轨迹参考 [Betrefs 弹道图](https://betrefs.gg/cs2-spray-patterns/m4a4) 调整。`spray` 每发一项，首发归零。三把枪的横向和纵向偏移已按初始轨迹的 128.7% 写入数据，读取时直接使用。`right` 和 `up` 是相对当前瞄准方向的角度，向右、向上为正，不能逐发累加。每名射手独立计数，正常射速允许一刻的到包波动。停火后逐渐恢复，AK 停 8 刻、M4 停 7 刻或切到另一把枪后重新从首发开始。
 
 固定轨迹外只叠加一次随机散布。按服务端实际水平位移计算跑动惩罚，速度降至持枪跑速上限的 25% 时恢复静止基准。满速用 `inaccuracy.move`，离地用 `pixelstrike.airborne`，落地用 4 刻恢复。开镜不能抵消这些惩罚。AI 沿用自身的瞄准和连射逻辑。
 
