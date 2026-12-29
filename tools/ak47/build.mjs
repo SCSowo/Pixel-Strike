@@ -7,9 +7,12 @@ const output = new URL('../../src/main/resources/assets/pixelstrike/custom/pixel
 const deg = Math.PI / 180;
 const rounded = values => values.map(n => +n.toFixed(5));
 const both = [-1, 1];
-// Take one profile texel off the receiver, half on either side of the centreline.
+// Keep the slim furniture and dust cover. Only the lower receiver regains half a texel.
 const receiverWidth = 1.56;
 const bodyScale = (receiverWidth - 1/density) / receiverWidth;
+const shoulder = .25/density;
+const halfBody = receiverWidth*bodyScale/2 + shoulder;
+const side = x => x + Math.sign(x)*shoulder/bodyScale;
 
 function rifle(lod) {
     const bones = [];
@@ -33,6 +36,9 @@ function rifle(lod) {
                 roll=Math.atan2(dy,dx)/deg;
             } else w*=bodyScale;
         }
+        solid(material,x,y,z,w,h,d,pitch,roll,yaw);
+    }
+    function solid(material,x,y,z,w,h,d,pitch=0,roll=0,yaw=0) {
         const cube = {origin: rounded([x-w/2,y-h/2,z-d/2]), size: rounded([w,h,d]), material};
         if (pitch || roll || yaw) {
             cube.pivot = rounded([x,y,z]);
@@ -106,41 +112,58 @@ function rifle(lod) {
         box('dark',0,3.568,8.46,.84,.12,1.61,22.5);
     }
 
-    // Long, unbroken facets with contrasting stripes on the cover.
+    // The two shoulders taper back into the original cover at y=9.
     bone('stamped_receiver',[0,8.4,4]);
-    box('blue',0,8.125,3.47,receiverWidth,1.75,12.32);
-    box('seam',0,9.034,3.401,1.581,.213,12.12);
-    box('cap',0,9.338,3.074,1.653,.475,11.32);
-    box('crown',0,9.751,3.065,.919,.435,11.09);
-    beam('cap',0,8.38,9.72,9.49,8.78,1.482,.526);
+    solid('blue',0,8.125-shoulder/2,3.47,2*halfBody,1.75-shoulder,12.32);
+    box('blue',0,8.87,3.47,receiverWidth,.26,12.316);
     for (const s of both) {
-        box('facet',s*.58,9.711,3.09,.523,.21,11.13,0,s*45);
+        const inset=shoulder/2+.08/Math.SQRT2;
+        solid('steel',s*(halfBody-inset),9-inset,3.47,shoulder*Math.SQRT2,.16,12.314,0,s*45);
+    }
+    box('seam',0,9.034,3.383,1.581,.213,12.084);
+    box('cap',0,9.338,3.2085,1.653,.475,11.589);
+    box('crown',0,9.751,3.065,.919,.435,11.09);
+    // Join the outer face to the crown, not the centre of the inclined box.
+    // All three bands share one 45-degree plane and widen towards the butt.
+    const ridgeEnd=8.61, ridgeTop=9.9685;
+    function rearBand(top,bottom,width) {
+        const offset=.48/(2*Math.SQRT2);
+        const z=y=>ridgeEnd+ridgeTop-y-offset;
+        beam('cap',0,z(top),top-offset,z(bottom),bottom-offset,width,.48);
+    }
+    rearBand(ridgeTop,9.76,.915);
+    rearBand(9.76,9.5755,1.28);
+    rearBand(9.5755,8.97,1.645);
+    // Close the triangular recess between the side facets and the middle band.
+    box('cap',0,9.66,8.6765,1.272,.20,.284);
+    for (const s of both) {
+        box('facet',s*.58,9.711,3.0775,.523,.21,11.105,0,s*45);
         if (lod) continue;
-        box('glint',s*.746,9.636,3.09,.148,.112,11.114,0,s*45);
-        box('dark',s*.781,7.332,3.437,.046,.086,12.22);
+        box('glint',s*.746,9.636,3.0775,.148,.112,11.089,0,s*45);
+        box('dark',side(s*.781),7.332,3.437,.046,.086,12.22);
         for (const [z,y] of [[-2.29,8.61],[.97,7.87],[1.61,7.87],[3.48,7.84],[8.84,8.56]]) {
-            pin(s*.795,y,z,.156);
+            pin(side(s*.795),y,z,.156);
         }
-        box('seam',s*.792,8.131,-.787,.075,.599,2.652);
-        box('well',s*.823,8.116,-.787,.05,.443,2.671);
-        box('steel',s*.821,7.87,-.787,.048,.082,2.592);
-        for (const z of [-2.057,.482]) pin(s*.791,8.131,z,.27,'well');
+        box('seam',side(s*.792),8.131,-.787,.075,.599,2.652);
+        box('well',side(s*.823),8.116,-.787,.05,.443,2.671);
+        box('steel',side(s*.821),7.87,-.787,.048,.082,2.592);
+        for (const z of [-2.057,.482]) pin(side(s*.791),8.131,z,.27,'well');
     }
     if (!lod) {
         box('dark',-.811,9.267,-.101,.084,.697,4.955);
-        box('steel',0,9.202,9.366,.549,.349,.21,-36);
-        box('dark',0,9.187,9.542,.51,.088,.108,-36);
+        box('steel',0,9.266,9.339,.549,.228,.265,-45);
+        box('dark',0,9.355,9.428,.51,.055,.162,-45);
         // PS maker's mark on the left face.
-        for (let i=0;i<2;i++) box('stamp',.811,8.532,2.98+i*.2,.079,.31,.105,22.5);
+        for (let i=0;i<2;i++) box('stamp',side(.811),8.532,2.98+i*.2,.079,.31,.105,22.5);
     }
     bone('safety3',[-.848,8.145,6.92]);
-    box('steel',-.9,8.413,4.842,.14,.356,4.27,-7.5);
-    box('blue',-.842,8.145,6.92,.27,.405,.41);
+    box('steel',side(-.9),8.413,4.842,.14,.356,4.27,-7.5);
+    box('blue',side(-.842),8.145,6.92,.27,.405,.41);
     if (!lod) {
-        pin(-.998,8.145,6.92,.262);
-        pin(-1.032,8.145,6.92,.159,'steel');
-        box('edge',-1.028,8.69,2.93,.369,.111,.93,-4);
-        box('dark',-.978,8.393,4.864,.038,.086,3.18,-7.5);
+        pin(side(-.998),8.145,6.92,.262);
+        pin(side(-1.032),8.145,6.92,.159,'steel');
+        box('edge',side(-1.028),8.69,2.93,.369,.111,.93,-4);
+        box('dark',side(-.978),8.393,4.864,.038,.086,3.18,-7.5);
     }
 
     // Animated carrier. The handle centre follows the support hand through its full stroke.
