@@ -37,9 +37,24 @@ public class ArenaScreen extends MenuPage {
             return;
         }
         if("records".equals(n.getString("msg")) || "loadout".equals(n.getString("msg"))) {
-            if("botPool".equals(n.getString("group")) && (manager==null || manager.page!=RoomPage.ADMIN || !manager.edit())) return;
-            if(mc.screen instanceof PersonalScreen visible && visible.accept(n)) return;
             var current=mc.screen instanceof GunEditor editor?editor.parent:mc.screen;
+            String group=n.getString("group");
+            boolean managing=manager!=null && manager.page==RoomPage.ADMIN && manager.edit();
+            if("gunAdmin".equals(group)) {
+                if(!managing || !n.getBoolean("editGuns")) return;
+                if(current instanceof GunAdminScreen catalog) {
+                    catalog.accept(n);
+                    if(mc.screen!=catalog) mc.setScreen(catalog);
+                } else if(current==manager && manager.openingGuns) {
+                    manager.openingGuns=false;
+                    mc.setScreen(new GunAdminScreen(manager,n));
+                }
+                return;
+            }
+            if(current instanceof GunAdminScreen) return;
+            if(!managing && ("botPool".equals(group) || "startPool".equals(group))) return;
+            if(manager!=null && manager.n.getBoolean("gunAdmin") && "knives".equals(group) && !managing) return;
+            if(mc.screen instanceof PersonalScreen visible && visible.accept(n)) return;
             if(current instanceof PersonalScreen child) current=child.parent;
             if(current instanceof ArenaScreen room) mc.setScreen(new PersonalScreen(n,room));
             return;
@@ -81,6 +96,9 @@ public class ArenaScreen extends MenuPage {
                     || (manager!=null && manager.page.managing() && manager.slot!=n.getInt("slot"))) {
                 n.putString("msg","");
                 mc.setScreen(playing?null:next(n,null));
+            } else if(manager!=null && (mc.screen instanceof GunAdminScreen
+                    || mc.screen instanceof GunEditor editor && editor.parent instanceof GunAdminScreen)) {
+                manager.update(n);
             } else if(mc.screen instanceof PersonalScreen child && child.parent instanceof ArenaScreen parent) {
                 if(n.getBoolean("active") || parent.n.getBoolean("op")!=n.getBoolean("op")) {
                     n.putString("msg","");
@@ -137,7 +155,8 @@ public class ArenaScreen extends MenuPage {
     void update(CompoundTag data) {
         if("poll".equals(data.getString("msg"))) data.putString("msg",n.getString("msg"));
         var refreshed=page.refresh(data);
-        boolean rebuild=refreshed!=page || (page==RoomPage.ADMIN && RoomPage.movement(data)!=RoomPage.movement(n));
+        boolean rebuild=refreshed!=page || page==RoomPage.ADMIN && (RoomPage.movement(data)!=RoomPage.movement(n)
+                || data.getBoolean("gunAdmin")!=n.getBoolean("gunAdmin"));
         n=data;
         slot=n.getInt("slot");
         lobby.refresh();

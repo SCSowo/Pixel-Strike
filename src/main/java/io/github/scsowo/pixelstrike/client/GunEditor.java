@@ -19,7 +19,7 @@ final class GunEditor extends Screen {
     private static final String[] SIDES={"CT","T",""};
     private static final int[] COLORS={CT,T,ACCENT};
     private static final Component REMOVE=Component.translatable("pixelstrike.knives.remove");
-    final PersonalScreen parent;
+    final Screen parent;
     private final CompoundTag entry;
     private final ItemStack gun;
     private final int code;
@@ -32,7 +32,7 @@ final class GunEditor extends Screen {
 
     static MutableComponent text(String key) { return Component.translatable("pixelstrike.guns."+key); }
 
-    GunEditor(PersonalScreen parent,CompoundTag entry,int code,boolean adding) {
+    GunEditor(Screen parent,CompoundTag entry,int code,boolean adding) {
         super(text(entry.getBoolean("new")?"add":"edit"));
         this.parent=parent;
         this.entry=entry;
@@ -53,6 +53,7 @@ final class GunEditor extends Screen {
     }
 
     @Override protected void init() {
+        if(parent.width!=width || parent.height!=height) parent.resize(minecraft,width,height);
         w=Math.min(350,width-16);
         int col=(w-40)/2;
         h=confirming?116:entry.contains("reward")?234:196;
@@ -91,7 +92,7 @@ final class GunEditor extends Screen {
         rebuildWidgets();
         triggerImmediateNarration(true);
     }
-    private Component heading() {return confirming?REMOVE.copy().append("?"):title;}
+    private Component heading() {return confirming?RoomChrome.text("removeGun","从全服库存移除？"):title;}
     @Override public Component getNarrationMessage() {
         return heading().copy().append("\n").append(gun.getHoverName()).append("\n").append(entry.getString("key"));
     }
@@ -178,12 +179,8 @@ final class GunEditor extends Screen {
         g.drawString(font,heading(),x+14,y+11,color,false);
         g.drawCenteredString(font,"ESC",x+w-32,y+11,hover(mx,my,x+w-50,y+6,36,18)?WHITE:MUTED);
         g.fill(x+14,y+29,x+w-14,y+69,0xff101829);
-        var pose=g.pose();
-        pose.pushPose();
-        pose.translate(x+21,y+33,0);
-        pose.scale(2,2,1);
-        g.renderItem(gun,0,0);
-        pose.popPose();
+        var icon=parent instanceof GunAdminScreen catalog?catalog.icon(gun):LockerIcon.ITEM;
+        icon.draw(g,gun,x+37,y+49,40,32);
         String name=gun.getHoverName().getString();
         String detail=Component.translatable("pixelstrike.shop."+entry.getString("group")).getString()+"  /  "+entry.getString("key");
         g.drawString(font,font.plainSubstrByWidth(name,w-82),x+61,y+37,WHITE,false);

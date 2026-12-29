@@ -9,7 +9,7 @@
 |战术雷达与选图预览|TeamRadar、RadarPreviews、RadarChunk、RadarFloor（两端共用）|RadarView、RadarWindow、MapRadar|
 |安放与拆除|DemoC4、Defuse、HoldClock|DefusePanel、ObjectiveView|
 |爆炸和恢复|ExplosionEngine、GlassRound|ClientFx、GlassFx|
-|经济与物品|Shop、Wallet、RoundLoot、GunCatalog、MatchSupply|ShopScreen、PersonalScreen、GunEditor|
+|经济与物品|Shop、Wallet、RoundLoot、GunCatalog、MatchSupply|ShopScreen、PersonalScreen、GunAdminScreen、GunAdminList、GunEditor|
 |匕首配置与近战|KnifeCatalog、KnifeLoadout、KnifeCombat、KnifeRules、RoundLoot|PersonalScreen、WeaponIcon|
 |投掷物和辅助线|UtilityItem、ThrowPower、ThrowFlight、RoundUtility|ThrowInput、ThrowGuide、UtilityView|
 |观战和战绩|WatchRules、MatchStats、DamageReport|WatchView、MatchView|

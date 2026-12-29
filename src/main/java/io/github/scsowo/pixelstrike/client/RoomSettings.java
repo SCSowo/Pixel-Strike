@@ -15,6 +15,8 @@ final class RoomSettings {
     private static final int X=72,W=406;
     private RoomSettings() {}
     private static int adminY(ArenaScreen room) {return RoomPage.movement(room.n)?146:82;}
+    static Component initial() {return Component.translatableWithFallback("pixelstrike.inventory.initial","初始装备");}
+    static Component knives() {return text("knifeAdmin","刀具管理");}
 
     static void init(ArenaScreen room,int tab) {
         var back=text("returnTab","返回%s",tabName(tab));
@@ -35,7 +37,12 @@ final class RoomSettings {
         row(room,y+29,BOX,text("inventoryAdmin","库存管理"),()->{
             int count=room.n.getInt("gunCount");
             return count>0?text("gunCount","%s 款枪械",count).getString():"";
-        },()->PersonalScreen.load("CT".equals(room.n.getString("team"))?30:0,""));
+        },()->{
+            if(room.n.getBoolean("gunAdmin")) {
+                admin.openingGuns=true;
+                PersonalScreen.request("gunAdmin",0,"");
+            } else PersonalScreen.load("CT".equals(room.n.getString("team"))?30:0,"");
+        });
         row(room,y+58,GUN,GunEditor.text("botPool"),()->{
             int manual=room.n.getInt("manualPools");
             if(!room.n.contains("manualPools")) return "";
@@ -48,6 +55,12 @@ final class RoomSettings {
             }
             return "Team A "+a+"  ·  Team B "+b;
         },()->{admin.openingProfiles=true;room.request("aiProfiles","");});
+        if(room.n.getBoolean("gunAdmin")) {
+            int bottom=y+(room.n.contains("profileRevision")?116:87);
+            row(room,X,bottom,W/2,FLAG,initial(),()->"",
+                    ()->PersonalScreen.request("startPool","CT".equals(room.n.getString("team"))?3:1,""));
+            row(room,X+W/2,bottom,W/2,BOX,knives(),()->"",()->PersonalScreen.knife("knives",0,""));
+        }
     }
 
     static void headings(GuiGraphics g,ArenaScreen room) {
@@ -59,20 +72,23 @@ final class RoomSettings {
         g.drawString(Minecraft.getInstance().font,label,X+7,y,0xffe0d9ff,false);
     }
     private static Button row(ArenaScreen room,int y,int glyph,Component label,Supplier<String> summary,Runnable click) {
+        return row(room,X,y,W,glyph,label,summary,click);
+    }
+    private static Button row(ArenaScreen room,int x,int y,int width,int glyph,Component label,Supplier<String> summary,Runnable click) {
         boolean toggle=glyph==RUN;
         int h=toggle?36:29;
-        var button=new Button(X,y,W,h,label,b->click.run(),s->s.get()) {
+        var button=new Button(x,y,width,h,label,b->click.run(),s->s.get()) {
             @Override public void renderWidget(GuiGraphics g,int mx,int my,float partial) {
                 var font=Minecraft.getInstance().font;
                 boolean over=active && isHoveredOrFocused();
-                int r=X+W,mid=y+h/2;
-                g.fill(X,y,r,y+h,0xff3c3b56);
-                g.fill(X+1,y+1,r-1,y+h,over?0xff353450:0xff202237);
-                if(over) g.fill(X,y,X+2,y+h,ACCENT);
-                icon(g,glyph,X+10,mid-5,10,active?ACCENT:MUTED);
-                g.drawString(font,label,X+27,mid-(toggle?10:4),active?WHITE:MUTED,false);
+                int r=x+width,mid=y+h/2;
+                g.fill(x,y,r,y+h,0xff3c3b56);
+                g.fill(x+1,y+1,r-1,y+h,over?0xff353450:0xff202237);
+                if(over) g.fill(x,y,x+2,y+h,ACCENT);
+                icon(g,glyph,x+10,mid-5,10,active?ACCENT:MUTED);
+                g.drawString(font,label,x+27,mid-(toggle?10:4),active?WHITE:MUTED,false);
                 if(toggle) {
-                    g.drawString(font,summary.get(),X+27,mid+2,0xffbabcd0,false);
+                    g.drawString(font,summary.get(),x+27,mid+2,0xffbabcd0,false);
                     boolean on=room.n.getBoolean("csMovement");
                     g.fill(r-31,mid-6,r-10,mid+6,on?ACCENT:0xff505269);
                     int knob=on?r-20:r-29;

@@ -23,7 +23,7 @@ final class ManagementScreen extends ArenaScreen {
     private EditBox name;
     private Button quick;
     SpawnPanel points;
-    boolean openingProfiles;
+    boolean openingProfiles,openingGuns;
 
     ManagementScreen(CompoundTag data) {
         super(data,Component.translatable("key.pixelstrike.manage"));
@@ -33,7 +33,8 @@ final class ManagementScreen extends ArenaScreen {
     // Resolve navigation from the current screen, never from a global "admin mode" flag.
     static ManagementScreen owner(Screen screen) {
         if(screen instanceof GunEditor editor) screen=editor.parent;
-        if(screen instanceof PersonalScreen personal) screen=personal.parent;
+        if(screen instanceof GunAdminScreen catalog) screen=catalog.parent;
+        else if(screen instanceof PersonalScreen personal) screen=personal.parent;
         else if(screen instanceof BotNameScreen bot) screen=bot.room;
         else if(screen instanceof BotProfileScreen profiles) screen=profiles.parent;
         else if(screen instanceof MapScreen maps) screen=maps.parent;
@@ -61,7 +62,7 @@ final class ManagementScreen extends ArenaScreen {
 
     @Override protected void init() {
         super.init();
-        openingProfiles=false;
+        openingProfiles=openingGuns=false;
         if(page==RoomPage.MAP && edit()) mapControls();
         else {
             mapPage=-1;

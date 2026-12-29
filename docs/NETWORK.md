@@ -82,6 +82,8 @@ F6 和 `/psmenu` 共用房间，客户端根据 `Menu.op` 和 `active` 显示管
 
 ## 备选武器
 
+协议 16 的赛前 OP 房间快照带 `gunAdmin=true` 时，设置页发送 `Request("gunAdmin",0,"")`。服务端复核权限，返回 `msg=loadout`、`group=gunAdmin`、`code=60` 的全服枪械目录。每个商品键只出现一次，条目含分类、阵营、价格、备弹、击杀奖励、干净的枪械模板和 `canRemove`，不读写个人配枪，不附加个人槽位、初始枪选择或刀具。添加和编辑使用 `GunEdit`，移除使用 `gunRemove`，均携带 `GUN_ADMIN_CODE`（60），服务端返回更新后的管理目录。原配枪页编号 0–59 保留给旧版编辑流程。
+
 `Menu` 的配枪数据可附带 `editGuns`、`heldGun`、`focus`，缺省时不开启编辑、不预选枪械。仅向有权限的管理员发送主手型号对应的干净商品模板。已识别编辑功能的客户端通过消息 15 `GunEdit` 提交页面编号、添加或编辑标记、商品键、阵营、价格、备弹。服务端重新检查权限与赛前状态。添加时重新比对主手型号，编辑时只允许已登记的商品。
 
 商品模板带 `reward` 时，编辑器在 `GunEdit` 末尾追加一个 0–16000 的整数。收到旧格式时保留该枪当前的奖励。原 `Request` 的编码顺序不变，`loadout`、`gunRemove`、`buy`、`buyDrop`、`refund`、`botAllow` 和 `botBlock` 的商品键上限为 128 字符。

@@ -170,7 +170,7 @@ public final class Shop {
     private static final Map<String,Product> presets=new HashMap<>();
 
     private static Product findGun(String key) {
-        for(var v:products) if(v.key.equals(key) && !v.group.equals("gear")) return v;
+        for(var v:products) if(v.key.equals(key) && GROUPS.contains(v.group)) return v;
         return null;
     }
 
@@ -264,7 +264,7 @@ public final class Shop {
     }
     public static int gunCount(ServerLevel level) {
         ensureCatalog(level);
-        return (int)products.stream().filter(v->!v.group.equals("gear")).count();
+        return (int)products.stream().filter(v->GROUPS.contains(v.group)).count();
     }
     static void beginHalf(ServerLevel level,Set<UUID> ids) {
         beginHalf(level,ids,false);
@@ -772,6 +772,36 @@ public final class Shop {
         ArenaPackets.send(p,new ArenaPackets.Menu(tag));
     }
 
+    private static void editorData(ServerPlayer p,CompoundTag tag) {
+        tag.putBoolean("editGuns",true);
+        var held=heldGun(p);
+        if(held!=null) {
+            var candidate=details(held);
+            candidate.putBoolean("new",findGun(held.key)==null);
+            tag.put("heldGun",candidate);
+        }
+    }
+
+    /** Server-wide registrations only. This view never reads or writes a player's lineup. */
+    public static void gunAdmin(ServerPlayer p,String focus) {
+        if(!p.hasPermissions(2) || RoundDemo.running() || p.isRemoved()) return;
+        ensureCatalog(p.serverLevel());
+        var tag=new CompoundTag();
+        tag.putString("msg","loadout");
+        tag.putString("group","gunAdmin");
+        tag.putInt("code",ArenaPackets.GUN_ADMIN_CODE);
+        tag.putString("focus",focus);
+        editorData(p,tag);
+        var items=new ListTag();
+        for(var v:products) if(GROUPS.contains(v.group)) {
+            var entry=details(v);
+            entry.putBoolean("canRemove",true);
+            items.add(entry);
+        }
+        tag.put("items",items);
+        ArenaPackets.send(p,new ArenaPackets.Menu(tag));
+    }
+
     private static void showLoadout(ServerPlayer p,int code,String focus) {
         String team=code>=30?"CT":"T",group=GROUPS.get(code%30/10);
         var active=lineup(p,team,group);
@@ -781,15 +811,7 @@ public final class Shop {
         tag.putInt("code",code);
         tag.putString("group",group);
         tag.putString("focus",focus);
-        if(p.hasPermissions(2)) {
-            tag.putBoolean("editGuns",true);
-            var held=heldGun(p);
-            if(held!=null) {
-                var candidate=details(held);
-                candidate.putBoolean("new",findGun(held.key)==null);
-                tag.put("heldGun",candidate);
-            }
-        }
+        if(p.hasPermissions(2)) editorData(p,tag);
         var items=new ListTag();
         for(var v:products) if(group.equals(v.group) && (v.team.isEmpty() || team.equals(v.team))) {
             var entry=details(v);
@@ -801,18 +823,23 @@ public final class Shop {
         ArenaPackets.send(p,new ArenaPackets.Menu(tag));
     }
 
+    private static boolean onGunPage(Product gun,int code) {
+        if(code==ArenaPackets.GUN_ADMIN_CODE) return true;
+        String team=code>=30?"CT":"T",group=GROUPS.get(code%30/10);
+        return group.equals(gun.group) && (gun.team.isEmpty() || team.equals(gun.team));
+    }
+
     public static void removeGun(ServerPlayer p,int code,String key) {
         if(!p.hasPermissions(2) || RoundDemo.running() || p.isRemoved()
-                || code<0 || code>=60 || code%10>=5 || !GunCatalog.validKey(key)) return;
+                || code<0 || code>ArenaPackets.GUN_ADMIN_CODE || code%10>=5 || !GunCatalog.validKey(key)) return;
         ensureCatalog(p.serverLevel());
         var gun=findGun(key);
-        String team=code>=30?"CT":"T",group=GROUPS.get(code%30/10);
-        if(gun!=null && group.equals(gun.group) && (gun.team.isEmpty() || team.equals(gun.team))
-                && catalogData.remove(key,presets.containsKey(key))) {
+        if(gun!=null && onGunPage(gun,code) && catalogData.remove(key,presets.containsKey(key))) {
             products.remove(gun);
             equipped.clear();
         }
-        showLoadout(p,code,"");
+        if(code==ArenaPackets.GUN_ADMIN_CODE) gunAdmin(p,"");
+        else showLoadout(p,code,"");
     }
 
     // Adding always resolves the current main hand again. Editing can only target an existing entry.
@@ -834,8 +861,13 @@ public final class Shop {
     }
 
     public static void editGun(ServerPlayer p,ArenaPackets.GunEdit edit) {
-        if(!p.hasPermissions(2) || RoundDemo.running() || edit.code()<0 || edit.code()>=60) return;
+        if(!p.hasPermissions(2) || RoundDemo.running() || p.isRemoved()
+                || edit.code()<0 || edit.code()>ArenaPackets.GUN_ADMIN_CODE) return;
         var gun=configure(p,edit.adding(),edit.key(),edit.team(),edit.price(),edit.reserve(),edit.reward());
+        if(edit.code()==ArenaPackets.GUN_ADMIN_CODE) {
+            gunAdmin(p,gun==null?"":gun.key);
+            return;
+        }
         if(gun==null) {
             showLoadout(p,edit.code(),"");
             return;

@@ -12,6 +12,8 @@ import net.minecraftforge.network.*;
 import java.util.*;
 
 public final class ArenaPackets {
+    // Codes 0..59 belong to the legacy team/slot editor.
+    public static final int GUN_ADMIN_CODE=60;
     public record Request(String action,int slot,String value) {}
     public record MotionKeys(int token,int sequence,int buttons) {}
     public record GunEdit(int code,boolean adding,String key,String team,int price,int reserve,Integer reward) {
@@ -197,6 +199,7 @@ public final class ArenaPackets {
         if(n.getBoolean("op") && !n.getBoolean("active")) {
             n.putBoolean("botPools",true);
             n.putBoolean("botMenu",true);
+            n.putBoolean("gunAdmin",true);
             n.putInt("gunCount",Shop.gunCount(p.serverLevel()));
             n.putInt("manualPools",GunCatalog.manualPools(p.serverLevel()));
             var teams=new net.minecraft.nbt.ListTag();
@@ -271,6 +274,10 @@ public final class ArenaPackets {
             case "starter","startPool","startAllow","startBlock","startReset","startManual" -> { Shop.starter(p,m.action,m.slot,m.value); return; }
             case "botPool","botAllow","botBlock","botAuto","botManual" -> { Shop.botPool(p,m.action,m.slot,m.value); return; }
             case "loadout" -> { Shop.loadout(p,m.slot,m.value); return; }
+            case "gunAdmin" -> {
+                if(m.slot==0 && m.value.isEmpty()) Shop.gunAdmin(p,"");
+                return;
+            }
             case "gunRemove" -> { Shop.removeGun(p,m.slot,m.value); return; }
             case "roomStock","roomSet","roomStart","roomKnife" -> {
                 Shop.roomStock(p,m.action,m.slot,m.value);return;
