@@ -92,7 +92,8 @@ public class ArenaScreen extends MenuPage {
                     mc.setScreen(null); return;
                 }
                 n.putString("msg",a.n.getString("msg"));
-                if(!n.contains("nevada")) a.musicOpen=false;
+                if(a.popup==Popup.MUSIC && !n.contains("nevada") ||
+                        a.popup==Popup.SETTINGS && !n.contains("csMovement",Tag.TAG_BYTE)) a.popup=Popup.NONE;
                 a.hits.clear();
                 a.n=n;
                 a.slot=n.getInt("slot");
@@ -121,7 +122,8 @@ public class ArenaScreen extends MenuPage {
     boolean edit() { return this instanceof ManagementScreen && n.getBoolean("op") && !n.getBoolean("active"); }
     private boolean naming() { return edit() && n.contains("lineups",Tag.TAG_LIST); }
     boolean rules,mapSettings;
-    private boolean musicOpen;
+    private enum Popup { NONE, MUSIC, SETTINGS }
+    private Popup popup=Popup.NONE;
     private int age;
     private record Hit(int x,int y,int w,int h,Runnable action) {}
     private final java.util.List<Hit> hits=new java.util.ArrayList<>();
@@ -208,7 +210,7 @@ public class ArenaScreen extends MenuPage {
             if(!edit()) g.drawString(font,"AI",x+150,y+17,MUTED,false);
             g.drawString(font,font.plainSubstrByWidth(label,limit),x+47,y+5,WHITE,false);
             g.drawString(font,tr("skill"+level).getString()+(edit()?" >":""),x+47,y+17,edit()?ACCENT:MUTED,false);
-            if(!musicOpen && font.width(label)>limit && hover(x+44,y,limit+4,25))
+            if(popup==Popup.NONE && font.width(label)>limit && hover(x+44,y,limit+4,25))
                 g.renderTooltip(font,Component.literal(label),(int)mouseX,(int)mouseY);
         } else if(free) {
             if(edit()) chip(g,x+113,y+5,53,"add",ACCENT,()->request("bot","+"+i));
@@ -248,13 +250,14 @@ public class ArenaScreen extends MenuPage {
 
     private void musicPicker(GuiGraphics g,int x,int w) {
         int y=FOOTER;
+        boolean musicOpen=popup==Popup.MUSIC;
         var current=Soundtrack.read(n);
         g.fill(x,y,x+w,y+20,musicOpen?SELECTED:hover(x,y,w,20)?0xff443d60:0xff242e40);
         if(w>=91) disc(g,current,x+5,y+1);
         g.drawCenteredString(font,tr("musicKit"),x+w/2+(w>=91?3:-4),y+6,ACCENT);
         g.drawString(font,musicOpen?"−":"+",x+w-14,y+6,ACCENT,false);
         if(!musicOpen) {
-            hit(x,y,w,20,()->musicOpen=true);
+            hit(x,y,w,20,()->popup=Popup.MUSIC);
             return;
         }
 
@@ -276,7 +279,7 @@ public class ArenaScreen extends MenuPage {
             disc(g,kit,x+5,top+3);
             g.drawString(font,font.plainSubstrByWidth(music(kit).getString(),width-31),x+26,top+7,selected?ACCENT:WHITE,false);
             hits.add(new Hit(x,top,width,23,()->{
-                musicOpen=false;
+                popup=Popup.NONE;
                 if(!selected) request("music",kit.id);
             }));
         }
@@ -285,7 +288,7 @@ public class ArenaScreen extends MenuPage {
 
     private void room(GuiGraphics g,int mx,int my) {
         hits.clear();
-        mouseX=mx;mouseY=my;
+        mouseX=popup==Popup.SETTINGS?-1:mx;mouseY=my;
         boolean active=n.getBoolean("active");
         String local=io.github.scsowo.pixelstrike.PixelStrike.BUILD;
         String remote=n.getString("serverBuild");
@@ -323,7 +326,10 @@ public class ArenaScreen extends MenuPage {
             for(int i=0;i<MatchSeats.COMPETITIVE && MatchSeats.number(first+i)<=limit(side);i++) seat(g,first+i,x,76+36*i);
         }
         g.fill(12,256,W-12,257,0xff30394b);
-        controls(g,active);
+        boolean settings=n.contains("csMovement",Tag.TAG_BYTE);
+        controls(g,active,settings?146:170);
+        mouseX=mx;
+        if(settings) personalSettings(g);
         if(!msg.isEmpty()) g.drawCenteredString(font,tr(msg),W/2,291,0xffd895);
         if(mismatch) {
             g.drawString(font,"CLIENT  "+font.plainSubstrByWidth(local,80),12,291,MUTED,false);
@@ -363,22 +369,57 @@ public class ArenaScreen extends MenuPage {
             buttonLabel(g,455,FOOTER,83,tr("surrenderNo"),ACCENT,false,()->voteSurrender(id,"no"));
         }
     }
-    private void controls(GuiGraphics g,boolean active) {
+    private void personalSettings(GuiGraphics g) {
+        int x=518,y=12;
+        boolean open=popup==Popup.SETTINGS,over=popup!=Popup.MUSIC && hover(x,y,20,20);
+        int bg=open?SELECTED:over?0xff443d60:0xff242e40,ink=over?WHITE:ACCENT;
+        g.fill(x,y,x+20,y+20,bg);
+        g.fill(x+5,y+5,x+15,y+15,ink);
+        g.fill(x+8,y+3,x+12,y+17,ink);
+        g.fill(x+3,y+8,x+17,y+12,ink);
+        for(int dx=4;dx<=13;dx+=9) for(int dy=4;dy<=13;dy+=9)
+            g.fill(x+dx,y+dy,x+dx+3,y+dy+3,ink);
+        g.fill(x+8,y+8,x+12,y+12,bg);
+        if(popup==Popup.MUSIC) return;
+        if(open) hits.clear();
+        hit(x,y,20,20,()->popup=open?Popup.NONE:Popup.SETTINGS);
+        if(!open) return;
+
+        boolean enabled=n.getBoolean("csMovement");
+        var label=Component.translatableWithFallback("pixelstrike.menu.csMovement","CS · %s",
+                Component.translatable("key.categories.movement"));
+        var state=Component.translatable(enabled?"pixelstrike.guns.on":"pixelstrike.guns.off");
+        g.pose().pushPose();
+        g.pose().translate(0,0,220);
+        g.fill(368,37,538,87,0xff090e18);
+        g.fill(368,37,538,39,ACCENT);
+        MatchView.face(g,minecraft,minecraft.player.getUUID(),376,42,16);
+        g.drawString(font,MapScreen.shorten(font,minecraft.player.getGameProfile().getName(),136),397,46,MUTED,false);
+        g.fill(370,61,536,85,hover(370,61,166,24)?0xff443d60:0xff242e40);
+        g.drawString(font,MapScreen.shorten(font,label.getString(),119-font.width(state)),376,69,WHITE,false);
+        g.drawString(font,state,501-font.width(state),69,enabled?ACCENT:MUTED,false);
+        g.fill(507,67,529,79,enabled?ACCENT:0xff566378);
+        int knob=enabled?519:509;
+        g.fill(knob,69,knob+8,77,enabled?0xff242e40:WHITE);
+        g.pose().popPose();
+        hit(370,61,166,24,()->request("csMovement",enabled?"0":"1"));
+    }
+    private void controls(GuiGraphics g,boolean active,int headerWidth) {
         if(active && n.contains("surrenderId")) surrender(g);
-        if(active && this instanceof ManagementScreen) chip(g,368,12,170,"stop",WARNING,()->request("stop",""));
-        else if(edit()) chip(g,368,12,170,"rules",ACCENT,()->page(true,false));
+        if(active && this instanceof ManagementScreen) chip(g,368,12,headerWidth,"stop",WARNING,()->request("stop",""));
+        else if(edit()) chip(g,368,12,headerWidth,"rules",ACCENT,()->page(true,false));
         else if(n.contains("voteNeed")) {
             int time=n.getInt("voteTime");
             var goal=RoomMaps.goal(n);
-            g.drawString(font,MapScreen.shorten(font,goal.getString(),124),368,18,ACCENT,false);
+            g.drawString(font,MapScreen.shorten(font,goal.getString(),headerWidth-46),368,18,ACCENT,false);
             if(n.contains("voteTime")) {
                 String clock="00:"+(time<10?"0":"")+time;
-                g.drawString(font,clock,538-font.width(clock),18,time<=5?WARNING:WHITE,false);
+                g.drawString(font,clock,368+headerWidth-font.width(clock),18,time<=5?WARNING:WHITE,false);
             }
         } else if(!active) {
             var state="-".equals(n.getString("team"))?tr("title"):n.getInt("nt")==0 || n.getInt("nc")==0?tr("need"):
                     Component.translatableWithFallback("pixelstrike.room.wait","等待开赛");
-            g.drawCenteredString(font,MapScreen.shorten(font,state.getString(),170),453,18,MUTED);
+            g.drawCenteredString(font,MapScreen.shorten(font,state.getString(),headerWidth),368+headerWidth/2,18,MUTED);
         }
         tab(g,368,tr("maps"),false);
         tab(g,455,tr("bench",n.getList("bench",Tag.TAG_STRING).size()),true);
@@ -419,12 +460,12 @@ public class ArenaScreen extends MenuPage {
                 hits.clear();
                 return true;
             }
-            if(musicOpen) {musicOpen=false;hits.clear();return true;}
+            if(popup!=Popup.NONE) {popup=Popup.NONE;hits.clear();return true;}
         }
         return false;
     }
     @Override public void onClose() {
-        if(musicOpen) {musicOpen=false;hits.clear();return;}
+        if(popup!=Popup.NONE) {popup=Popup.NONE;hits.clear();return;}
         if(rules) page(mapSettings,false); else super.onClose();
     }
     public boolean isPauseScreen() { return false; }

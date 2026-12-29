@@ -29,6 +29,7 @@ public final class ArenaPackets {
 
     // Protocol 16 clients that predate partial snapshots ignore this overlay. Only
     // opt in the replying connection, never another player logging in with its UUID.
+    public static final int COMPACT_FEATURES=1|2|4|8|16;
     private static final Map<net.minecraft.server.network.ServerGamePacketListenerImpl,Integer> compact=new WeakHashMap<>();
     public static void offerCompact(ServerPlayer p) {
         var tag=new CompoundTag();
@@ -40,6 +41,7 @@ public final class ArenaPackets {
     public static boolean radarDeltas(ServerPlayer p) {return (compact.getOrDefault(p.connection,0)&2)!=0;}
     public static boolean utilityDeltas(ServerPlayer p) {return (compact.getOrDefault(p.connection,0)&4)!=0;}
     public static boolean movement(ServerPlayer p) {return (compact.getOrDefault(p.connection,0)&8)!=0;}
+    public static boolean airStrafe(ServerPlayer p) {return (compact.getOrDefault(p.connection,0)&16)!=0;}
     public static void forget(ServerPlayer p) {compact.remove(p.connection);}
 
     public static void register() {
@@ -157,6 +159,7 @@ public final class ArenaPackets {
         n.putString("serverBuild",io.github.scsowo.pixelstrike.PixelStrike.BUILD);
         n.putInt("slot",a.selected);
         n.putBoolean("op",p.hasPermissions(2));
+        if(movement(p)) n.putBoolean("csMovement",MatchMovement.enabled(p));
         n.putBoolean("active",RoundDemo.running());
         RoundDemo.describeSurrender(p,n);
         if(!showSpawns) {
@@ -215,7 +218,13 @@ public final class ArenaPackets {
     }
     private static void handle(ServerPlayer p,Request m) {
         if (p.isRemoved()) return;
-        if (m.action.equals("compact1")) { compact.put(p.connection,m.slot & 15); return; }
+        if (m.action.equals("compact1")) { compact.put(p.connection,m.slot & COMPACT_FEATURES); return; }
+        if (m.action.equals("csMovement")) {
+            if(!movement(p) || !("1".equals(m.value) || "0".equals(m.value))) return;
+            MatchMovement.setEnabled(p,"1".equals(m.value));
+            open(p,"poll");
+            return;
+        }
         if (m.action.equals("watch")) { RoundDemo.cycle(p,m.slot); return; }
         if (m.action.equals("throw")) { UtilityItem.release(p,m.slot,m.value); return; }
         if (m.action.equals("refund")) { Shop.refund(p,m.slot,m.value); return; }

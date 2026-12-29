@@ -148,6 +148,8 @@ public final class CompetitiveGunsTest {
                 }
             }
             if(view==lod) continue;
+            for(String hand:new String[]{"lefthand","righthand"})
+                assert bones.get(hand).get("parent").getAsString().equals("root") : id+" "+hand;
             for(String name:new String[]{"muzzle_flash","shell","thirdperson_hand","ground","fixed","idle_view"})
                 assert bones.containsKey(name) : name;
             for(var action:actions.entrySet())
@@ -230,10 +232,18 @@ public final class CompetitiveGunsTest {
             for(var frame:positions.entrySet()) assert frame.getValue().equals(JsonParser.parseString("[0,0,0]"));
         }
         draw(id,name,display,data,actions.getAsJsonObject("draw"));
+        // Keep a static offscreen pose while TaCZ finishes the outgoing renderer.
+        // Omitting this clip lets the default rifle animation take over.
+        assert data.get("put_away_time").getAsFloat()==0 && !sounds.has("put_away") : name;
+        var hidden=actions.getAsJsonObject("put_away");
+        assert !hidden.has("sound_effects") && hidden.getAsJsonObject("bones").size()==1;
+        var trackAway=hidden.getAsJsonObject("bones").getAsJsonObject("root").getAsJsonObject("position");
+        assert trackAway.size()==2 && trackAway.get("0.0").equals(trackAway.get(hidden.get("animation_length").getAsString()));
+        assert trackAway.getAsJsonArray("0.0").get(1).getAsDouble()<=-100 : name+" must disappear immediately";
         var idle=actions.getAsJsonObject("static_idle").getAsJsonObject("bones");
         // Keep the handguard aligned with the sight and the barrel throughout the action.
         if(!AK.equals(id)) assert !idle.has("handguard_default");
-        for(String key:new String[]{"draw","put_away","shoot","inspect","inspect_empty","reload_empty","reload_tactical"}) {
+        for(String key:new String[]{"draw","shoot","inspect","inspect_empty","reload_empty","reload_tactical"}) {
             var action=actions.getAsJsonObject(key);
             if(M4A4.equals(id) && key.startsWith("inspect")) {
                 var cues=action.getAsJsonObject("sound_effects");
@@ -267,7 +277,7 @@ public final class CompetitiveGunsTest {
                     }
                     var track=value.getAsJsonObject();
                     if(!key.equals("draw")) assert rest.equals(track.get("0.0")) : name+" "+key+" start "+bone+" "+channel;
-                    if(!key.equals("put_away")) assert rest.equals(track.get(end)) : name+" "+key+" end "+bone+" "+channel;
+                    assert rest.equals(track.get(end)) : name+" "+key+" end "+bone+" "+channel;
                 }
             }
         }
@@ -369,15 +379,16 @@ public final class CompetitiveGunsTest {
         } else {
             assert !data.has("builtin_attachments") && data.getAsJsonArray("allow_attachment_types").isEmpty();
         }
+        var bullet=data.getAsJsonObject("bullet");
+        float headshot=bullet.getAsJsonObject("extra_damage").get("head_shot_multiplier").getAsFloat();
+        assert headshot==(AK.equals(id)?6:M4A4.equals(id)?4:3.5f) : id+" headshot multiplier";
         if(M4A4.equals(id)) {
             var a1=json("data/pixelstrike/data/guns/m4a1_s_data.json");
             for(String key:new String[]{"ammo","movement_speed","fire_mode","sprint_time"})
                 assert data.get(key).equals(a1.get(key)) : key;
             // Account for the A1-S factory suppressor when matching the TaCZ weight penalty.
             assert data.get("weight").getAsFloat()==a1.get("weight").getAsFloat()+.35f;
-            var bullet=data.getAsJsonObject("bullet");
             assert bullet.get("damage").getAsFloat()==6.6f;
-            assert bullet.getAsJsonObject("extra_damage").get("head_shot_multiplier").getAsFloat()==4;
         }
         var rifle=get(id);
         var b=rifle.rules();

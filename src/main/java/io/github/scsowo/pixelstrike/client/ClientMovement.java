@@ -21,31 +21,41 @@ public final class ClientMovement {
     private static final MovementRules.Jump jump=new MovementRules.Jump();
     private static LocalPlayer actor;
     private static int session,sequence,previous=-1;
+    private static MovementRules rules=MovementRules.LEGACY;
+    private static float lastYaw=Float.NaN;
+
+    public static MovementRules rules() {return rules;}
+
+    private static void resetInput() {
+        jump.reset();
+        lastYaw=Float.NaN;
+    }
 
     static void accept(CompoundTag tag) {
         var p=Minecraft.getInstance().player;
         if(p==null || p.getId()!=tag.getInt("actor")) return;
         session=tag.getInt("token");
+        rules=tag.getBoolean("airStrafe")?MovementRules.CURRENT:MovementRules.LEGACY;
         actor=session==0?null:p;
         sequence=0;
         previous=-1;
-        jump.reset();
+        resetInput();
     }
 
     @SubscribeEvent public static void logout(ClientPlayerNetworkEvent.LoggingOut event) {
         RifleCamera.clear();
         actor=null;
-        jump.reset();
+        resetInput();
     }
 
     @SubscribeEvent public static void respawn(ClientPlayerNetworkEvent.Clone event) {
         RifleCamera.clear();
         actor=null;
-        jump.reset();
+        resetInput();
     }
 
     @SubscribeEvent public static void opening(ScreenEvent.Opening event) {
-        if(actor!=null) jump.reset();
+        if(actor!=null) resetInput();
     }
 
     public static boolean active(Player p) {
@@ -63,7 +73,7 @@ public final class ClientMovement {
     public static void input(LocalPlayer p) {
         if(p!=actor) return;
         if(!active(p) || !MatchMovement.walking(p)) {
-            jump.reset();
+            resetInput();
             send(MovementGuard.RESET);
             return;
         }
@@ -73,7 +83,7 @@ public final class ClientMovement {
         boolean down=mc.options.keyJump.isDown();
         boolean takeoff=false;
         if(!enabled) {
-            jump.reset();
+            resetInput();
             send(MovementGuard.RESET);
         } else {
             boolean moving=p.input.forwardImpulse!=0 || p.input.leftImpulse!=0;
@@ -89,13 +99,17 @@ public final class ClientMovement {
         if(!active(p) || !MatchMovement.walking(p)) return false;
         var v=p.getDeltaMovement();
         if(p.isUsingItem() || ObjectiveView.locked()) {
+            lastYaw=Float.NaN;
             // Return to vanilla's use-item motion with the normal ground drag, so the
             // last full running tick cannot carry a planter beyond the half-block leash.
             if(p.onGround() && v.horizontalDistanceSqr()>.01 && p.hurtTime==0)
                 p.setDeltaMovement(v.x*.546,v.y,v.z*.546);
             return false;
         }
-        p.setDeltaMovement(MovementRules.step(v,previous==MovementGuard.RESET?Vec3.ZERO:input,p.getYRot(),MatchMovement.limit(p),
+        float yaw=p.getYRot();
+        float turn=Float.isFinite(lastYaw)?yaw-lastYaw:0;
+        lastYaw=previous==MovementGuard.RESET?Float.NaN:yaw;
+        p.setDeltaMovement(rules.step(v,previous==MovementGuard.RESET?Vec3.ZERO:input,yaw,turn,MatchMovement.limit(p,rules),
                 p.onGround(),p.onGround() && v.y>0));
         return true;
     }

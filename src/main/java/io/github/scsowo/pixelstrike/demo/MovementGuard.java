@@ -8,6 +8,8 @@ package io.github.scsowo.pixelstrike.demo;
 public final class MovementGuard {
     public static final int MOVING=1, JUMP=2, RESET=4;
     private static final int BURST=6;
+    final MovementRules rules;
+
     private int sequence,keys=RESET;
     private long pressUntil=-1;
     private long lastTick,impulseUntil=-1,liftUntil=-1;
@@ -16,6 +18,8 @@ public final class MovementGuard {
     private double speed;
     private long previousUntil=-1;
     private double lastLimit,previousLimit;
+
+    MovementGuard(MovementRules rules) {this.rules=rules;}
 
     boolean keys(int order,int buttons,long tick) {
         if(order<=sequence || (buttons!=RESET && (buttons & ~(MOVING|JUMP))!=0)) return false;
@@ -43,7 +47,7 @@ public final class MovementGuard {
     void terrain() {
         pressUntil=-1;
         credit=BURST;
-        speed=MovementRules.AIR_LIMIT;
+        speed=rules.airLimit;
     }
 
     // Only a server-issued velocity may start a knockback. Subsequent packets
@@ -64,10 +68,10 @@ public final class MovementGuard {
         }
         credit=Math.min(BURST,credit+Math.max(0,tick-lastTick));
         lastTick=tick;
-        double maximum=Math.max(MovementRules.AIR_LIMIT,speed*(takeoff ? .97 : .91));
+        double maximum=Math.max(rules.airLimit,speed*(takeoff ? .97 : .91));
         if(grounded && !takeoff) {
             // Keep the legal coast when switching to a slower item or beginning to sneak.
-            maximum=Math.max((keys&MOVING)==0 ? .04 : limit,MovementRules.coast(speed));
+            maximum=Math.max((keys&MOVING)==0 ? .04 : limit,rules.coast(speed));
         }
         if(tick<=impulseUntil && horizontal>maximum) {
             maximum=Math.max(maximum,impulse);

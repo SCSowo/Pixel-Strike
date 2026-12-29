@@ -59,6 +59,13 @@ public final class MatchSupplyGameTest {
                 // A visible built-in muzzle alone is insufficient. Check TaCZ's effective sound flag.
                 var index=Shop.gunIndex(ResourceLocation.tryParse(id)).orElseThrow();
                 var data=index.getClass().getMethod("getGunData").invoke(index);
+                h.assertTrue((float)data.getClass().getMethod("getPutAwayTime").invoke(data)==0,id+" holster delay");
+                h.assertTrue((float)data.getClass().getMethod("getDrawTime").invoke(data)==.9f,id+" draw time");
+                if(id.equals(CompetitiveGuns.AK)) {
+                    var bullet=data.getClass().getMethod("getBulletData").invoke(data);
+                    var extra=bullet.getClass().getMethod("getExtraDamage").invoke(bullet);
+                    h.assertTrue((float)extra.getClass().getMethod("getHeadShotMultiplier").invoke(extra)==6f,id+" 600% headshot");
+                }
                 var type=Class.forName("com.tacz.guns.resource.modifier.AttachmentCacheProperty");
                 var cache=type.getConstructor().newInstance();
                 type.getMethod("eval",ItemStack.class,data.getClass()).invoke(cache,stack,data);

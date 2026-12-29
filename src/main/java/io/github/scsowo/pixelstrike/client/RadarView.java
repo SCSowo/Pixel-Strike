@@ -74,7 +74,7 @@ public final class RadarView {
     }
     public static void accept(CompoundTag n) {
         if(n.getString("overlay").equals("compact1")) {
-            PixelStrikeNetwork.CHANNEL.sendToServer(new ArenaPackets.Request("compact1",15,""));
+            PixelStrikeNetwork.CHANNEL.sendToServer(new ArenaPackets.Request("compact1",ArenaPackets.COMPACT_FEATURES,""));
             return;
         }
         if(n.getString("overlay").equals("movement")) {ClientMovement.accept(n);return;}

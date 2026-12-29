@@ -3,33 +3,54 @@ package io.github.scsowo.pixelstrike.demo;
 import net.minecraft.world.phys.Vec3;
 
 /** Horizontal motion in blocks per game tick. No weapon or accuracy decisions live here. */
-public final class MovementRules {
-    private MovementRules() {}
+public enum MovementRules {
+    LEGACY(1.10), CURRENT(1.10 * 1.10);
 
-    // Scale horizontal speeds together to preserve acceleration and stopping times.
-    private static final double SPEED=1.10;
-    public static final double KNIFE=.300*SPEED, RUN=.275*SPEED, WALK=.120*SPEED, AIR_LIMIT=.330*SPEED;
-    private static final double FRICTION=.24, STOP_SPEED=.092*SPEED, ACCELERATION=.36;
-    private static final double AIR_ACCEL=.026*SPEED, AIR_WISH=.045*SPEED;
+    public final double knife,run,walk,airLimit;
+    private final double stopSpeed,airAccel,airWish;
+    private static final double FRICTION=.24, ACCELERATION=.36;
     public static final int BUFFER=2;
 
+    // Scale horizontal speeds together to preserve acceleration and stopping times.
+    MovementRules(double scale) {
+        knife=.300*scale;
+        run=.275*scale;
+        walk=.120*scale;
+        airLimit=.330*scale;
+        stopSpeed=.092*scale;
+        airAccel=.026*scale;
+        airWish=.045*scale;
+    }
+
     // TaCZ already includes weight, attachments and sight/reload changes in movement speed.
-    public static double limit(boolean knife,double attribute,boolean sneaking) {
-        double speed=(knife?KNIFE:RUN)*Math.max(0,Math.min(1,attribute/.1));
-        return sneaking?Math.min(WALK,speed):speed;
+    public double limit(boolean light,double attribute,boolean sneaking) {
+        double speed=(light?knife:run)*Math.max(0,Math.min(1,attribute/.1));
+        return sneaking?Math.min(walk,speed):speed;
     }
 
-    public static boolean quiet(boolean sneaking,double speed) {
-        return sneaking && speed<=WALK+.001;
+    public boolean quiet(boolean sneaking,double speed) {
+        return sneaking && speed<=walk+.001;
     }
 
-    public static double coast(double speed) {
-        return Math.max(0,speed-Math.max(speed,STOP_SPEED)*FRICTION);
+    public double coast(double speed) {
+        return Math.max(0,speed-Math.max(speed,stopSpeed)*FRICTION);
     }
 
-    public static Vec3 step(Vec3 velocity,Vec3 input,float yaw,double limit,boolean grounded,boolean jumping) {
+    // Left input is positive, left yaw is negative. Reward smooth, coordinated
+    // turns only. The same projection and total speed limits still apply.
+    private double strafeGain(double lateral,float yawDelta) {
+        double turn=Math.IEEEremainder(yawDelta,360);
+        if(this!=CURRENT || lateral*turn>=0) return 1;
+        double degrees=Math.abs(turn);
+        double weight=Math.min(1,Math.min(degrees/8,(32-degrees)/20));
+        return 1+Math.max(0,weight)*Math.abs(lateral);
+    }
+
+    public Vec3 step(Vec3 velocity,Vec3 input,float yaw,float yawDelta,double limit,boolean grounded,boolean jumping) {
         double x=velocity.x,z=velocity.z;
         double speed=Math.hypot(x,z);
+        // Rounding after capping a diagonal must not trigger knockback drag.
+        boolean excess=speed>airLimit+1e-9;
         boolean ground=grounded && !jumping;
         if(ground && speed>0) {
             double retained=coast(speed)/speed;
@@ -38,7 +59,7 @@ public final class MovementRules {
         } else if(jumping) {
             x*=.97;
             z*=.97;
-        } else if(speed>AIR_LIMIT) {
+        } else if(excess) {
             // Keep vanilla air resistance on excess velocity from knockback.
             x*=.91;
             z*=.91;
@@ -54,13 +75,14 @@ public final class MovementRules {
             // but holding forward must not keep adding speed to an existing jump.
             double projection=dx*x+dz*z;
             boolean launch=ground || jumping;
-            double wish=launch?limit:Math.min(AIR_WISH,limit);
-            double push=Math.min(launch?limit*ACCELERATION:AIR_ACCEL,Math.max(0,wish-projection));
+            double gain=!launch && limit>walk && speed>0 && !excess?strafeGain(input.x/length,yawDelta):1;
+            double wish=launch?limit:Math.min(airWish*gain,limit);
+            double push=Math.min(launch?limit*ACCELERATION:airAccel*gain,Math.max(0,wish-projection));
             double before=Math.hypot(x,z);
             x+=push*dx;
             z+=push*dz;
             // A shove can already exceed the input cap. Only limit new acceleration.
-            double ceiling=Math.max(before,ground?limit:AIR_LIMIT);
+            double ceiling=Math.max(before,ground?limit:airLimit);
             double after=Math.hypot(x,z);
             if(after>ceiling) {
                 x*=ceiling/after;
