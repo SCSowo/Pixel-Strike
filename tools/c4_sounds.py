@@ -116,13 +116,21 @@ def controls():
 
 
 def fuse():
+    peak = -8.9
     tick = note(D, .124, 1.35)
     put(tick, 0, .35*tap(522, .047))
-    save('tick', tick, -8.9)
+    save('tick', tick, peak)
+
+    def repeat_tick(dst, offset, duration):
+        # Reuse the original attack. Only the fading ring varies between taps.
+        t = time(duration)
+        ring = .02*noise(t, 2100, 6400)*env(np.maximum(t-.012, 0), .006, .016)
+        put(dst, offset, (tick[:len(t)] + ring) * np.minimum(1, (duration-t)/.009))
+
     urgent = np.zeros_like(time(.149))
-    put(urgent, 0, .82*note(D*2**(4/12), .039, 1.5))
-    put(urgent, .0667, note(D, .082, 1.35))
-    save('urgent', urgent, -9.1)
+    repeat_tick(urgent, 0, .039)
+    repeat_tick(urgent, .0667, .082)
+    save('urgent', urgent, peak)
 
     t = time(1)
     f = 1120 + 335*(1-np.exp(-np.maximum(0, t-.046)/.092))
@@ -136,8 +144,8 @@ def fuse():
 
     alarm = np.zeros_like(t)
     for i in range(12):
-        put(alarm, i*.0875, note(D*1.5, .045, 1.9))
-    save('alarm', alarm, -5.5)
+        repeat_tick(alarm, i*.0875, .045)
+    save('alarm', alarm, peak)
 
 
 def blast(far):
