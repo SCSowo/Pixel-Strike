@@ -21,7 +21,7 @@ public class RoomMapsTest {
         assert RoomMaps.index(rows,menu,6)==2;
         rows.remove(2);
         assert RoomMaps.index(rows,menu,4)==4;
-        for(int count:new int[]{0,1,2,3,4,5,6,7,8,9,10,12,13,17,28,65}) {
+        for(int count:new int[]{0,1,2,3,4,5,6,7,8,9,10,12,13,17,28,32,65}) {
             verifyGrid(new RoomMaps.Grid(count,110,294));
             verifyGrid(new RoomMaps.Grid(count,81,263));
         }
@@ -34,6 +34,13 @@ public class RoomMapsTest {
         assert grid.at(RoomMaps.Grid.LEFT,grid.bottom(),grid.maxScroll())==-1;
         if(grid.count()==0) assert grid.at(RoomMaps.Grid.LEFT,grid.top(),0)==-1;
         if(grid.count()<=8) assert grid.maxScroll()==0;
+        assert grid.end(grid.maxScroll())==grid.count();
+        for(int scroll=0;scroll<=grid.maxScroll() && grid.count()>0;scroll++) {
+            assert grid.first(scroll)==grid.at(RoomMaps.Grid.LEFT,grid.top(),scroll);
+            assert grid.visibleFocus(-1,scroll)==grid.first(scroll);
+            assert grid.visibleFocus(grid.count(),scroll)==grid.end(scroll)-1;
+            for(int i=grid.first(scroll);i<grid.end(scroll);i++) assert grid.visibleFocus(i,scroll)==i;
+        }
         for(int i=0;i<grid.count();i++) {
             for(int start:new int[]{0,grid.maxScroll()}) {
                 int row=grid.reveal(i,start);

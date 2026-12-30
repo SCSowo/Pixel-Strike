@@ -34,6 +34,11 @@ final class RoomMaps {
         int rows() {return (count+columns()-1)/columns();}
         int visibleRows() {return Math.max(1,Math.min(3,rows()));}
         int maxScroll() {return Math.max(0,rows()-visibleRows());}
+        int first(int scroll) {return scroll*columns();}
+        int end(int scroll) {return Math.min(count,first(scroll+visibleRows()));}
+        int visibleFocus(int index,int scroll) {
+            return Math.min(end(scroll)-1,Math.max(first(scroll),index));
+        }
         int width() {return (RIGHT-LEFT+GAP)/columns()-GAP;}
         int height() {return Math.min(112,(bottom-top+GAP)/visibleRows()-GAP);}
         int left(int index) {return LEFT+index%columns()*(width()+GAP);}

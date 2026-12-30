@@ -184,8 +184,9 @@ final class MapScreen extends MenuPage {
                 return true;
             }
         }
-        if(mx<EDGE || my<grid.top() || my>=grid.bottom()) return false;
+        if(mx<EDGE || mx>=W || my<grid.top() || my>=grid.bottom() || grid.maxScroll()==0) return false;
         scroll=Math.max(0,Math.min(grid.maxScroll(),scroll+step));
+        focus=grid.visibleFocus(focus,scroll);
         keyboard=false;
         return true;
     }
@@ -204,6 +205,18 @@ final class MapScreen extends MenuPage {
             return super.keyPressed(key,scan,mods);
         }
         if(!maps.isEmpty() && drawn) {
+            if(key==GLFW_KEY_HOME || key==GLFW_KEY_END || key==GLFW_KEY_PAGE_UP || key==GLFW_KEY_PAGE_DOWN) {
+                keyboard=true;
+                if(key==GLFW_KEY_HOME || key==GLFW_KEY_END) {
+                    focus=key==GLFW_KEY_HOME?0:maps.size()-1;
+                    scroll=grid.reveal(focus,scroll);
+                } else {
+                    int step=(key==GLFW_KEY_PAGE_UP?-1:1)*grid.visibleRows();
+                    scroll=Math.max(0,Math.min(grid.maxScroll(),scroll+step));
+                    focus=grid.visibleFocus(focus+step*grid.columns(),scroll);
+                }
+                return true;
+            }
             int delta=switch(key) {
                 case GLFW_KEY_LEFT -> -1;
                 case GLFW_KEY_RIGHT -> 1;
@@ -249,7 +262,8 @@ final class MapScreen extends MenuPage {
             g.drawString(font,sizes,RIGHT-font.width(sizes),48,ACCENT,false);
         }
         g.drawString(font,tr("maps"),LEFT,grid.top()-15,INK,false);
-        var count=text("mapCount","共 %s 张",maps.size());
+        var count=grid.maxScroll()==0?text("mapCount","共 %s 张",maps.size()):
+                Component.literal((grid.first(scroll)+1)+" – "+grid.end(scroll)+"  /  "+maps.size());
         g.drawString(font,count,RIGHT-font.width(count),grid.top()-15,INK,false);
         int hover=dropdown || switching()?-1:grid.at(mx,my,scroll);
         if(!keyboard && hover>=0) focus=hover;
@@ -257,8 +271,7 @@ final class MapScreen extends MenuPage {
             RoomChrome.icon(g,RoomChrome.MAP,LEFT+104,161,18,0xff706d8a);
             g.drawCenteredString(font,tr("noMaps"),(LEFT+RIGHT)/2,189,INK);
         } else {
-            int first=scroll*grid.columns(),end=Math.min(first+grid.visibleRows()*grid.columns(),maps.size());
-            for(int index=first;index<end;index++) tile(g,index,index==hover || keyboard && index==focus);
+            for(int index=grid.first(scroll);index<grid.end(scroll);index++) tile(g,index,index==(keyboard?focus:hover));
             if(grid.maxScroll()>0) {
                 int track=grid.bottom()-grid.top();
                 int y=grid.top()+track*scroll/grid.rows();

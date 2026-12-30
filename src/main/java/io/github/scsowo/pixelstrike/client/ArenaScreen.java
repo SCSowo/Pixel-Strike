@@ -52,9 +52,11 @@ public class ArenaScreen extends MenuPage {
                 return;
             }
             if(current instanceof GunAdminScreen) return;
-            if(manager!=null && manager.n.getBoolean("gunAdmin")
-                    && ("knives".equals(group) || "startPool".equals(group))) {
-                if(!managing || ("knives".equals(group) && !n.getBoolean("editKnives"))) return;
+            boolean bots="botPool".equals(group);
+            if(bots || (manager!=null && manager.n.getBoolean("gunAdmin")
+                    && ("knives".equals(group) || "startPool".equals(group)))) {
+                if(!managing || (bots && !manager.n.getBoolean("botPools"))
+                        || ("knives".equals(group) && !n.getBoolean("editKnives"))) return;
                 if(current instanceof EquipmentAdminScreen equipment) equipment.accept(n);
                 else if(current==manager && group.equals(manager.openingEquipment)) {
                     manager.openingEquipment="";
@@ -62,7 +64,7 @@ public class ArenaScreen extends MenuPage {
                 }
                 return;
             }
-            if(!managing && ("botPool".equals(group) || "startPool".equals(group))) return;
+            if(!managing && "startPool".equals(group)) return;
             if(mc.screen instanceof PersonalScreen visible && visible.accept(n)) return;
             if(current instanceof PersonalScreen child) current=child.parent;
             if(current instanceof ArenaScreen room) mc.setScreen(new PersonalScreen(n,room));
@@ -70,7 +72,14 @@ public class ArenaScreen extends MenuPage {
         }
         if("mapRadar".equals(n.getString("msg"))) {
             if(mc.screen instanceof MapScreen picker) picker.accept(n);
+            else if(mc.screen instanceof MapAdminScreen directory) directory.radar(n);
             else if(mc.screen instanceof ArenaScreen room) room.lobby.accept(n);
+            return;
+        }
+        if(mc.screen instanceof MapAdminScreen directory && n.contains("maps",Tag.TAG_LIST)
+                && RoomPage.settings(n)==RoomPage.ADMIN && !n.contains("aiProfiles")
+                && !"close".equals(n.getString("msg"))) {
+            directory.accept(n);
             return;
         }
         if(n.contains("aiProfiles",Tag.TAG_COMPOUND)) {
@@ -145,7 +154,10 @@ public class ArenaScreen extends MenuPage {
         ManagementScreen next=new ManagementScreen(n);
         if(manager==null) return next;
         next.page=manager.page.refresh(n);
-        if(next.page==RoomPage.MAP && manager.slot==next.slot) next.selectZone(manager.selectedZone());
+        if(next.page==RoomPage.MAP) {
+            if(manager.slot!=next.slot || next.slot==0) next.page=RoomPage.ADMIN;
+            else next.restoreEditor(manager);
+        }
         next.restoreNavigation(manager);
         return next;
     }

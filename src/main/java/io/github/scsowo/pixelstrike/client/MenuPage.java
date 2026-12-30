@@ -2,6 +2,7 @@ package io.github.scsowo.pixelstrike.client;
 
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
@@ -12,6 +13,16 @@ import static io.github.scsowo.pixelstrike.client.UiStyle.*;
 abstract class MenuPage extends Screen {
     static final int W=550,H=306;
     MenuPage(Component title) {super(title);}
+
+    void drawAdminSearch(GuiGraphics g,EditBox field,int left) {
+        int right=W-12,y=field.getY(),dim=0xffb1b0ca;
+        g.fill(left,y-6,right,y+14,0xff171627);
+        g.renderOutline(left,y-6,right-left,20,field.isFocused()?ACCENT:0xff393951);
+        g.renderOutline(left+6,y,6,6,dim);
+        for(int i=0;i<3;i++) g.fill(left+11+i,y+5+i,left+13+i,y+6+i,dim);
+        if(!field.isFocused() && field.getValue().isEmpty())
+            g.drawString(font,field.getMessage(),field.getX(),y,dim,false);
+    }
     static float scale(int width,int height) {
         return Math.min(1.35f,Math.min((width-12f)/W,(height-12f)/H));
     }

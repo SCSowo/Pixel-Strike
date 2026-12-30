@@ -6,10 +6,29 @@ import static io.github.scsowo.pixelstrike.client.EquipmentAdminList.*;
 
 public final class EquipmentAdminListTest {
     private static Entry entry(int i,boolean enabled) {
-        return new Entry("key"+i,"设计 "+i,"pack:skin_"+i+"  #"+(300+i),enabled,null);
+        return new Entry("key"+i,"设计 "+i,"pack:skin_"+i+"  #"+(300+i),enabled,null,0);
+    }
+
+    private static void botPool() {
+        var list=new EquipmentAdminList();
+        var weapons=new ArrayList<Entry>();
+        for(int i=0;i<23;i++)
+            weapons.add(new Entry("ps:rifle_"+i,"Rifle "+i,"ps:rifle_"+i,i%2==0,null,1000+100*i));
+        list.accept(weapons,"");
+        list.filter("PS:RIFLE-",true);
+        list.turn(1);
+        var old=list.row(1);
+        assert old.key().equals("ps:rifle_16") && old.price()==2600;
+        weapons.set(16,new Entry(old.key(),old.name(),old.detail(),false,null,old.price()));
+        list.accept(weapons,"");
+        assert list.page()==1 && list.onlyAllowed() && list.query().equals("PS:RIFLE-");
+        assert list.size()==11 && list.row(1).key().equals("ps:rifle_18");
+        list.filter("Rifle 16",false);
+        assert list.size()==1 && !list.row(0).allowed() && list.row(0).price()==2600;
     }
 
     public static void main(String[] args) {
+        botPool();
         var list=new EquipmentAdminList();
         var guns=new ArrayList<Entry>();
         for(int i=0;i<15;i++) guns.add(entry(i,i%2==0));
@@ -30,7 +49,7 @@ public final class EquipmentAdminListTest {
         assert list.size()==1 && list.preview()==guns.get(14);
 
         var knives=new ArrayList<Entry>();
-        knives.add(new Entry("reset","默认刀","minecraft:iron_sword",false,null));
+        knives.add(new Entry("reset","默认刀","minecraft:iron_sword",false,null,0));
         for(int i=1;i<=96;i++) knives.add(entry(i,false));
         list.filter("",false);
         list.accept(knives,"");

@@ -10,7 +10,7 @@ import net.minecraft.world.item.ItemStack;
 /** Server-wide equipment choices. Selection here is only a local preview. */
 final class EquipmentAdminList {
     static final int ROWS=7;
-    record Entry(String key,String name,String detail,boolean allowed,ItemStack stack) {
+    record Entry(String key,String name,String detail,boolean allowed,ItemStack stack,int price) {
         static Entry from(CompoundTag data,boolean knives) {
             var item=data.getCompound("stack");
             var stack=ItemStack.of(item);
@@ -24,7 +24,7 @@ final class EquipmentAdminList {
                 if(!tag.getString("DisplayId").isEmpty()) id+="  /  "+tag.getString("DisplayId");
                 if(tag.contains("CustomModelData",Tag.TAG_INT)) id+="  #"+tag.getInt("CustomModelData");
             }
-            return new Entry(key,stack.getHoverName().getString(),id,data.getBoolean("allowed"),stack);
+            return new Entry(key,stack.getHoverName().getString(),id,data.getBoolean("allowed"),stack,data.getInt("price"));
         }
         boolean matches(String needle) {
             return needle.isEmpty() || normalize(name).contains(needle) || normalize(detail).contains(needle);

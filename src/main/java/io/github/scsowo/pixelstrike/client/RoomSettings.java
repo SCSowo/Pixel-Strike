@@ -26,7 +26,7 @@ final class RoomSettings {
         }
         if(!(room instanceof ManagementScreen admin) || !room.edit()) return;
         int y=adminY(room);
-        row(room,y,MAP,tr("mapSettings"),()->RoomLobby.mapName(room.n),()->room.showPage(RoomPage.MAP));
+        row(room,y,MAP,tr("mapSettings"),()->RoomLobby.mapName(room.n),admin::openMaps);
         row(room,y+29,BOX,text("inventoryAdmin","库存管理"),()->{
             int count=room.n.getInt("gunCount");
             return count>0?text("gunCount","%s 款枪械",count).getString():"";
@@ -40,7 +40,7 @@ final class RoomSettings {
             int manual=room.n.getInt("manualPools");
             if(!room.n.contains("manualPools")) return "";
             return manual==0?text("auto","自动").getString():text("manual","手动 %s / 4",manual).getString();
-        },()->PersonalScreen.request("botPool","CT".equals(room.n.getString("team"))?2:0,"")).active=room.n.getBoolean("botPools");
+        },()->admin.openEquipment("botPool","CT".equals(room.n.getString("team"))?2:0)).active=room.n.getBoolean("botPools");
         if(room.n.contains("profileRevision")) row(room,y+87,BOT,tr("aiProfiles"),()->{
             int a=0,b=0;
             for(int i=0;i<20;i++) if(room.n.getBoolean("bot"+i)) {

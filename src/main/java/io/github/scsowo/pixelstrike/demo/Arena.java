@@ -118,6 +118,27 @@ public final class Arena extends SavedData {
         }
         return maps;
     }
+
+    /** Operators can find unfinished slots without selecting them or sending world positions. */
+    public ListTag drafts() {
+        var drafts=new ListTag();
+        for(int i=1;i<=SLOTS;i++) {
+            var slot=slots.getCompound(Integer.toString(i));
+            if(slot.isEmpty() || ready(slot)) continue;
+            int mask=0;
+            for(int j=0;j<KEYS.length;j++)
+                if(valid(slot.getIntArray(KEYS[j]),j==4)) mask|=1<<j;
+            String name=slot.getString("name");
+            if(mask==0 && name.isBlank() && Arrays.stream(KEYS).noneMatch(slot::contains)
+                    && !SpawnPoints.configured(slot.getCompound(SpawnPoints.KEY))) continue;
+            var row=new CompoundTag();
+            row.putInt("slot",i);
+            row.putString("name",name);
+            row.putInt("mask",mask);
+            drafts.add(row);
+        }
+        return drafts;
+    }
     // Project the four zone centres onto the X/Z plane without sending world coordinates.
     private static int[] layout(CompoundTag slot) {
         double[] x=new double[4],z=new double[4];

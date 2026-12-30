@@ -122,6 +122,19 @@ public final class ArenaPackets {
     public static int open(ServerPlayer p,String msg) {
         return open(p,msg,false);
     }
+    // Validate all four legacy regions before showing the import action or changing a map.
+    private static CompoundTag legacyZones(ServerPlayer p) {
+        var old=p.getServer().getCommandStorage().get(ResourceLocation.fromNamespaceAndPath("cs2d","tmp")).getList("z",3);
+        if(old.size()!=28) return null;
+        var zones=new CompoundTag();
+        for(int i=0;i<4;i++) {
+            int[] q=new int[6];
+            for(int j=0;j<6;j++) q[j]=old.getInt(i*6+j);
+            if(old.getInt(24+i)!=1 || !Arena.valid(q,false)) return null;
+            zones.putIntArray(Arena.KEYS[i],q);
+        }
+        return zones;
+    }
     private static boolean editSpawns(ServerPlayer p,Arena arena) {
         return arena.selected!=0 && p.hasPermissions(2) && !RoundDemo.running();
     }
@@ -197,6 +210,11 @@ public final class ArenaPackets {
             if(who!=null) n.putString("p"+i,who.getGameProfile().getName());
         }
         if(n.getBoolean("op") && !n.getBoolean("active")) {
+            if(!showSpawns && !showProfiles) {
+                n.put("mapDrafts",a.drafts());
+                if(a.selected>0 && Arrays.stream(Arena.KEYS).noneMatch(n::contains) && legacyZones(p)!=null)
+                    n.putBoolean("canImport",true);
+            }
             n.putBoolean("botPools",true);
             n.putBoolean("botMenu",true);
             n.putBoolean("gunAdmin",true);
@@ -394,14 +412,9 @@ public final class ArenaPackets {
             case "name" -> n.putString("name",net.minecraft.SharedConstants.filterText(m.value).strip());
             case "import" -> {
                 if (Arrays.stream(Arena.KEYS).anyMatch(n::contains)) { open(p,"occupied"); return; }
-                var old=world.getServer().getCommandStorage().get(ResourceLocation.fromNamespaceAndPath("cs2d","tmp")).getList("z",3);
-                if(old.size()!=28) { open(p,"absent"); return; }
-                for(int i=0;i<4;i++) {
-                    int[] q=new int[6];
-                    for(int j=0;j<6;j++) q[j]=old.getInt(i*6+j);
-                    if(old.getInt(24+i)!=1 || !Arena.valid(q,false)) { open(p,"absent"); return; }
-                    n.putIntArray(Arena.KEYS[i],q);
-                }
+                var zones=legacyZones(p);
+                if(zones==null) { open(p,"absent"); return; }
+                n.merge(zones);
             }
             case "corner" -> {
                 if(!m.value.isEmpty() && !Arrays.asList(Arena.KEYS).contains(m.value)) return;

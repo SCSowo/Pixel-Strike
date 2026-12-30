@@ -18,12 +18,13 @@ import static io.github.scsowo.pixelstrike.client.EquipmentAdminList.*;
 import static io.github.scsowo.pixelstrike.client.RoomChrome.text;
 import static io.github.scsowo.pixelstrike.client.UiStyle.*;
 
-/** Shared server catalog browser for starting guns and knife designs. */
+/** Server-wide starting equipment, AI purchase pools and knife designs. */
 final class EquipmentAdminScreen extends MenuPage {
     private static final int LEFT=12,PANEL=174,LIST=186,RIGHT=W-12,TOP=70,STEP=29,BOTTOM=TOP+ROWS*STEP;
     private static final int INK=0xff171627,DIM=0xffb1b0ca,LINE=0xff393951,MINT=0xff88e3c6;
     final ManagementScreen parent;
-    private final boolean knives;
+    private final String group;
+    private final boolean knives,bots;
     private final EquipmentAdminList list=new EquipmentAdminList();
     private final Map<String,LockerIcon> icons=new HashMap<>();
     private final Button[] rows=new Button[ROWS];
@@ -36,14 +37,20 @@ final class EquipmentAdminScreen extends MenuPage {
     private Component tip;
 
     EquipmentAdminScreen(ManagementScreen parent,CompoundTag n) {
-        super("knives".equals(n.getString("group"))?RoomSettings.knives():RoomSettings.initial());
+        super(switch(n.getString("group")) {
+            case "knives" -> RoomSettings.knives();
+            case "botPool" -> GunEditor.text("botPool");
+            default -> RoomSettings.initial();
+        });
         this.parent=parent;
-        knives="knives".equals(n.getString("group"));
+        group=n.getString("group");
+        knives="knives".equals(group);
+        bots="botPool".equals(group);
         accept(n);
     }
 
     void accept(CompoundTag n) {
-        if(!(knives?"knives":"startPool").equals(n.getString("group"))) return;
+        if(!group.equals(n.getString("group"))) return;
         if(code!=n.getInt("code")) list.filter(list.query(),list.onlyAllowed());
         code=n.getInt("code");
         automatic=n.getBoolean("auto");
@@ -73,14 +80,17 @@ final class EquipmentAdminScreen extends MenuPage {
     private static Component knife(String key) {return Component.translatable("pixelstrike.knives."+key);}
     private boolean auto() {return automatic && !editingEmpty;}
     private void pool(int target) {
-        if(target!=code) PersonalScreen.request("startPool",target,"");
+        if(target!=code) PersonalScreen.request(group,target,"");
     }
     private void mode(boolean useAuto) {
         if(auto()==useAuto) return;
         if(useAuto && editingEmpty) editingEmpty=false;
-        else if(useAuto) PersonalScreen.request("startReset",code,"");
-        else if(manual) PersonalScreen.request("startManual",code,"");
-        else editingEmpty=true;
+        else if(useAuto) PersonalScreen.request(bots?"botAuto":"startReset",code,"");
+        else if(manual) PersonalScreen.request(bots?"botManual":"startManual",code,"");
+        else {
+            editingEmpty=true;
+            if(list.onlyAllowed()) list.filter(list.query(),false);
+        }
         update();
     }
     private void choose(int row) {
@@ -89,6 +99,7 @@ final class EquipmentAdminScreen extends MenuPage {
             list.select(row);
             confirm(false);
         } else if(auto() && e.allowed()) mode(false);
+        else if(bots) PersonalScreen.request(e.allowed()?"botBlock":"botAllow",code,e.key());
         else PersonalScreen.request(e.allowed()?"startBlock":"startAllow",code,e.key());
     }
     private void confirm(boolean value) {
@@ -226,6 +237,7 @@ final class EquipmentAdminScreen extends MenuPage {
     private void right(GuiGraphics g,String label,int x,int y,int color) {
         g.drawString(font,label,x-font.width(label),y,color,false);
     }
+    private int labelWidth() {return bots?146:189;}
     private void drawRow(GuiGraphics g,Entry item,int row,boolean over) {
         int y=TOP+row*STEP;
         boolean selected=knives?list.preview()==item:item.allowed() && !auto();
@@ -235,8 +247,9 @@ final class EquipmentAdminScreen extends MenuPage {
         var icon=knives?LockerIcon.ITEM:icons.computeIfAbsent(item.detail(),LockerIcon::gun);
         icon.draw(g,item.stack(),LIST+33,y+14,48,20);
         int left=LIST+66;
-        g.drawString(font,MapScreen.shorten(font,item.name(),189),left,y+4,selected?color:WHITE,false);
-        g.drawString(font,MapScreen.shorten(font,item.detail(),189),left,y+16,DIM,false);
+        g.drawString(font,MapScreen.shorten(font,item.name(),labelWidth()),left,y+4,selected?color:WHITE,false);
+        g.drawString(font,MapScreen.shorten(font,item.detail(),labelWidth()),left,y+16,DIM,false);
+        if(bots) right(g,"$"+item.price(),RIGHT-98,y+10,MINT);
         if(knives) {
             if(item.standard()) right(g,text("standardKnife","默认").getString(),RIGHT-26,y+10,DIM);
             if(selected || over) RoomChrome.icon(g,RoomChrome.NEXT,RIGHT-16,y+10,8,selected?color:WHITE);
@@ -250,19 +263,22 @@ final class EquipmentAdminScreen extends MenuPage {
         }
     }
 
-    private void starting(GuiGraphics g) {
+    private void drawPool(GuiGraphics g) {
         g.drawString(font,text("gunTeam","阵营"),22,51,DIM,false);
         g.drawString(font,text("gunGroup","分类"),22,92,DIM,false);
         g.fill(22,133,164,134,LINE);
-        g.drawString(font,text("startingMode","发放方式"),22,141,DIM,false);
+        g.drawString(font,bots?text("botMode","选枪方式"):text("startingMode","发放方式"),22,141,DIM,false);
         int color=code<2?T:CT;
         g.fill(22,189,164,190,LINE);
         g.drawString(font,text(auto()?"savedCount":"enabledCount",auto()?"已保留":"已启用"),22,201,WHITE,false);
         right(g,list.count()+" / "+list.total(),163,201,auto()?DIM:color);
         g.fill(22,216,164,219,LINE);
         if(list.count()>0) g.fill(22,216,22+142*list.count()/list.total(),219,auto()?DIM:color);
-        Component hint=auto()?(code%2==0?text("noPrimary","开局不发主武器"):text("autoPistol","使用阵营默认手枪")):
-                editingEmpty?text("selectFirst","请在右侧选择枪械"):text("startingChoice","玩家从已选枪械中选择");
+        Component hint;
+        if(editingEmpty) hint=text("selectFirst","请在右侧选择枪械");
+        else if(bots) hint=auto()?text("botAutoChoice","AI 按预算自动选枪"):text("botManualChoice","AI 只购买已选枪械");
+        else if(!auto()) hint=text("startingChoice","玩家从已选枪械中选择");
+        else hint=code%2==0?text("noPrimary","开局不发主武器"):text("autoPistol","使用阵营默认手枪");
         center(g,hint.getString(),93,232,148,DIM);
         if(editingEmpty) center(g,text("startPending","选择后启用手动").getString(),93,248,148,ACCENT);
     }
@@ -300,7 +316,7 @@ final class EquipmentAdminScreen extends MenuPage {
     @Override void renderPage(GuiGraphics g,int mx,int my,float partial) {
         RoomChrome.background(g);
         g.fill(0,0,W,36,0xf0101122);
-        RoomChrome.icon(g,knives?RoomChrome.BOX:RoomChrome.FLAG,14,13,13,ACCENT);
+        RoomChrome.icon(g,knives?RoomChrome.BOX:bots?RoomChrome.GUN:RoomChrome.FLAG,14,13,13,ACCENT);
         g.drawString(font,title,35,15,WHITE,false);
         int divider=45+font.width(title);
         g.fill(divider,13,divider+1,25,LINE);
@@ -309,22 +325,17 @@ final class EquipmentAdminScreen extends MenuPage {
         g.fill(LEFT,42,PANEL,297,0xf01a1b30);
         g.fill(LEFT,42,PANEL,44,knives?ACCENT:code<2?T:CT);
         if(knives) knives(g,mx,my);
-        else starting(g);
-        g.fill(346,42,RIGHT,62,INK);
-        g.renderOutline(346,42,RIGHT-346,20,search.isFocused()?ACCENT:LINE);
-        g.renderOutline(352,48,6,6,DIM);
-        for(int i=0;i<3;i++) g.fill(357+i,53+i,359+i,54+i,DIM);
-        if(!search.isFocused() && list.query().isEmpty())
-            g.drawString(font,search.getMessage(),367,48,DIM,false);
+        else drawPool(g);
+        drawAdminSearch(g,search,346);
 
         g.fill(LIST,TOP,RIGHT,BOTTOM,0xe518192d);
         if(list.size()==0) {
             var message=list.total()==0?text("equipmentEmpty","当前没有可用装备"):text("equipmentNoMatch","没有匹配的装备");
             center(g,message.getString(),(LIST+RIGHT)/2,166,330,DIM);
         }
-        if(mx>=LIST+62 && mx<RIGHT-83 && my>=TOP && my<BOTTOM) {
+        if(mx>=LIST+62 && mx<LIST+66+labelWidth() && my>=TOP && my<BOTTOM) {
             var item=list.row((my-TOP)/STEP);
-            if(item!=null && (font.width(item.name())>189 || font.width(item.detail())>189))
+            if(item!=null && (font.width(item.name())>labelWidth() || font.width(item.detail())>labelWidth()))
                 tip=Component.literal(item.name()+"  /  "+item.detail());
         }
         int start=list.page()*ROWS;

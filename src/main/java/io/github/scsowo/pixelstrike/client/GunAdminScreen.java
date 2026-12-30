@@ -222,12 +222,7 @@ final class GunAdminScreen extends MenuPage {
         else if(mx>=368 && mx<472 && my>=10 && my<30)
             tip=ItemStack.of(held.getCompound("stack")).getHoverName();
         g.fill(222,46,223,58,LINE);
-        g.fill(391,42,RIGHT,62,INK);
-        g.renderOutline(391,42,RIGHT-391,20,search.isFocused()?ACCENT:LINE);
-        g.renderOutline(397,48,6,6,DIM);
-        for(int i=0;i<3;i++) g.fill(402+i,53+i,404+i,54+i,DIM);
-        if(!search.isFocused() && list.query().isEmpty())
-            g.drawString(font,search.getMessage(),410,48,DIM,false);
+        drawAdminSearch(g,search,391);
 
         g.fill(LEFT,69,RIGHT,BOTTOM,0xee181a2e);
         g.fill(LEFT,69,RIGHT,TOP,0xff303149);

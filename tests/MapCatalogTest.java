@@ -1,6 +1,7 @@
 package io.github.scsowo.pixelstrike.demo;
 
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import java.util.Arrays;
 import java.util.Set;
 
@@ -15,7 +16,60 @@ public class MapCatalogTest {
         return n;
     }
 
+    private static void drafts() {
+        var arena=new Arena();
+        assert arena.drafts().isEmpty();
+        var named=new CompoundTag();
+        named.putString("name","Workshop");
+        for(String key:new String[]{"0","01","33","2"}) arena.slots.put(key,named.copy());
+        var blank=new CompoundTag();
+        blank.putString("name","   ");
+        arena.slots.put("3",blank);
+        arena.slots.put("4",map("Ready",0,0));
+        var partial=map("Incomplete",0,0);
+        partial.remove("a");
+        partial.putLong("corner",17);
+        partial.putFloat("ctYaw",90);
+        arena.slots.put("5",partial);
+        var outside=map("Outside",0,0);
+        outside.putIntArray("bounds",new int[]{-9,10,-52,-48,-5,5});
+        arena.slots.put("6",outside);
+        var invalid=new CompoundTag();
+        invalid.putIntArray("b",new int[]{0,1});
+        arena.slots.put("7",invalid);
+
+        // Removing the boundary can leave a slot with only fixed spawns.
+        var points=new CompoundTag();
+        points.putInt("revision",1);
+        var spawnOnly=new CompoundTag();
+        spawnOnly.put(SpawnPoints.KEY,points);
+        arena.slots.put("8",spawnOnly.copy());
+        var ct=new ListTag();
+        var position=new CompoundTag();
+        position.putDouble("x",52.5);
+        ct.add(position);
+        points.put("ct",ct);
+        arena.slots.put("32",spawnOnly);
+
+        var drafts=arena.drafts();
+        assert drafts.size()==5 && arena.playable().size()==1;
+        assert arena.selected==0 && !arena.isDirty();
+        int[] slots={2,5,6,7,32};
+        // A valid boundary may still exclude a zone. All bits set does not imply playable.
+        int[] masks={0,0b01011,0b11111,0,0};
+        for(int i=0;i<slots.length;i++) {
+            var row=drafts.getCompound(i);
+            assert row.getAllKeys().equals(Set.of("slot","name","mask"));
+            assert row.getInt("slot")==slots[i] && row.getInt("mask")==masks[i] : row;
+            assert !arena.selectPlayable(Integer.toString(slots[i]));
+        }
+        assert drafts.getCompound(0).getString("name").equals("Workshop");
+        drafts.getCompound(0).putString("name","Local");
+        assert arena.slots.getCompound("2").getString("name").equals("Workshop");
+    }
+
     public static void main(String[] args) {
+        drafts();
         var arena=new Arena();
         assert Arena.SLOTS==32;
         for(int slot=0;slot<=Arena.SLOTS;slot++) assert Arena.parseSlot(Integer.toString(slot))==slot;

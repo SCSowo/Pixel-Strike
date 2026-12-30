@@ -23,7 +23,6 @@ final class PersonalScreen extends Screen {
     private static final String[] GROUP={"pistols","smgs","rifles"};
 
     private static Component heading(CompoundTag data) {
-        if("botPool".equals(data.getString("group"))) return GunEditor.text("botPool");
         return Component.translatable("pixelstrike.menu."+("records".equals(data.getString("msg"))?"review":"loadout"));
     }
     PersonalScreen(CompoundTag data) {this(data,null);}
@@ -39,12 +38,12 @@ final class PersonalScreen extends Screen {
             for(var row:data.getList("items",Tag.TAG_COMPOUND)) {
                 var entry=(CompoundTag)row;
                 if(entry.getString("key").equals(focus())) {
-                    if(botPool()) page=pending/15;
+                    if(starter()) page=pending/15;
                     else if(entry.getInt("slot")<0) page=pending/10;
                     else selected=entry.getInt("slot");
                     break;
                 }
-                if(botPool() || entry.getInt("slot")<0) pending++;
+                if(starter() || entry.getInt("slot")<0) pending++;
             }
         }
     }
@@ -65,7 +64,6 @@ final class PersonalScreen extends Screen {
     static void request(String action,int code,String key) {
         PixelStrikeNetwork.CHANNEL.sendToServer(new ArenaPackets.Request(action,code,key));
     }
-    private boolean botPool() {return starter() || "botPool".equals(data.getString("group"));}
     private boolean starter() {return data.getString("group").startsWith("start");}
     private boolean managing() {return parent instanceof ManagementScreen admin && admin.page==RoomPage.ADMIN && admin.edit();}
     @Override public boolean isPauseScreen(){return false;}
@@ -84,7 +82,7 @@ final class PersonalScreen extends Screen {
     @Override public boolean mouseScrolled(double x,double y,double amount) {
         if(locker!=null) return locker.scroll(localX(x),localY(y),amount);
         if(history!=null) return history.scroll(localX(x),localY(y),amount);
-        if(botPool() && amount!=0) {
+        if(starter() && amount!=0) {
             int last=Math.max(0,(data.getList("items",Tag.TAG_COMPOUND).size()-1)/15);
             page=Math.max(0,Math.min(last,page+(amount<0?1:-1)));
             pendingRemoval=null;
@@ -160,35 +158,28 @@ final class PersonalScreen extends Screen {
         tab(g,ArenaScreen.tr("spawn_back").getString(),483,8,50,false,DIM,this::onClose);
         g.fill(7,36,W-7,37,0xff36485f);
         itemTip=null;
-        if(botPool()) bots(g);
+        if(starter()) startingWeapons(g);
         else loadout(g);
         pose.popPose();
         if(itemTip!=null) g.renderTooltip(font,Component.literal(itemTip),mx,my);
     }
-    private void bots(GuiGraphics g) {
+    private void startingWeapons(GuiGraphics g) {
         int code=data.getInt("code"),side=code/2,group=code%2;
         String mode=data.getString("group");
         boolean personal=mode.equals("starter");
         int color=side==0?PINK:BLUE;
-        boolean tabs=starter();
-        if(tabs) inventoryTabs(g,side,-1,false);
-        else {
-            tab(g,"T",102,8,40,side==0,PINK,()->request(mode,group,""));
-            tab(g,"CT",146,8,40,side==1,BLUE,()->request(mode,2+group,""));
-        }
-        int x0=tabs?12:196,y0=tabs?38:8;
-        tab(g,GunEditor.text("primary").getString(),x0,y0,74,group==0,UiStyle.ACCENT,()->request(mode,side*2,""));
-        tab(g,GunEditor.text("secondary").getString(),x0+78,y0,74,group==1,UiStyle.ACCENT,()->request(mode,side*2+1,""));
+        inventoryTabs(g,side,-1,false);
+        tab(g,GunEditor.text("primary").getString(),12,38,74,group==0,UiStyle.ACCENT,()->request(mode,side*2,""));
+        tab(g,GunEditor.text("secondary").getString(),90,38,74,group==1,UiStyle.ACCENT,()->request(mode,side*2+1,""));
         boolean auto=!personal && !editingEmptyPool && data.getBoolean("auto");
         if(!personal) {
-            int x=tabs?176:356;
-            tab(g,GunEditor.text("auto").getString(),x,y0,58,auto,UiStyle.ACCENT,()->{
+            tab(g,GunEditor.text("auto").getString(),176,38,58,auto,UiStyle.ACCENT,()->{
                 if(editingEmptyPool) editingEmptyPool=false;
-                else if(!auto) request(starter()?"startReset":"botAuto",code,"");
+                else if(!auto) request("startReset",code,"");
             });
             String manual=Component.translatableWithFallback("pixelstrike.pool.manual","手动").getString();
-            tab(g,manual,x+62,y0,58,!auto,UiStyle.ACCENT,()->{
-                if(auto && data.getBoolean("manual")) request(starter()?"startManual":"botManual",code,"");
+            tab(g,manual,238,38,58,!auto,UiStyle.ACCENT,()->{
+                if(auto && data.getBoolean("manual")) request("startManual",code,"");
                 else if(auto) editingEmptyPool=true;
             });
         }
@@ -196,11 +187,7 @@ final class PersonalScreen extends Screen {
         int selectedCount=0;
         for(int i=0;i<items.size();i++) if(items.getCompound(i).getBoolean("allowed")) selectedCount++;
         String count=selectedCount+" / "+items.size();
-        if(!starter()) {
-            String heading=auto?GunEditor.text("auto").getString():GunEditor.text("allow").getString()+"   "+count;
-            label(g,heading,12,43,300,color);
-        }
-        else if(!personal && !auto) label(g,count,tabs?308:12,43,92,DIM);
+        if(!personal && !auto) label(g,count,308,43,92,DIM);
         if(items.isEmpty()) label(g,"—",14,72,40,DIM);
         if(items.size()>15) label(g,(page+1)+" / "+((items.size()+14)/15),412,43,49,DIM);
         pages(g,items.size(),15,465,36);
@@ -209,15 +196,15 @@ final class PersonalScreen extends Screen {
             boolean on=entry.getBoolean("allowed");
             int x=12+i%3*173,y=62+i/3*44;
             box(g,x,y,169,40,on && !auto,color,()->{
-                if(auto && on) request(starter()?"startManual":"botManual",code,entry.getString("key"));
-                else request(personal?"starter":starter()?(on?"startBlock":"startAllow"):(on?"botBlock":"botAllow"),code,entry.getString("key"));
+                if(auto && on) request("startManual",code,entry.getString("key"));
+                else request(personal?"starter":on?"startBlock":"startAllow",code,entry.getString("key"));
             });
             var stack=ItemStack.of(entry.getCompound("stack"));
             g.renderItem(stack,x+8,y+12);
             String name=stack.getHoverName().getString();
             if(u>=x && u<x+169 && v>=y && v<y+40) itemTip=name+"  /  "+entry.getString("key");
             label(g,fit(name,128),x+32,y+8,128,on && !auto?color:TEXT);
-            label(g,starter()?"$0":"$"+entry.getInt("price"),x+32,y+23,65,PRICE);
+            label(g,"$0",x+32,y+23,65,PRICE);
             var state=auto?(on?Component.translatableWithFallback("pixelstrike.pool.saved","已保留"):Component.empty()):
                     GunEditor.text(on?"on":"off");
             g.drawString(font,state,x+160-font.width(state),y+23,on && !auto?color:DIM,false);

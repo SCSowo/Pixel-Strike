@@ -15,13 +15,12 @@ import static io.github.scsowo.pixelstrike.client.UiStyle.*;
 
 /** The same room as every player, with server-authorized configuration pages. */
 final class ManagementScreen extends ArenaScreen {
-    private static final int PAGE_SIZE=8;
-    private final ItemStack map=new ItemStack(Items.MAP);
+    private MapAdminList directory=new MapAdminList();
+    private String draft;
     private final ZoneMap preview=new ZoneMap();
     private int zone;
-    private int mapPage=-1;
     private EditBox name;
-    private Button quick;
+    private Button quick,save;
     SpawnPanel points;
     boolean openingProfiles,openingGuns;
     String openingEquipment="";
@@ -39,8 +38,31 @@ final class ManagementScreen extends ArenaScreen {
         else if(screen instanceof PersonalScreen personal) screen=personal.parent;
         else if(screen instanceof BotNameScreen bot) screen=bot.room;
         else if(screen instanceof BotProfileScreen profiles) screen=profiles.parent;
+        else if(screen instanceof MapAdminScreen maps) screen=maps.parent;
         else if(screen instanceof MapScreen maps) screen=maps.parent;
         return screen instanceof ManagementScreen manager?manager:null;
+    }
+
+    void openMaps() {
+        if(!edit()) return;
+        if(slot>0 && n.contains("corner")) {showPage(RoomPage.MAP);return;}
+        directory.accept(n);
+        minecraft.setScreen(new MapAdminScreen(this,directory));
+    }
+
+    void enterMap() {
+        page=slot==0?RoomPage.ADMIN:RoomPage.MAP;
+        selectZone(0);
+        preview.invalidate();
+        minecraft.setScreen(this);
+    }
+
+    void restoreEditor(ManagementScreen previous) {
+        directory=previous.directory;
+        selectZone(previous.selectedZone());
+        if(previous.name!=null && !previous.name.getValue().equals(previous.n.getString("name"))
+                && n.getString("name").equals(previous.n.getString("name")))
+            draft=previous.name.getValue();
     }
 
     int selectedZone() {return zone;}
@@ -50,13 +72,18 @@ final class ManagementScreen extends ArenaScreen {
     }
     void refresh(CompoundTag next) {
         next.putString("msg",n.getString("msg"));
-        boolean changed=n.contains("corner")!=next.contains("corner")
-                || n.getInt("mapSlots")!=next.getInt("mapSlots")
-                || (slot==0 && !java.util.Objects.equals(n.get("maps"),next.get("maps")))
+        boolean changed=!java.util.Objects.equals(n.get("corner"),next.get("corner"))
+                || n.getBoolean("canImport")!=next.getBoolean("canImport")
+                || n.getBoolean("editSpawns")!=next.getBoolean("editSpawns")
                 || Arrays.stream(Arena.KEYS)
-                .anyMatch(key->n.contains(key)!=next.contains(key));
+                .anyMatch(key->!java.util.Objects.equals(n.get(key),next.get(key)));
+        boolean rename=name!=null && !name.isFocused() && name.getValue().equals(n.getString("name"))
+                && !name.getValue().equals(next.getString("name"));
         n=next;
+        if(rename) name.setValue(n.getString("name"));
+        if(name!=null) save.active=!name.getValue().strip().equals(n.getString("name"));
         if(page==RoomPage.MAP && changed) {
+            preview.invalidate();
             selectZone(zone);
             rebuildWidgets();
         }
@@ -71,64 +98,25 @@ final class ManagementScreen extends ArenaScreen {
         super.init();
         openingProfiles=openingGuns=false;
         openingEquipment="";
-        if(page==RoomPage.MAP && edit()) mapControls();
-        else {
-            mapPage=-1;
-            name=null;
-        }
-    }
-
-    private int mapSlots() {
-        int total=n.getInt("mapSlots");
-        return total>0?Math.min(total,Arena.SLOTS):PAGE_SIZE;
-    }
-    private int lastPage() {return (mapSlots()-1)/PAGE_SIZE;}
-    private void turnPage(int delta) {
-        int next=Math.max(0,Math.min(lastPage(),mapPage+delta));
-        if(mapPage==next) return;
-        mapPage=next;
-        rebuildWidgets();
+        if(page==RoomPage.MAP && edit() && slot>0) mapControls();
+        else name=null;
     }
 
     private void mapControls() {
-        // Browsing another group of slots must not change the live map or reset a draft.
-        mapPage=Math.min(lastPage(),mapPage<0?Math.max(0,slot-1)/PAGE_SIZE:mapPage);
-        int first=mapPage*PAGE_SIZE+1,last=Math.min(mapSlots(),first+PAGE_SIZE-1);
-        if(lastPage()>0) {
-            button(slot==0?318:202,11,20,tr("prev"),()->turnPage(-1)).active=mapPage>0;
-            button(433,11,20,tr("next"),()->turnPage(1)).active=mapPage<lastPage();
-        }
-        if(slot==0) {
-            for(int i=first;i<=last;i++) {
-                int index=i;
-                int x=12+(i-first)%4*133,y=51+(i-first)/4*125;
-                var caption=tr("slot",i);
-                for(var entry:n.getList("maps",net.minecraft.nbt.Tag.TAG_COMPOUND)) {
-                    var saved=(CompoundTag)entry;
-                    if(saved.getInt("slot")==i && !saved.getString("name").isBlank())
-                        caption=Component.literal(MapScreen.shorten(font,"#"+i+"  "+saved.getString("name"),111));
-                }
-                action(x,y,127,118,map,caption,0,()->request("editSlot",Integer.toString(index)));
-            }
-            return;
-        }
-        button(140,11,59,tr("test"),()->request("editSlot","0"));
-        for(int i=first;i<=last;i++) {
-            int index=i;
-            action(225+(i-first)*26,11,23,20,ItemStack.EMPTY,Component.literal(Integer.toString(i)),
-                    i==slot?ACCENT:0,()->request("editSlot",Integer.toString(index)));
-        }
         boolean pending=n.contains("corner");
-        String draft=name==null?n.getString("name"):name.getValue();
+        if(name!=null) draft=name.getValue();
         name=addRenderableWidget(new EditBox(font,19,58,143,13,tr("name")));
         name.setBordered(false);
         name.setMaxLength(32);
-        name.setValue(draft);
+        name.setValue(draft==null?n.getString("name"):draft);
+        draft=null;
         name.setHint(tr("unnamed"));
-        button(173,51,60,tr("name"),()->request("name",name.getValue()));
-        boolean empty=Arrays.stream(Arena.KEYS).noneMatch(n::contains);
+        save=button(173,51,60,tr("name"),this::saveName);
+        name.setResponder(value->save.active=!value.strip().equals(n.getString("name")));
+        save.active=!name.getValue().strip().equals(n.getString("name"));
+        boolean canImport=(!n.contains("mapDrafts") || n.getBoolean("canImport")) && Arrays.stream(Arena.KEYS).noneMatch(n::contains);
         boolean border=n.contains("bounds");
-        int step=points!=null?points.step():empty || border || pending?28:36;
+        int step=points!=null?points.step():canImport || border || pending?28:36;
         int y=80;
         for(int i=0;i<Arena.KEYS.length;i++) {
             zoneRow(i,y,step-3,pending);
@@ -139,7 +127,7 @@ final class ManagementScreen extends ArenaScreen {
             }
         }
         if(points!=null) return;
-        if(!pending && empty) button(12,231,221,tr("import"),()->request("import",""));
+        if(!pending && canImport) button(12,231,221,tr("import"),()->request("import",""));
         else if(!pending && border) button(12,231,221,tr("unbound"),()->request("unbound",""));
         int ink=ZoneMap.color(zone);
         action(12,267,zone==4 && !pending?526:348,27,new ItemStack(Items.STICK),
@@ -151,6 +139,11 @@ final class ManagementScreen extends ArenaScreen {
         else if(zone!=4) quick=action(368,267,170,27,new ItemStack(Items.RECOVERY_COMPASS),
                 Component.translatableWithFallback("pixelstrike.zone.quick","快速选点  7 × 7"),0,
                 ()->ZonePreview.quick(this));
+    }
+
+    private void saveName() {
+        if(!name.getValue().strip().equals(n.getString("name"))) request("name",name.getValue().strip());
+        setFocused(null);
     }
 
     private void zoneRow(int index,int y,int height,boolean pending) {
@@ -214,11 +207,22 @@ final class ManagementScreen extends ArenaScreen {
 
     @Override public void onClose() {
         if(points!=null) choose(zone,false);
-        else super.onClose();
+        else if(page==RoomPage.MAP && !n.contains("corner")) {
+            name=null;
+            page=RoomPage.ADMIN;
+            directory.accept(n);
+            directory.reveal(slot);
+            minecraft.setScreen(new MapAdminScreen(this,directory));
+        } else super.onClose();
     }
 
     @Override public boolean keyPressed(int key,int scan,int mods) {
-        if(page==RoomPage.MAP && slot!=0 && !name.isFocused() && ArenaKeys.MENU.matches(key,scan)) {
+        if(page==RoomPage.MAP && name!=null && name.isFocused()
+                && (key==org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER || key==org.lwjgl.glfw.GLFW.GLFW_KEY_KP_ENTER)) {
+            saveName();
+            return true;
+        }
+        if(page==RoomPage.MAP && name!=null && !name.isFocused() && ArenaKeys.MENU.matches(key,scan)) {
             if(points!=null) points.walk();
             else ZonePreview.walk(this);
             return true;
@@ -234,32 +238,25 @@ final class ManagementScreen extends ArenaScreen {
         return super.mouseClicked(x,y,button);
     }
 
-    @Override public boolean mouseScrolled(double x,double y,double amount) {
-        if(page==RoomPage.MAP && amount!=0 && lastPage()>0 && localY(y)>=11
-                && (slot==0?localX(x)>=12 && localX(x)<538 && localY(y)<294:
-                localX(x)>=202 && localX(x)<453 && localY(y)<31)) {
-            turnPage(amount>0?-1:1);
-            return true;
-        }
-        return super.mouseScrolled(x,y,amount);
-    }
-
     @Override void renderPage(GuiGraphics g,int mx,int my,float partial) {
-        if(page==RoomPage.MAP) {
-            String current=slot>0?"#"+slot:"";
-            heading(g,Component.literal(MapScreen.shorten(font,tr("mapSettings").getString(),84-font.width(current))));
-            if(slot>0) g.drawString(font,current,135-font.width(current),16,ACCENT,false);
+        if(page==RoomPage.MAP && name!=null) {
+            RoomChrome.background(g);
+            g.fill(0,0,W,36,0xf0101122);
+            RoomChrome.icon(g,RoomChrome.MAP,14,13,13,ACCENT);
+            g.drawString(font,tr("mapSettings"),35,15,WHITE,false);
+            g.drawString(font,"#"+slot,112,15,ACCENT,false);
+            g.drawString(font,MapScreen.shorten(font,RoomLobby.mapName(n),205),148,15,WHITE,false);
+            int done=0;
+            for(int i=0;i<4;i++) if(Arena.valid(n.getIntArray(Arena.KEYS[i]),false)) done++;
+            var status=Arena.ready(n)?RoomChrome.text("readyMap","可用"):done==4?
+                    RoomChrome.text("checkBounds","检查边界"):RoomChrome.text("zoneProgress","区域 %s / 4",done);
+            g.drawString(font,status,440-font.width(status),15,Arena.ready(n)?0xff88e3c6:0xffffcf82,false);
             drawMap(g,mx,my);
         }
         super.renderPage(g,mx,my,partial);
     }
 
     private void drawMap(GuiGraphics g,int mx,int my) {
-        if(slot==0) {
-            g.drawString(font,tr("test"),154,16,ACCENT,false);
-            if(lastPage()>0) g.drawCenteredString(font,(mapPage+1)+" / "+(lastPage()+1),385,17,WHITE);
-            return;
-        }
         g.fill(12,50,168,72,0xff0b1321);
         g.fill(12,71,168,72,name.isFocused()?ACCENT:MUTED);
         if(points!=null) {
