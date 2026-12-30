@@ -13,6 +13,9 @@ final class TaczRoundEvents {
         return Class.forName("com.tacz.guns.api.event."+name).asSubclass(Event.class);
     }
     static void register() {
+        MinecraftForge.EVENT_BUS.addListener(EventPriority.LOWEST,false,
+                net.minecraftforge.event.entity.living.LivingDamageEvent.class,
+                e->HeadshotSound.confirm(e.getEntity(),e.getSource(),e.getAmount()));
         try {
             var type=event("common.GunReloadEvent");
             var entity=type.getMethod("getEntity");
@@ -60,25 +63,28 @@ final class TaczRoundEvents {
             var amount=type.getMethod("getBaseAmount");
             var set=type.getMethod("setBaseAmount",float.class);
             MinecraftForge.EVENT_BUS.addListener(EventPriority.LOWEST,false,type,e -> {
-                if(!RoundDemo.running()) return;
                 try {
                     var victim=target.invoke(e);
                     var src=attacker.invoke(e);
                     if(!(src instanceof net.minecraft.world.entity.LivingEntity a)) return;
+                    boolean critical=(boolean)head.invoke(e);
+                    var projectile=(net.minecraft.world.entity.Entity)bullet.invoke(e);
+                    if(critical && a instanceof ServerPlayer shooter && victim instanceof net.minecraft.world.entity.LivingEntity targetEntity)
+                        HeadshotSound.mark(projectile,shooter,targetEntity,gun.invoke(e).toString());
+                    if(!RoundDemo.running()) return;
                     boolean human=a instanceof ServerPlayer player && RoundDemo.participant(player) && RoundDemo.inPlay(player);
                     if(!human && !(a instanceof Guards.Guard && RoundDemo.botCombat())) return;
                     boolean team=human?RoundDemo.attacker((ServerPlayer)a):((Guards.Guard)a).t;
-                    if(bullet.invoke(e) instanceof Projectile shot && victim instanceof net.minecraft.world.entity.LivingEntity targetEntity)
+                    if(projectile instanceof Projectile shot && victim instanceof net.minecraft.world.entity.LivingEntity targetEntity)
                         RoundUtility.impact(shot,targetEntity.getBoundingBox().getCenter());
-                    boolean critical=(boolean)head.invoke(e);
                     float base=(float)amount.invoke(e);
                     if(victim instanceof ServerPlayer p && RoundDemo.participant(p) && RoundDemo.inPlay(p)) {
                         if(a instanceof Guards.Guard && team==RoundDemo.attacker(p)) {set.invoke(e,0f);return;}
-                        DamageReport.shot((net.minecraft.world.entity.Entity)bullet.invoke(e),a,p,gun.invoke(e).toString(),critical);
+                        DamageReport.shot(projectile,a,p,gun.invoke(e).toString(),critical);
                         if(a!=p && team==RoundDemo.attacker(p)) base*=.5f;
                         set.invoke(e,Shop.mitigate(p,base,critical));
                     } else if(victim instanceof Guards.Guard g && g.t!=team && RoundDemo.botCombat()) {
-                        DamageReport.shot((net.minecraft.world.entity.Entity)bullet.invoke(e),a,g,gun.invoke(e).toString(),critical);
+                        DamageReport.shot(projectile,a,g,gun.invoke(e).toString(),critical);
                         set.invoke(e,Shop.mitigateBot(g.key,base,critical));
                     }
                 } catch (ReflectiveOperationException ex) { PixelStrike.LOGGER.warn("Armor update failed",ex); }

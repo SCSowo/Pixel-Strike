@@ -266,6 +266,10 @@ public final class Shop {
         ensureCatalog(level);
         return (int)products.stream().filter(v->GROUPS.contains(v.group)).count();
     }
+    static boolean catalogGun(ServerLevel level,String id) {
+        ensureCatalog(level);
+        return findGun(id.startsWith("tacz:")?id.substring(5):id)!=null;
+    }
     static void beginHalf(ServerLevel level,Set<UUID> ids) {
         beginHalf(level,ids,false);
     }

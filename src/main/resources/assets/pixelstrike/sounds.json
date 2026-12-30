@@ -1,4 +1,10 @@
 {
+  "headshot.helmet": {
+    "sounds": [{"name":"pixelstrike:headshot/helmet","preload":true}]
+  },
+  "headshot.bare": {
+    "sounds": [{"name":"pixelstrike:headshot/bare","preload":true}]
+  },
   "c4.tick": {
     "sounds": [
       "pixelstrike:c4/tick"

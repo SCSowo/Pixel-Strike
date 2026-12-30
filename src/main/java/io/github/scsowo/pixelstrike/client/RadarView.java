@@ -77,6 +77,7 @@ public final class RadarView {
             PixelStrikeNetwork.CHANNEL.sendToServer(new ArenaPackets.Request("compact1",ArenaPackets.COMPACT_FEATURES,""));
             return;
         }
+        if(n.getString("overlay").equals("headshot")) {HeadshotFeedback.accept(n);return;}
         if(n.getString("overlay").equals("movement")) {ClientMovement.accept(n);return;}
         if(n.getString("overlay").equals("corpses")) {BodyView.accept(n);return;}
         if(n.getString("overlay").equals("hands")) {ObjectiveHands.accept(n);return;}

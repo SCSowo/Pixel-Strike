@@ -66,6 +66,7 @@ public final class MatchView {
         }
     }
     @SubscribeEvent public static void logout(net.minecraftforge.client.event.ClientPlayerNetworkEvent.LoggingOut event) {
+        HeadshotFeedback.clear();
         TacticalReplay.clear();
         last=null;wasHeld=loggedDraw=false;accept(MatchBoard.EMPTY);
     }
