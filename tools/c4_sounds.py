@@ -121,16 +121,16 @@ def fuse():
     put(tick, 0, .35*tap(522, .047))
     save('tick', tick, peak)
 
-    def repeat_tick(dst, offset, duration):
+    def short_tick(duration):
         # Reuse the original attack. Only the fading ring varies between taps.
         t = time(duration)
         ring = .02*noise(t, 2100, 6400)*env(np.maximum(t-.012, 0), .006, .016)
-        put(dst, offset, (tick[:len(t)] + ring) * np.minimum(1, (duration-t)/.009))
+        return (tick[:len(t)] + ring) * np.minimum(1, (duration-t)/.009)
 
-    urgent = np.zeros_like(time(.149))
-    repeat_tick(urgent, 0, .039)
-    repeat_tick(urgent, .0667, .082)
-    save('urgent', urgent, peak)
+    # Keep 121 ms of noise draws so the latch and blasts stay reproducible.
+    # The last single beep has only 100 ms before the latch. Leave 18 ms clear.
+    urgent = short_tick(.121)
+    save('urgent', urgent[:round(.082*HZ)], peak)
 
     t = time(1)
     f = 1120 + 335*(1-np.exp(-np.maximum(0, t-.046)/.092))
@@ -144,7 +144,7 @@ def fuse():
 
     alarm = np.zeros_like(t)
     for i in range(12):
-        repeat_tick(alarm, i*.0875, .045)
+        put(alarm, i*.0875, short_tick(.045))
     save('alarm', alarm, peak)
 
 

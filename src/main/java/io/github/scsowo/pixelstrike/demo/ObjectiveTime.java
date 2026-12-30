@@ -8,7 +8,7 @@ public final class ObjectiveTime {
     private static final int URGENT_TICKS=239;
 
     // Remaining server ticks at the start of each sound, ascending for ceiling lookup.
-    // Each urgent clip contains its own second tap. The last two clips last a second each.
+    // One beep per cue until the final two one-second clips (latch, alarm).
     private static final int[] CUES={
             ALARM_TICKS,FINAL_TICKS,
             42,45,48,51,54,57,60,63,66,69,73,76,80,83,87,91,94,99,103,107,111,115,

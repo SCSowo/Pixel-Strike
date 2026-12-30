@@ -110,7 +110,7 @@ public class RoundDemoTest {
         assert ObjectiveTime.pulse(239) && ObjectiveTime.urgent(239);
         assert ObjectiveTime.pulse(42) && ObjectiveTime.urgent(42);
         assert !ObjectiveTime.urgent(40) && !ObjectiveTime.urgent(0);
-        int singles=0,doubles=0,previous=0;
+        int regularBeeps=0,shortBeeps=0,previous=0;
         for(int left=6000;left>40;left--) {
             boolean cue=ObjectiveTime.pulse(left);
             if(left>800) assert cue==(left%20==0);
@@ -122,11 +122,11 @@ public class RoundDemoTest {
             if(previous>0) assert previous-left>=3 && previous-left<=20;
             previous=left;
             if(left<=800) {
-                if(ObjectiveTime.urgent(left)) doubles++;
-                else singles++;
+                if(ObjectiveTime.urgent(left)) shortBeeps++;
+                else regularBeeps++;
             }
         }
-        assert singles==45 && doubles==44 && previous==42;
+        assert regularBeeps==45 && shortBeeps==44 && previous==42;
         for(int left=40;left>0;left--)
             assert ObjectiveTime.pulse(left)==(left==40 || left==20);
         assert ObjectiveTime.flash(40)>ObjectiveTime.flash(39.5f);
