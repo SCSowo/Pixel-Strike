@@ -2,7 +2,9 @@ package io.github.scsowo.pixelstrike.client;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
-import net.minecraft.sounds.SoundEvents;
+import io.github.scsowo.pixelstrike.demo.C4Sound;
+import net.minecraft.client.resources.sounds.SoundInstance;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
@@ -69,7 +71,8 @@ public final class ClientFx {
         double distance = mc.gameRenderer.getMainCamera().getPosition().distanceTo(center);
         float volume = (float) Math.min(1.0, (distance - 48.0) / 48.0) * 0.6f;
         if (volume > 0) {
-            mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.GENERIC_EXPLODE, 0.72f, volume));
+            mc.getSoundManager().play(new SimpleSoundInstance(C4Sound.DISTANT,SoundSource.BLOCKS,volume,1f,
+                    SoundInstance.createUnseededRandom(),false,0,SoundInstance.Attenuation.NONE,x,y,z,false));
         }
         io.github.scsowo.pixelstrike.PixelStrike.LOGGER.info("C4 wave shader={} radius={} visual={} ticks={} cameraDistance={}",ObjectiveLight.shaders(),damageRadius,visualRadius,lifeTicks,Math.round(distance));
         GlassFx.start(center, visualRadius, lifeTicks);

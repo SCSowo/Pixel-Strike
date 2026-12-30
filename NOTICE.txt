@@ -9,9 +9,7 @@ The Gradle Wrapper retains its original license and attribution.
 The code license does not grant rights in third-party music, arrangements,
 trademarks, or other third-party content.
 
-Headshot feedback audio (CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/):
-- helmet.ogg adapts "Headshot sound" by MadPanCake
-  https://freesound.org/people/MadPanCake/sounds/660769/
-- bare.ogg adapts "Bullet Blood 1" by JustInvoke
-  https://freesound.org/people/JustInvoke/sounds/138478/
-Edits include trimming, pitch and level changes, filtering and Ogg Vorbis encoding.
+Headshot feedback audio (bare.ogg, bare2.ogg and helmet.ogg) is excerpted
+from a supplied recording of Counter-Strike headshot sounds. These samples
+are third-party content and are not covered by the code license.
+The C4 sounds are synthesized by tools/c4_sounds.py.

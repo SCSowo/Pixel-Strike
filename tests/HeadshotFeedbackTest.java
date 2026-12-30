@@ -36,14 +36,20 @@ public final class HeadshotFeedbackTest {
 
         var sounds=JsonParser.parseString(new String(resource("sounds.json"),StandardCharsets.UTF_8)).getAsJsonObject();
         byte[] previous=null;
-        for(String name:new String[]{"helmet","bare"}) {
-            var sound=sounds.getAsJsonObject("headshot."+name).getAsJsonArray("sounds").get(0).getAsJsonObject();
-            assert sound.get("name").getAsString().equals("pixelstrike:headshot/"+name);
-            assert sound.get("preload").getAsBoolean();
-            byte[] audio=resource("sounds/headshot/"+name+".ogg");
-            assert new String(audio,0,4,StandardCharsets.US_ASCII).equals("OggS");
-            assert !Arrays.equals(previous,audio);
-            previous=audio;
+        for(String event:new String[]{"headshot.helmet","headshot.bare","c4.plant","c4.key","c4.armed",
+                "c4.tick","c4.urgent","c4.final","c4.alarm","c4.blast","c4.distant","c4.tap","c4.disarmed"}) {
+            var variants=sounds.getAsJsonObject(event).getAsJsonArray("sounds");
+            assert variants.size()==(event.equals("headshot.bare")?2:1):event;
+            for(int i=0;i<variants.size();i++) {
+                var sound=variants.get(i).getAsJsonObject();
+                String path=event.replace('.','/')+(i==0?"":"2");
+                assert sound.get("name").getAsString().equals("pixelstrike:"+path);
+                assert sound.get("preload").getAsBoolean();
+                byte[] audio=resource("sounds/"+path+".ogg");
+                assert new String(audio,0,4,StandardCharsets.US_ASCII).equals("OggS");
+                assert !Arrays.equals(previous,audio);
+                previous=audio;
+            }
         }
     }
 }

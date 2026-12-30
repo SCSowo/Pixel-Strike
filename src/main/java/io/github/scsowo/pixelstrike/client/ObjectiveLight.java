@@ -120,9 +120,7 @@ final class ObjectiveLight {
 
     static void draw(Matrix4f matrix,float left,boolean composite) {
         if (faces.isEmpty()) return;
-        int interval=ObjectiveTime.interval((int)Math.ceil(left));
-        double age=(interval-left%interval)%interval;
-        float power=(float)(0.42+0.20*Math.max(0,1-left/400)+(0.18+0.20*interval/20.0)*Math.exp(-age*0.48));
+        float power=.42f+.20f*Math.max(0,1-left/400)+ObjectiveTime.flash(left);
         RenderSystem.enableDepthTest();
         RenderSystem.enableBlend();
         // Add only RGB after Oculus resolves its G-buffers. Preserve the destination alpha.

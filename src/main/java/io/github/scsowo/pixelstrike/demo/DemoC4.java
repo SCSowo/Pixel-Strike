@@ -3,8 +3,6 @@ package io.github.scsowo.pixelstrike.demo;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.sounds.SoundEvents;
-import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.phys.Vec3;
 import io.github.scsowo.pixelstrike.PixelStrike;
 import io.github.scsowo.pixelstrike.network.PixelStrikeNetwork;
@@ -54,6 +52,7 @@ public final class DemoC4 {
         RoundDemo.planted(world,id);
         Defuse.begin(level);
         C4Sound.armed(level,center);
+        C4Sound.fuse(level,center,totalTicks);
     }
 
     private static void stopFinalTone() {
@@ -168,11 +167,7 @@ public final class DemoC4 {
         ExplosionEngine.spawnFlash(level, center);
         PixelStrikeNetwork.sendExplosion(level, center, ExplosionEngine.BREAK_RADIUS);
 
-        // 爆炸音效：爆炸 + 导管激活
-        level.playSound(null, center.x, center.y, center.z,
-                SoundEvents.GENERIC_EXPLODE, SoundSource.BLOCKS, 6.0f, 1.35f);
-        level.playSound(null, center.x, center.y, center.z,
-                SoundEvents.CONDUIT_ACTIVATE, SoundSource.BLOCKS, 4.0f, 0.8f);
+        C4Sound.detonate(level,center);
 
         // 爆炸后清掉血条预览
         clearPreviews();

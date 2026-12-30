@@ -102,6 +102,39 @@ public class RoundDemoTest {
         solo.decide(DEFUSED);
         assert !solo.overtime() && !solo.draw() && solo.finished() && !solo.switchSides();
     }
+    static void fuse() {
+        assert !ObjectiveTime.pulse(0) && !ObjectiveTime.pulse(-1);
+        assert ObjectiveTime.FINAL_TICKS==40 && ObjectiveTime.ALARM_TICKS==20;
+        assert ObjectiveTime.pulse(800) && ObjectiveTime.pulse(780) && ObjectiveTime.pulse(761);
+        assert ObjectiveTime.pulse(246) && !ObjectiveTime.urgent(246);
+        assert ObjectiveTime.pulse(239) && ObjectiveTime.urgent(239);
+        assert ObjectiveTime.pulse(42) && ObjectiveTime.urgent(42);
+        assert !ObjectiveTime.urgent(40) && !ObjectiveTime.urgent(0);
+        int singles=0,doubles=0,previous=0;
+        for(int left=6000;left>40;left--) {
+            boolean cue=ObjectiveTime.pulse(left);
+            if(left>800) assert cue==(left%20==0);
+            // A peak starts at the exact cue, then decays between frames without an early flash.
+            float now=ObjectiveTime.flash(left);
+            assert (now>ObjectiveTime.flash(left+.25f))==cue : left;
+            assert now>ObjectiveTime.flash(left-.25f) : left;
+            if(!cue) continue;
+            if(previous>0) assert previous-left>=3 && previous-left<=20;
+            previous=left;
+            if(left<=800) {
+                if(ObjectiveTime.urgent(left)) doubles++;
+                else singles++;
+            }
+        }
+        assert singles==45 && doubles==44 && previous==42;
+        for(int left=40;left>0;left--)
+            assert ObjectiveTime.pulse(left)==(left==40 || left==20);
+        assert ObjectiveTime.flash(40)>ObjectiveTime.flash(39.5f);
+        assert ObjectiveTime.flash(21)>ObjectiveTime.flash(30);
+        assert ObjectiveTime.flash(20)>ObjectiveTime.flash(15);
+        assert ObjectiveTime.flash(10)>ObjectiveTime.flash(5);
+        assert ObjectiveTime.flash(0)==0;
+    }
     public static void main(String[] args) {
         match();
         overtime();
@@ -121,20 +154,7 @@ public class RoundDemoTest {
             assert shown==ObjectiveTime.seconds(ticks) && shown==1+(ticks-1)/20;
         }
         assert ObjectiveTime.seconds(0)==0;
-        assert !ObjectiveTime.pulse(0) && !ObjectiveTime.pulse(-1);
-        assert !ObjectiveTime.urgent(201) && ObjectiveTime.urgent(200) && ObjectiveTime.pulse(200);
-        assert !ObjectiveTime.urgent(0);
-        int previous=800;
-        for(int left=799;left>0;left--) if(ObjectiveTime.pulse(left)) {
-            assert previous-left==ObjectiveTime.interval(previous);
-            previous=left;
-        }
-        assert previous==ObjectiveTime.FINAL_TICKS && previous==30;
-        assert ObjectiveTime.pulse(33) && ObjectiveTime.pulse(30);
-        for(int left=29;left>=0;left--) assert !ObjectiveTime.pulse(left);
-        assert ObjectiveTime.interval(481)==20 && ObjectiveTime.interval(480)==15;
-        assert ObjectiveTime.interval(300)==10 && ObjectiveTime.interval(200)==8;
-        assert ObjectiveTime.interval(100)==5 && ObjectiveTime.interval(60)==3;
+        fuse();
         assert HoldClock.time(8375).equals("00:08.375");
         assert HoldClock.time(1).equals("00:00.001");
         assert HoldClock.time(10000).equals("00:10.000");

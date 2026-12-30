@@ -1,28 +1,68 @@
 {
   "headshot.helmet": {
-    "sounds": [{"name":"pixelstrike:headshot/helmet","preload":true}]
+    "sounds": [
+      {"name": "pixelstrike:headshot/helmet", "preload": true}
+    ]
   },
   "headshot.bare": {
-    "sounds": [{"name":"pixelstrike:headshot/bare","preload":true}]
+    "sounds": [
+      {"name": "pixelstrike:headshot/bare", "preload": true},
+      {"name": "pixelstrike:headshot/bare2", "preload": true}
+    ]
   },
   "c4.tick": {
     "sounds": [
-      "pixelstrike:c4/tick"
+      {"name": "pixelstrike:c4/tick", "preload": true}
     ]
   },
   "c4.urgent": {
     "sounds": [
-      "pixelstrike:c4/urgent"
+      {"name": "pixelstrike:c4/urgent", "preload": true}
     ]
   },
   "c4.tap": {
     "sounds": [
-      "pixelstrike:c4/tap"
+      {"name": "pixelstrike:c4/tap", "preload": true}
     ]
   },
   "c4.final": {
     "sounds": [
-      "pixelstrike:c4/final"
+      {"name": "pixelstrike:c4/final", "preload": true}
+    ]
+  },
+  "c4.alarm": {
+    "sounds": [
+      {"name": "pixelstrike:c4/alarm", "preload": true}
+    ]
+  },
+  "c4.plant": {
+    "sounds": [
+      {"name": "pixelstrike:c4/plant", "preload": true}
+    ]
+  },
+  "c4.key": {
+    "sounds": [
+      {"name": "pixelstrike:c4/key", "preload": true}
+    ]
+  },
+  "c4.armed": {
+    "sounds": [
+      {"name": "pixelstrike:c4/armed", "preload": true}
+    ]
+  },
+  "c4.disarmed": {
+    "sounds": [
+      {"name": "pixelstrike:c4/disarmed", "preload": true}
+    ]
+  },
+  "c4.blast": {
+    "sounds": [
+      {"name": "pixelstrike:c4/blast", "preload": true}
+    ]
+  },
+  "c4.distant": {
+    "sounds": [
+      {"name": "pixelstrike:c4/distant", "preload": true}
     ]
   }
 }
