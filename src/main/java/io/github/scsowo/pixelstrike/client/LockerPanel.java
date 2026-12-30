@@ -16,6 +16,9 @@ import static io.github.scsowo.pixelstrike.client.PersonalScreen.request;
 /** F6 personal loadouts. Uses server snapshots for equipment and local state for filters. */
 final class LockerPanel {
     private static final int GOLD=0xfff7d88a,ICE=0xff98d6ff,INK=0xff12182e;
+    private static final int SLOT_WIDTH=68,COLUMN_STEP=SLOT_WIDTH+6;
+    private static final int MID_X=275-SLOT_WIDTH/2,PISTOL_X=MID_X-COLUMN_STEP,RIFLE_X=MID_X+COLUMN_STEP;
+    private static final int SIDE_WIDTH=PISTOL_X-9;
     private static final ResourceLocation[] PORTRAITS={
         ResourceLocation.fromNamespaceAndPath("pixelstrike","textures/gui/locker_t.png"),
         ResourceLocation.fromNamespaceAndPath("pixelstrike","textures/gui/locker_ct.png")};
@@ -119,19 +122,19 @@ final class LockerPanel {
         mx=popup==Popup.NONE?x:-1;
         my=popup==Popup.NONE?y:-1;
         g.fillGradient(0,45,550,182,side==1?0xff2b4664:0xff504539,side==1?0xff192c47:0xff322e2c);
-        int edge=side==1?409:140;
-        g.fill(side==1?410:0,45,side==1?550:140,182,0x66081122);
+        int edge=side==1?549-SIDE_WIDTH:SIDE_WIDTH;
+        g.fill(side==1?550-SIDE_WIDTH:0,45,side==1?550:SIDE_WIDTH,182,0x66081122);
         g.fill(edge,45,edge+1,182,tint());
         figure(g,1);figure(g,0);
-        filter(g,START,149,47);
-        slot(g,side,START,0,149,58,80,17);
-        filter(g,PISTOL,149,75);
-        filter(g,MID,235,47);
-        filter(g,RIFLE,321,47);
+        filter(g,START,PISTOL_X,47);
+        slot(g,side,START,0,PISTOL_X,58,SLOT_WIDTH,17);
+        filter(g,PISTOL,PISTOL_X,75);
+        filter(g,MID,MID_X,47);
+        filter(g,RIFLE,RIFLE_X,47);
         for(int i=0;i<5;i++){
-            slot(g,side,PISTOL,i,149,86+i*19,80,17);
-            slot(g,side,MID,i,235,58+i*25,80,21);
-            slot(g,side,RIFLE,i,321,58+i*25,80,21);
+            slot(g,side,PISTOL,i,PISTOL_X,86+i*19,SLOT_WIDTH,17);
+            slot(g,side,MID,i,MID_X,58+i*25,SLOT_WIDTH,21);
+            slot(g,side,RIFLE,i,RIFLE_X,58+i*25,SLOT_WIDTH,21);
         }
         gallery(g);
         if(popup!=Popup.NONE){
@@ -153,7 +156,7 @@ final class LockerPanel {
     }
 
     private void figure(GuiGraphics g,int s){
-        int cx=s==1?84:466,x=cx-50;
+        int center=SIDE_WIDTH/2+14,cx=s==1?center:550-center,x=cx-50;
         boolean active=side==s;
         boolean over=button(x,47,100,133,()->{if(side!=s){side=s;select(ALL,-1);}});
         String badge=tr("equipTeam","装备 %s",team(s));
@@ -179,10 +182,10 @@ final class LockerPanel {
         g.fill(x+2,y+2,x+5,y+3,color);g.fill(x+3,y+3,x+5,y+6,color);
     }
     private void filter(GuiGraphics g,Kind k,int x,int y) {
-        boolean on=k==filter,over=button(x,y,80,11,()->select(on?ALL:k,-1));
-        if(on) g.fill(x,y,x+80,y+11,tint());
+        boolean on=k==filter,over=button(x,y,SLOT_WIDTH,11,()->select(on?ALL:k,-1));
+        if(on) g.fill(x,y,x+SLOT_WIDTH,y+11,tint());
         funnel(g,x+3,y+2,on?INK:tint());
-        label(g,k.title(),x+13,y+1,65,on?INK:over?0xffffffff:tint());
+        label(g,k.title(),x+13,y+1,SLOT_WIDTH-15,on?INK:over?0xffffffff:tint());
     }
     private void slot(GuiGraphics g,int s,Kind kind,int index,int x,int y,int w,int h) {
         var item=catalog.equipped(s,kind,index);
