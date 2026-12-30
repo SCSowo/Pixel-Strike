@@ -24,6 +24,7 @@ final class ManagementScreen extends ArenaScreen {
     private Button quick;
     SpawnPanel points;
     boolean openingProfiles,openingGuns;
+    String openingEquipment="";
 
     ManagementScreen(CompoundTag data) {
         super(data,Component.translatable("key.pixelstrike.manage"));
@@ -34,6 +35,7 @@ final class ManagementScreen extends ArenaScreen {
     static ManagementScreen owner(Screen screen) {
         if(screen instanceof GunEditor editor) screen=editor.parent;
         if(screen instanceof GunAdminScreen catalog) screen=catalog.parent;
+        else if(screen instanceof EquipmentAdminScreen equipment) screen=equipment.parent;
         else if(screen instanceof PersonalScreen personal) screen=personal.parent;
         else if(screen instanceof BotNameScreen bot) screen=bot.room;
         else if(screen instanceof BotProfileScreen profiles) screen=profiles.parent;
@@ -60,9 +62,15 @@ final class ManagementScreen extends ArenaScreen {
         }
     }
 
+    void openEquipment(String group,int code) {
+        openingEquipment=group;
+        PersonalScreen.request(group,code,"");
+    }
+
     @Override protected void init() {
         super.init();
         openingProfiles=openingGuns=false;
+        openingEquipment="";
         if(page==RoomPage.MAP && edit()) mapControls();
         else {
             mapPage=-1;

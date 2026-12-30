@@ -14,7 +14,6 @@ final class PersonalScreen extends Screen {
     private final CompoundTag data;
     private final GameHistoryPanel history;
     private final LockerPanel locker;
-    private final boolean knifeAdmin;
     final Screen parent;
     private int selected,page;
     private boolean editingEmptyPool;
@@ -23,46 +22,33 @@ final class PersonalScreen extends Screen {
     private Runnable click;
     private static final String[] GROUP={"pistols","smgs","rifles"};
 
-    private static boolean standalone(Screen parent) {
-        return parent instanceof ManagementScreen admin && admin.page==RoomPage.ADMIN && admin.edit() && admin.n.getBoolean("gunAdmin");
-    }
-    private static Component heading(CompoundTag data,Screen parent) {
-        String group=data.getString("group");
-        if("botPool".equals(group)) return GunEditor.text("botPool");
-        if(standalone(parent)) {
-            if("knives".equals(group)) return RoomSettings.knives();
-            if("startPool".equals(group)) return RoomSettings.initial();
-        }
+    private static Component heading(CompoundTag data) {
+        if("botPool".equals(data.getString("group"))) return GunEditor.text("botPool");
         return Component.translatable("pixelstrike.menu."+("records".equals(data.getString("msg"))?"review":"loadout"));
     }
     PersonalScreen(CompoundTag data) {this(data,null);}
     PersonalScreen(CompoundTag data,Screen parent) {
-        super(heading(data,parent));
+        super(heading(data));
         this.data=data;
         this.parent=parent;
         history="records".equals(data.getString("msg"))?new GameHistoryPanel(data,this):null;
         locker="roomStock".equals(data.getString("group"))?new LockerPanel(data):null;
-        knifeAdmin=standalone(parent) && "knives".equals(data.getString("group"));
         selected=data.getInt("code")%10;
         if(!focus().isEmpty()) {
             int pending=0;
             for(var row:data.getList("items",Tag.TAG_COMPOUND)) {
                 var entry=(CompoundTag)row;
                 if(entry.getString("key").equals(focus())) {
-                    if(botPool() || knifeAdmin) page=pending/15;
+                    if(botPool()) page=pending/15;
                     else if(entry.getInt("slot")<0) page=pending/10;
                     else selected=entry.getInt("slot");
                     break;
                 }
-                if(botPool() || knifeAdmin || entry.getInt("slot")<0) pending++;
+                if(botPool() || entry.getInt("slot")<0) pending++;
             }
         }
     }
-    private String focus() {
-        String key=data.getString("focus");
-        // A knife list normally focuses the player's equipped item. Only jump to newly added designs here.
-        return knifeAdmin && key.equals(data.getString("chosen"))?"":key;
-    }
+    private String focus() {return data.getString("focus");}
     static void stock() {request("roomStock",0,"");}
     boolean accept(CompoundTag n) {
         if(history!=null) return history.accept(n);
@@ -98,7 +84,7 @@ final class PersonalScreen extends Screen {
     @Override public boolean mouseScrolled(double x,double y,double amount) {
         if(locker!=null) return locker.scroll(localX(x),localY(y),amount);
         if(history!=null) return history.scroll(localX(x),localY(y),amount);
-        if((botPool() || knifeAdmin) && amount!=0) {
+        if(botPool() && amount!=0) {
             int last=Math.max(0,(data.getList("items",Tag.TAG_COMPOUND).size()-1)/15);
             page=Math.max(0,Math.min(last,page+(amount<0?1:-1)));
             pendingRemoval=null;
@@ -175,7 +161,6 @@ final class PersonalScreen extends Screen {
         g.fill(7,36,W-7,37,0xff36485f);
         itemTip=null;
         if(botPool()) bots(g);
-        else if(knifeAdmin) knives(g,0,UiStyle.ACCENT);
         else loadout(g);
         pose.popPose();
         if(itemTip!=null) g.renderTooltip(font,Component.literal(itemTip),mx,my);
@@ -185,7 +170,7 @@ final class PersonalScreen extends Screen {
         String mode=data.getString("group");
         boolean personal=mode.equals("starter");
         int color=side==0?PINK:BLUE;
-        boolean tabs=starter() && !standalone(parent);
+        boolean tabs=starter();
         if(tabs) inventoryTabs(g,side,-1,false);
         else {
             tab(g,"T",102,8,40,side==0,PINK,()->request(mode,group,""));
@@ -319,13 +304,10 @@ final class PersonalScreen extends Screen {
     }
     private void knives(GuiGraphics g,int side,int color) {
         var items=data.getList("items",Tag.TAG_COMPOUND);
-        String chosen=knifeAdmin?"":data.getString("chosen");
+        String chosen=data.getString("chosen");
         boolean admin=managing() && data.getBoolean("editKnives");
-        if(knifeAdmin) label(g,(page+1)+" / "+Math.max(1,(items.size()+14)/15),14,43,90,DIM);
-        else {
-            label(g,"出战",14,43,170,color);
-            label(g,"备选",202,43,94,TEXT);
-        }
+        label(g,"出战",14,43,170,color);
+        label(g,"备选",202,43,94,TEXT);
         if(admin) {
             var held=data.getCompound("heldKnife");
             if(held.isEmpty()) label(g,knifeText("hold"),299,43,74,DIM);
@@ -342,7 +324,7 @@ final class PersonalScreen extends Screen {
                 g.drawCenteredString(font,add,415,42,0xff718296);
             }
         }
-        if(!knifeAdmin) for(var value:items) {
+        for(var value:items) {
             var row=(CompoundTag)value;
             if(!chosen.equals(row.getString("key"))) continue;
             var stack=ItemStack.of(row.getCompound("stack"));
@@ -364,14 +346,13 @@ final class PersonalScreen extends Screen {
                 tab(g,knifeText("reset"),33,244,132,false,UiStyle.ACCENT,()->knife("knives",side,"reset"));
             break;
         }
-        int columns=knifeAdmin?3:2,per=columns*5;
+        int columns=2,per=columns*5;
         for(int i=0;i<per && page*per+i<items.size();i++) {
             var row=items.getCompound(page*per+i);
             String key=row.getString("key");
             boolean equipped=key.equals(chosen);
-            int x=(knifeAdmin?12:200)+(knifeAdmin?173:166)*(i%columns),y=62+44*(i/columns);
-            if(knifeAdmin) g.fill(x,y,x+169,y+40,0xff1e293a);
-            else box(g,x,y,162,40,equipped,UiStyle.ACCENT,()->knife("knives",side,key));
+            int x=200+166*(i%columns),y=62+44*(i/columns);
+            box(g,x,y,162,40,equipped,UiStyle.ACCENT,()->knife("knives",side,key));
             if(!equipped && key.equals(focus())) g.fill(x,y,x+2,y+40,color);
             var stack=ItemStack.of(row.getCompound("stack"));
             g.renderItem(stack,x+9,y+12);

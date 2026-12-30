@@ -52,8 +52,17 @@ public class ArenaScreen extends MenuPage {
                 return;
             }
             if(current instanceof GunAdminScreen) return;
+            if(manager!=null && manager.n.getBoolean("gunAdmin")
+                    && ("knives".equals(group) || "startPool".equals(group))) {
+                if(!managing || ("knives".equals(group) && !n.getBoolean("editKnives"))) return;
+                if(current instanceof EquipmentAdminScreen equipment) equipment.accept(n);
+                else if(current==manager && group.equals(manager.openingEquipment)) {
+                    manager.openingEquipment="";
+                    mc.setScreen(new EquipmentAdminScreen(manager,n));
+                }
+                return;
+            }
             if(!managing && ("botPool".equals(group) || "startPool".equals(group))) return;
-            if(manager!=null && manager.n.getBoolean("gunAdmin") && "knives".equals(group) && !managing) return;
             if(mc.screen instanceof PersonalScreen visible && visible.accept(n)) return;
             if(current instanceof PersonalScreen child) current=child.parent;
             if(current instanceof ArenaScreen room) mc.setScreen(new PersonalScreen(n,room));
@@ -96,7 +105,7 @@ public class ArenaScreen extends MenuPage {
                     || (manager!=null && manager.page.managing() && manager.slot!=n.getInt("slot"))) {
                 n.putString("msg","");
                 mc.setScreen(playing?null:next(n,null));
-            } else if(manager!=null && (mc.screen instanceof GunAdminScreen
+            } else if(manager!=null && (mc.screen instanceof GunAdminScreen || mc.screen instanceof EquipmentAdminScreen
                     || mc.screen instanceof GunEditor editor && editor.parent instanceof GunAdminScreen)) {
                 manager.update(n);
             } else if(mc.screen instanceof PersonalScreen child && child.parent instanceof ArenaScreen parent) {
@@ -218,7 +227,7 @@ public class ArenaScreen extends MenuPage {
     @Override protected void init() {
         lobby.closeMenu();
         if(page==RoomPage.MAP) button(458,11,80,tr("spawn_back"),this::onClose);
-        else if(page.settingsHome()) RoomSettings.init(this,returnTab);
+        else if(page.settingsHome()) RoomSettings.init(this);
     }
 
     @Override void renderPage(GuiGraphics g,int mx,int my,float partial) {

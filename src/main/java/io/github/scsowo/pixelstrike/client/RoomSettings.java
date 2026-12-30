@@ -18,14 +18,7 @@ final class RoomSettings {
     static Component initial() {return Component.translatableWithFallback("pixelstrike.inventory.initial","初始装备");}
     static Component knives() {return text("knifeAdmin","刀具管理");}
 
-    static void init(ArenaScreen room,int tab) {
-        var back=text("returnTab","返回%s",tabName(tab));
-        room.setting(new Button(X+W-75,59,75,18,back,b->room.onClose(),s->s.get()){
-            @Override public void renderWidget(GuiGraphics g,int mx,int my,float partial) {
-                g.fill(getX(),59,getX()+75,77,isHoveredOrFocused()?0xff44405e:0xff292b40);
-                g.drawCenteredString(Minecraft.getInstance().font,getMessage(),getX()+37,64,WHITE);
-            }
-        });
+    static void init(ArenaScreen room) {
         if(RoomPage.movement(room.n)) {
             row(room,83,RUN,text("movement","CS 式移动方式"),
                     ()->text("personalOnly","仅对自己生效").getString(),
@@ -58,8 +51,8 @@ final class RoomSettings {
         if(room.n.getBoolean("gunAdmin")) {
             int bottom=y+(room.n.contains("profileRevision")?116:87);
             row(room,X,bottom,W/2,FLAG,initial(),()->"",
-                    ()->PersonalScreen.request("startPool","CT".equals(room.n.getString("team"))?3:1,""));
-            row(room,X+W/2,bottom,W/2,BOX,knives(),()->"",()->PersonalScreen.knife("knives",0,""));
+                    ()->admin.openEquipment("startPool","CT".equals(room.n.getString("team"))?3:1));
+            row(room,X+W/2,bottom,W/2,BOX,knives(),()->"",()->admin.openEquipment("knives",0));
         }
     }
 
