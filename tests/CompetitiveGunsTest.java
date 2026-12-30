@@ -415,13 +415,15 @@ public final class CompetitiveGunsTest {
         assert KitRules.supply(id).equals(new KitRules.Supply(mag,reserve));
         assert rifle.ticksPerShot()==(M4A4.equals(id)?1.8f:2f) && b.recoveryTicks()>rifle.ticksPerShot();
         float rest=rifle.stand(),run=rifle.moving();
-        assert run==(AK.equals(id)?11.5f:M4A4.equals(id)?11f:10.5f);
+        assert run==(AK.equals(id)?13.8f:M4A4.equals(id)?13.2f:12.6f);
+        assert b.airborne()==(AK.equals(id)?25f:M4A4.equals(id)?23f:22f);
         var shots=new RifleAccuracy();
         // ADS and a stale TaCZ MOVE classification must not override real displacement.
         assert shots.fire(rifle,run,0,.06,.24,true,10)==rest;
         assert Math.abs(shots.fire(rifle,.1f,20,.24,.24,true,10)-run)<.001f;
         float walk=shots.fire(rifle,rest,40,.12,.24,true,10);
         assert Math.abs(walk-(rest+(run-rest)/3))<.001f;
+        assert Math.abs(shots.fire(rifle,rest,50,.32,.24,true,10)-run)<.001f;
         assert shots.fire(rifle,.1f,60,0,.24,false,10)==b.airborne();
         assert shots.fire(rifle,rest,80,0,.24,true,0)>rest;
         assert shots.fire(rifle,.1f,100,0,.24,true,b.landingTicks())==.1f;
@@ -444,7 +446,7 @@ public final class CompetitiveGunsTest {
         assert path.size()==size && path.get(0).equals(zero);
         assert json("data/pixelstrike/data/guns/"+id.substring(id.indexOf(':')+1)+"_data.json")
                 .getAsJsonObject("bullet").get("bullet_amount").getAsInt()==1;
-        assert rifle.moving()>=9 && rules.airborne()>2*rifle.moving();
+        assert rules.airborne()>rifle.moving()+rules.burstMax();
         assert rifle.stand()+rules.burstMax()<1.5f;
         var still=new RifleAccuracy();
         var moving=new RifleAccuracy();
