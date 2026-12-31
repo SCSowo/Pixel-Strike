@@ -57,6 +57,7 @@ public final class Rooms {
         for(var r:rooms.values()) if(r.scope==RoomScope.current()) return r;
         return lobby;
     }
+    public static int roomId(ServerPlayer p) {return of(p).id;}
     public static boolean together(ServerPlayer a,ServerPlayer b) {return of(a)==of(b);}
     public static boolean watching(ServerPlayer p) {return watching.contains(p.getUUID());}
     public static boolean transferring(ServerPlayer p) {return transferring.contains(p.getUUID());}
@@ -187,7 +188,7 @@ public final class Rooms {
     }
 
     private void tell(MinecraftServer server,String text) {
-        for(var id:flow.voters()) {
+        for(var id:flow.players()) {
             var p=server.getPlayerList().getPlayer(id);
             if(p!=null) p.sendSystemMessage(Component.literal(text));
         }
@@ -225,9 +226,7 @@ public final class Rooms {
     static String requestStart(ServerPlayer p) {
         var room=of(p);
         if(p.serverLevel()!=p.serverLevel().getServer().overworld() || room.target!=null || RoundDemo.running()) return "failed";
-        if(!RoundDemo.state().teams.isEmpty()) {
-            return room.ready(p,true)?"poll":"need";
-        }
+        if(!RoundDemo.state().teams.isEmpty()) return "need";
         if(!p.hasPermissions(2) || p.isPassenger()) return "failed";
         int slot=Arena.get(p.serverLevel()).selected;
         // Slot zero is the explicit in-place developer sandbox only.
@@ -236,31 +235,47 @@ public final class Rooms {
     }
     boolean ready(ServerPlayer p,boolean value) {
         if(practice || RoundDemo.running()) return false;
-        flow.sync(roster(p.serverLevel().getServer()));
-        if(value && choices(Arena.get(p.serverLevel().getServer().overworld())).isEmpty()) return false;
+        sync(p.serverLevel().getServer());
+
         boolean changed=flow.setReady(p.getUUID(),value);
         if(changed && !value && target!=null) release();
         return changed;
     }
-    public static boolean locked() {var r=current();return r.practice || r.flow.phase()!=WAITING;}
+    private void sync(MinecraftServer server) {
+        var current=roster(server);
+        if(this==lobby && (owner==null || !current.humans().contains(owner)))
+            owner=RoundDemo.state().teams.keySet().stream().filter(current.humans()::contains).findFirst().orElse(null);
+        flow.sync(current);
+    }
+
+    private boolean hostCanStart(ServerPlayer p) {
+        return p.getUUID().equals(owner) && p.isAlive() && !practice && target==null
+                && p.serverLevel()==p.serverLevel().getServer().overworld()
+                && flow.phase()==SELECTING && !RoundDemo.running();
+    }
+
+    private boolean start(ServerPlayer p,int slot,boolean casual) {
+        if(practice || RoundDemo.running() || flow.locked()) return false;
+        var server=p.serverLevel().getServer();
+        sync(server);
+        if(!hostCanStart(p) || !choices(Arena.get(server.overworld())).contains(slot)
+                || !flow.begin(slot,casual)) return false;
+        return true;
+    }
+
+    public static boolean locked() {var r=current();return r.practice || r.flow.locked();}
 
     private void advance(MinecraftServer server) {
         if(RoundDemo.running()) return;
         int now=server.getTickCount();
         if(!practice) {
-            if(RoundDemo.state().teams.isEmpty() && flow.phase()==WAITING && flow.voters().isEmpty() && target==null) return;
-            var before=flow.phase();
-            flow.sync(roster(server));
-            if(flow.phase()==WAITING && target!=null) {release();return;}
-            List<Integer> candidates=List.of();
-            if(flow.phase()==WAITING && !flow.voters().isEmpty() && flow.voters().stream().allMatch(flow::ready))
-                candidates=choices(Arena.get(server.overworld()));
-            flow.tick(now,candidates,java.util.concurrent.ThreadLocalRandom.current());
-            if(before!=flow.phase()) {
-                if(flow.phase()==VOTING) tell(server,"/psroom vote <slot>  "+flow.choices()+"  20s");
-                if(flow.phase()==COPYING && !prepare(server,flow.selected(),flow.voters().iterator().next(),false)) {
-                    abort(server,"map unavailable");return;
-                }
+            if(RoundDemo.state().teams.isEmpty() && flow.phase()==WAITING && flow.players().isEmpty() && target==null) return;
+            sync(server);
+            if(!flow.locked() && target!=null) {release();return;}
+            flow.tick(now);
+            if(flow.phase()==COPYING && target==null &&
+                    !prepare(server,flow.selected(),flow.players().iterator().next(),false)) {
+                abort(server,"map unavailable");return;
             }
         }
         if(target==null) return;
@@ -277,13 +292,20 @@ public final class Rooms {
         if(!template.equals(Arena.get(server.overworld()).slots.getCompound(Integer.toString(Arena.get(target).selected)))) {
             abort(server,"map changed");return;
         }
+        // Commit the preset after the last roster check. Resizing before then would revoke readiness.
+        if(!practice) {
+            if(!RoundDemo.teamSize(flow.casual()?MatchSeats.CASUAL:MatchSeats.COMPETITIVE)) {
+                abort(server,"need");return;
+            }
+            RoundDemo.selectMode(flow.casual());
+        }
         lineup=RoundDemo.state().seats.clone();
         tLimit=RoundDemo.limit(true);ctLimit=RoundDemo.limit(false);casual=RoundDemo.casual();
         var result=switch(mode) {
             case DEFUSAL -> RoundDemo.launch(p,target);
         };
         if(!result.equals("close")) {abort(server,result);return;}
-        for(var uid:flow.voters()) {
+        for(var uid:flow.players()) {
             var member=server.getPlayerList().getPlayer(uid);
             if(member!=null) {
                 var n=new CompoundTag();
@@ -372,6 +394,7 @@ public final class Rooms {
     public static void describe(ServerPlayer p,CompoundTag n) {
         var r=of(p);
         var f=r.flow;
+        if(!RoundDemo.running() && !r.practice) r.sync(p.serverLevel().getServer());
         n.putInt("roomId",r.id);
         n.putString("modeId",r.mode.id);
         var directory=new net.minecraft.nbt.ListTag();
@@ -394,17 +417,20 @@ public final class Rooms {
             var uid=RoundDemo.seat(i);
             if(uid!=null) n.putBoolean("ready"+i,Guards.isBot(uid)||f.ready(uid));
         }
-        if(f.phase()!=VOTING || !f.voters().contains(p.getUUID())) return;
-        n.putInt("voteNeed",f.voters().size());
-        n.putInt("voteTime",f.seconds(p.serverLevel().getServer().getTickCount()));
-        n.putInt("voteMine",f.mine(p.getUUID()));
-        for(int slot:f.choices()) n.putInt("votes"+slot,f.count(slot));
+        n.putBoolean("canStart",r.hostCanStart(p));
+        if(r.owner!=null) n.putUUID("ownerId",r.owner);
+        n.putInt("matchMap",f.selected());
+        if(f.selected()>0) n.putBoolean("casual",f.casual());
+        if(n.getBoolean("canStart")) {
+            var allowed=r.choices(Arena.get(p.serverLevel()));
+            n.getList("maps",10).removeIf(tag->!allowed.contains(((CompoundTag)tag).getInt("slot")));
+        }
     }
 
     private boolean switchRoom(ServerPlayer p,Rooms dest) {
         if(dest==null || dest==this || p.serverLevel()!=p.serverLevel().getServer().overworld()
                 || (RoundDemo.running() || locked()) && (this!=lobby || !"-".equals(RoundDemo.team(p)) || RoundDemo.participant(p))
-                || dest.practice || dest.flow.phase()!=WAITING
+                || dest.practice || dest.flow.locked()
                 || dest.target!=null || dest.users.size()>=20) return false;
         try(var binding=new Binding(dest.scope)) {if(RoundDemo.running()) return false;}
         RoundDemo.withdraw(p);
@@ -454,7 +480,9 @@ public final class Rooms {
                     return true;
                 }
                 case "ready","unready" -> {return r.ready(p,action.equals("ready"));}
-                case "vote" -> {return r.flow.vote(p.getUUID(),value);}
+                case "start","startCompetitive","startCasual" -> {
+                    return r.start(p,value,action.equals("startCasual") || action.equals("start") && RoundDemo.casual());
+                }
                 case "stop" -> {
                     if(!p.hasPermissions(2)) return false;
                     var dest=rooms.get(value);
@@ -468,6 +496,7 @@ public final class Rooms {
             }
             if(locked() || RoundDemo.running() || p.serverLevel()!=p.serverLevel().getServer().overworld()) return false;
             if(action.equals("t") || action.equals("ct")) return RoundDemo.assign(p,action.equals("t"))==1;
+            r.sync(p.serverLevel().getServer());
             if(!p.getUUID().equals(r.owner) && !p.hasPermissions(2)) return false;
             if(action.equals("competitive") || action.equals("casual")) {
                 boolean casual=action.equals("casual");

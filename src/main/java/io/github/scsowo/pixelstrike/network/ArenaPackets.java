@@ -245,9 +245,17 @@ public final class ArenaPackets {
     }
     private static void handle(ServerPlayer p,Request m) {
         if (p.isRemoved()) return;
-        if(Set.of("ready","unready","create","join","vote","roomLeave","roomWatch").contains(m.action)) {
+        if(Set.of("ready","unready","create","join","roomLeave","roomWatch").contains(m.action)) {
             Rooms.action(p,m.action.equals("roomLeave")?"leave":m.action.equals("roomWatch")?"watch":m.action,m.slot);
             Rooms.run(p,()->open(p,"poll"));
+            return;
+        }
+        if(m.action.equals("hostStart")) {
+            var room=Integer.toString(Rooms.roomId(p));
+            boolean casual=m.value.equals(room+":casual");
+            boolean ok=(casual || m.value.equals(room+":competitive"))
+                    && Rooms.action(p,casual?"startCasual":"startCompetitive",m.slot);
+            open(p,ok?"":"refresh");
             return;
         }
         if (m.action.equals("compact1")) { compact.put(p.connection,m.slot & COMPACT_FEATURES); return; }
@@ -283,7 +291,7 @@ public final class ArenaPackets {
             open(p,"poll");
             return;
         }
-        if(Rooms.locked() && !RoundDemo.running() && !m.action.equals("voteStart")) return;
+        if(Rooms.locked() && !RoundDemo.running()) return;
         if (RoundDemo.running()) {
             if (m.action.equals("stop")) {
                 if(!p.hasPermissions(2)) return;
@@ -317,11 +325,6 @@ public final class ArenaPackets {
                     archive.rankings(tag,m.action.equals("records")?m.slot:0,p.getUUID());
                 tag.putBoolean("last",m.value.equals("last"));
                 send(p,new Menu(tag)); return;
-            }
-            case "voteStart" -> {
-                Rooms.action(p,"vote",Arena.parseSlot(m.value));
-                open(p,"poll");
-                return;
             }
             case "seat" -> {
                 if(!RoundDemo.move(p,m.slot)) {open(p,"refresh");return;}

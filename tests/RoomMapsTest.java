@@ -13,19 +13,18 @@ public class RoomMapsTest {
         }
         menu.putInt("slot",3);
         assert RoomMaps.index(rows,menu,0)==1;
-        menu.putInt("votes8",2);
-        assert RoomMaps.index(rows,menu,0)==5;
-        menu.putInt("voteMine",4);
+        menu.putInt("matchMap",4);
         assert RoomMaps.index(rows,menu,0)==2;
         assert RoomMaps.index(rows,menu,7)==4;
         assert RoomMaps.index(rows,menu,6)==2;
         rows.remove(2);
-        assert RoomMaps.index(rows,menu,4)==4;
+        assert RoomMaps.index(rows,menu,4)==0;
+        verifyGrid(new RoomMaps.Grid(32,110,263));
         for(int count:new int[]{0,1,2,3,4,5,6,7,8,9,10,12,13,17,28,32,65}) {
             verifyGrid(new RoomMaps.Grid(count,110,294));
             verifyGrid(new RoomMaps.Grid(count,81,263));
         }
-        System.out.println("Vote targets, rule drawer grid and scroll hit tests passed");
+        System.out.println("Host selection, rule drawer grid and scroll hit tests passed");
     }
 
     private static void verifyGrid(RoomMaps.Grid grid) {

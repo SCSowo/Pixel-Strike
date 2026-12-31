@@ -114,18 +114,45 @@ public final class RoomInstanceGameTest {
             if(previous==null) maps.slots.remove("31");else maps.slots.put("31",previous);
         };
         try {
+            var first=guests.get(0);
+            var second=guests.get(1);
+            h.assertTrue(Rooms.action(first,"t",0) && Rooms.action(second,"ct",0),"public seats");
+            h.assertTrue(Rooms.action(second,"ready",0) && Rooms.action(first,"ready",0),"public ready");
+            try(var binding=Rooms.bind(first)) {
+                var menu=new CompoundTag();
+                menu.put("maps",maps.playable());
+                Rooms.describe(first,menu);
+                h.assertTrue(menu.getBoolean("canStart") && menu.getUUID("ownerId").equals(first.getUUID())
+                        && menu.getList("maps",10).stream().anyMatch(t->((CompoundTag)t).getInt("slot")==31),"public host menu");
+                h.assertTrue(Rooms.action(first,"leave",0),"public host leave");
+                var next=new CompoundTag();
+                Rooms.describe(second,next);
+                h.assertTrue(next.getBoolean("roomOwner") && !next.getBoolean("ready") && !next.getBoolean("canStart"),"public handover");
+                h.assertTrue(Rooms.action(second,"leave",0),"public cleanup");
+            }
             for(int i=0;i<4;i++) {
                 var p=guests.get(i);
                 h.assertTrue(Rooms.action(p,i%2==0?"create":"join",2+i/2),"join "+i);
                 h.assertTrue(Rooms.action(p,i%2==0?"t":"ct",0),"seat "+i);
             }
+            var host=guests.get(0);
+            h.assertFalse(Rooms.action(host,"start",31),"started before ready");
             for(var p:guests) h.assertTrue(Rooms.action(p,"ready",0),"ready");
+            h.assertFalse(Rooms.action(guests.get(1),"startCasual",31),"guest started");
+            h.assertFalse(Rooms.action(host,"startCompetitive",0),"sandbox slot accepted");
+            h.assertTrue(Rooms.action(guests.get(1),"unready",0),"unready");
+            h.assertFalse(Rooms.action(host,"startCompetitive",31),"stale host menu");
+            h.assertTrue(Rooms.action(guests.get(1),"ready",0),"ready again");
+            h.assertTrue(Rooms.action(host,"startCasual",31),"host start casual");
+            h.assertFalse(Rooms.action(host,"startCompetitive",31),"double start");
+            h.assertTrue(Rooms.action(guests.get(2),"startCompetitive",31),"host start competitive");
         } catch(Throwable e) {cleanup.run();throw e;}
         h.runAfterDelay(125,()->{
             try {
                 for(int i=0;i<4;i++) {
                     var p=guests.get(i);
                     try(var binding=Rooms.bind(p)) {
+                        h.assertTrue(RoundDemo.casual()==(i<2) && RoundDemo.limit(true)==(i<2?10:5),"preset leaked");
                         h.assertTrue(p.serverLevel()==server.getLevel(Rooms.key(i/2+2))
                             && RoundDemo.participant(p),"missing participant "+i+" "+Rooms.current().flow.phase());
                     }

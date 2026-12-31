@@ -89,7 +89,8 @@ final class RoomLobby {
     private ListTag maps() {return room.n.getList("maps",Tag.TAG_COMPOUND);}
     private CompoundTag selected() {
         var rows=maps();
-        for(int i=0;i<rows.size();i++) if(rows.getCompound(i).getInt("slot")==room.slot) return rows.getCompound(i);
+        int active=room.n.getInt("matchMap");
+        for(int i=0;i<rows.size();i++) if(rows.getCompound(i).getInt("slot")==(active>0?active:room.slot)) return rows.getCompound(i);
         return null;
     }
     void tick() {
@@ -99,6 +100,14 @@ final class RoomLobby {
     void accept(CompoundTag data) {radar.accept(data,maps());}
     void release() {radar.clear();}
     static String mapName(CompoundTag menu) {
+        if(menu.getInt("matchMap")>0) {
+            var rows=menu.getList("maps",Tag.TAG_COMPOUND);
+            for(int i=0;i<rows.size();i++) {
+                var row=rows.getCompound(i);
+                if(row.getInt("slot")==menu.getInt("matchMap"))
+                    return row.getString("name").isBlank()?tr("slot",menu.getInt("matchMap")).getString():row.getString("name");
+            }
+        }
         var name=menu.getString("name");
         return name.isBlank()?tr(menu.getInt("slot")==0?"test":"unnamed").getString():name;
     }
@@ -195,6 +204,8 @@ final class RoomLobby {
         MatchView.face(g,mc,id,x+5,y+5,15);
         String label=n.getString("p"+i);
         if(!bot) {
+            if(n.hasUUID("ownerId") && id.equals(n.getUUID("ownerId"))) label="★ "+label;
+            if(n.getBoolean("ready"+i)) g.fill(x+4,y+17,x+20,y+20,0xff84efc1);
             g.drawString(font,MapScreen.shorten(font,label,self?75:88),x+24,y+8,WHITE,false);
             if(self) g.drawString(font,tr("me"),x+103,y+8,LILAC,false);
             return;
@@ -295,20 +306,18 @@ final class RoomLobby {
             if(n.contains("surrenderId")) surrender(g);
             return;
         }
-        if(room.edit()) {
-            String action=n.getInt("nt")+n.getInt("nc")==0?"practice":"start";
-            boolean over=hot(205,264,140,27,()->room.request(action,""));
-            g.fill(205,264,345,291,0xff6d57ab);
-            g.fill(205,264,345,289,over?0xffddd6ff:LILAC);
-            g.fill(205,264,345,265,0xffeee9ff);
-            var title=tr(action);
-            int x=275-(mc.font.width(title)+16)/2;
-            icon(g,PLAY,x,271,11,0xff181730);
-            g.drawString(mc.font,title,x+16,273,0xff181730,false);
-        } else if(n.contains("voteNeed")) {
-            var goal=RoomMaps.goal(n);
-            if(n.contains("voteTime")) goal.append("  "+n.getInt("voteTime")+"s");
-            control(g,195,160,goal,ACCENT,()->mc.setScreen(new MapScreen(n,room)));
+        boolean seated=n.contains("seat");
+        boolean host=n.getBoolean("canStart");
+        if(room.edit() && n.getInt("nt")+n.getInt("nc")==0) {
+            control(g,205,140,tr("practice"),ACCENT,()->room.request("practice",""));
+        } else if(seated || host) {
+            if(seated) {
+                boolean ready=n.getBoolean("ready");
+                control(g,host?126:205,140,ready?text("unready","✕"):text("ready","✓"),
+                        ready?WARNING:ACCENT,()->room.request(ready?"unready":"ready",""));
+            }
+            if(host) control(g,seated?284:205,140,maps().isEmpty()?tr("noMaps"):tr("maps").copy().append(" / ").append(tr("start")),
+                    ACCENT,maps().isEmpty()?null:()->mc.setScreen(new MapScreen(n,room)));
         } else {
             var label="-".equals(n.getString("team"))?tr("title"):n.getInt("nt")==0 || n.getInt("nc")==0?
                     tr("need"):text("wait","等待开赛");

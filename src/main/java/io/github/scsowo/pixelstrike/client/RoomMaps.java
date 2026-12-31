@@ -2,29 +2,22 @@ package io.github.scsowo.pixelstrike.client;
 
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
-import net.minecraft.network.chat.Component;
 
-/** Local highlight is separate from both the server's map and a confirmed vote. */
+
+/** The host drafts the match independently of the global map editor. */
 final class RoomMaps {
     private RoomMaps() {}
 
-    static net.minecraft.network.chat.MutableComponent goal(CompoundTag menu) {
-        return Component.translatableWithFallback("pixelstrike.vote.goal","%s 票开赛",menu.getInt("voteNeed"));
-    }
-
     static int index(ListTag rows,CompoundTag menu,int selected) {
-        int best=0,score=-1,mine=-1;
+        int fallback=0;
+        int slot=menu.getInt("matchMap");
+        if(slot==0) slot=menu.getInt("slot");
         for(int i=0;i<rows.size();i++) {
-            int slot=rows.getCompound(i).getInt("slot");
-            if(slot==selected) return i;
-            if(slot==menu.getInt("voteMine")) mine=i;
-            int rank=menu.getInt("votes"+slot)*2+(slot==menu.getInt("slot")?1:0);
-            if(rank>score) {
-                best=i;
-                score=rank;
-            }
+            int id=rows.getCompound(i).getInt("slot");
+            if(id==selected) return i;
+            if(id==slot) fallback=i;
         }
-        return mine>=0?mine:best;
+        return fallback;
     }
 
     // Layout, hit tests and keyboard scrolling all use the same complete rows.

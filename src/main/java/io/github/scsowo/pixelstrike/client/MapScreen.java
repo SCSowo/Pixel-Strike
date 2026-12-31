@@ -11,7 +11,7 @@ import static io.github.scsowo.pixelstrike.client.RoomMaps.Grid.*;
 import static io.github.scsowo.pixelstrike.client.UiStyle.*;
 import static org.lwjgl.glfw.GLFW.*;
 
-/** The room stays visible underneath. Only the server can commit a rule, a map or a vote. */
+/** The room stays visible underneath. Stage the preset and map together until the host confirms. */
 final class MapScreen extends MenuPage {
     private static final int EDGE=300,MODE_END=405,FIELD_TOP=54,FIELD_BOTTOM=77;
     private static final int FIELD=59,FOOT=H-35,INK=0xffc1bfd4,PANEL=0xff292c40,HOVER=0xff464261;
@@ -30,25 +30,33 @@ final class MapScreen extends MenuPage {
         refresh(menu);
     }
 
-    private boolean editable() {return parent instanceof ManagementScreen && parent.edit();}
+    private boolean draftCasual;
+    private boolean hosting() {return menu.getBoolean("canStart");}
+    private boolean editable() {
+        return !hosting() && menu.getInt("nt")+menu.getInt("nc")==0
+                && parent instanceof ManagementScreen && parent.edit();
+    }
     private boolean switching() {return age<pendingUntil;}
-    private boolean voting() {return menu.getInt("voteNeed")>0 && !maps.isEmpty();}
-    private boolean casual() {return menu.contains("casual")?menu.getBoolean("casual"):menu.getInt("teamSize")==MatchSeats.CASUAL;}
+    private boolean casual() {return hosting()?draftCasual:menu.contains("casual")?menu.getBoolean("casual"):menu.getInt("teamSize")==MatchSeats.CASUAL;}
     private int slot(int index) {return maps.getCompound(index).getInt("slot");}
 
     boolean refresh(CompoundTag next) {
         if(!next.contains("maps",Tag.TAG_LIST) || next.getBoolean("op")!=(parent instanceof ManagementScreen)
                 || (menu!=null && !menu.getBoolean("active") && next.getBoolean("active") && ShopScreen.enrolled())) return false;
+        if(menu!=null && (menu.getInt("roomId")!=next.getInt("roomId")
+                || hosting() && !next.getBoolean("canStart"))) return false;
+        if(next.getBoolean("canStart") && (menu==null || !hosting()))
+            draftCasual=next.getBoolean("casual") || Math.max(next.getInt("nt"),next.getInt("nc"))>MatchSeats.COMPETITIVE;
         var rows=next.getList("maps",Tag.TAG_COMPOUND);
         if(switching() && (next.getInt("slot")!=menu.getInt("slot") || "refresh".equals(next.getString("msg"))))
             pendingUntil=0;
         boolean changed=menu==null || !rows.equals(maps) || next.getInt("slot")!=menu.getInt("slot");
-        boolean controls=menu!=null && RoomPage.canSetLimits(menu)!=RoomPage.canSetLimits(next);
+        boolean controls=menu!=null && editable();
         if(menu!=null) parent.update(next);
         menu=next;
         maps=rows;
-        if(!editable()) dropdown=false;
-        var layout=new RoomMaps.Grid(rows.size(),editable()?110:81,voting()?FOOT-8:H-12);
+        if(!editable() && !hosting()) dropdown=false;
+        var layout=new RoomMaps.Grid(rows.size(),editable() || hosting()?110:81,hosting()?FOOT-8:H-12);
         if(changed || !layout.equals(grid)) {
             grid=layout;
             drawn=false;
@@ -57,7 +65,7 @@ final class MapScreen extends MenuPage {
             picked=maps.isEmpty()?0:slot(focus);
             scroll=grid.reveal(focus,scroll);
         }
-        if(controls) rebuildWidgets();
+        if(controls!=editable() && minecraft!=null) rebuildWidgets();
         syncLimits();
         return true;
     }
@@ -65,7 +73,7 @@ final class MapScreen extends MenuPage {
     @Override protected void init() {
         for(int side=0;side<2;side++) {
             limit[side]=null;
-            if(!RoomPage.canSetLimits(menu)) continue;
+            if(!editable() || !RoomPage.canSetLimits(menu)) continue;
             final int team=side;
             var field=addRenderableWidget(new EditBox(font,fieldX(side)+22,FIELD_TOP+8,20,11,tr("capacity")));
             field.setMaxLength(2);
@@ -91,7 +99,7 @@ final class MapScreen extends MenuPage {
         for(int side=0;side<2;side++) {
             EditBox field=limit[side];
             if(field==null || field.isFocused()) continue;
-            String value=Integer.toString(parent.limit(side));
+            String value=Integer.toString(hosting()?(draftCasual?MatchSeats.CASUAL:MatchSeats.COMPETITIVE):parent.limit(side));
             if(!field.getValue().equals(value)) field.setValue(value);
         }
     }
@@ -130,11 +138,12 @@ final class MapScreen extends MenuPage {
         }
     }
     private boolean permitted(boolean next) {
-        return menu.contains("casual") || next || Math.max(min(0),min(1))<=MatchSeats.COMPETITIVE;
+        return !hosting() && menu.contains("casual") || next || Math.max(min(0),min(1))<=MatchSeats.COMPETITIVE;
     }
     private void mode(boolean next) {
         dropdown=false;
         if(next==casual() || !permitted(next)) return;
+        if(hosting()) {draftCasual=next;return;}
         if(menu.contains("casual")) parent.request("mode",next?"casual":"competitive");
         else parent.request("teamSize",next?"10":"5");
     }
@@ -153,7 +162,7 @@ final class MapScreen extends MenuPage {
             dropdown=false;
             return true;
         }
-        if(editable() && y>=FIELD_TOP && y<FIELD_BOTTOM) {
+        if((hosting() || editable()) && y>=FIELD_TOP && y<FIELD_BOTTOM) {
             if(x>=LEFT && x<MODE_END) {setFocused(null);syncLimits();dropdown=true;return true;}
             for(int side=0;side<2;side++) {
                 int offset=x-fieldX(side);
@@ -167,8 +176,9 @@ final class MapScreen extends MenuPage {
         if(!drawn) return true;
         int index=grid.at(x,y,scroll);
         if(index>=0) choose(index);
-        else if(voting() && x>=LEFT && x<RIGHT && y>=FOOT && y<H-10 && picked!=menu.getInt("voteMine")) {
-            parent.request("voteStart",Integer.toString(picked));
+        else if(hosting() && picked>0 && x>=LEFT && x<RIGHT && y>=FOOT && y<H-10) {
+            pendingUntil=age+40;
+            PersonalScreen.request("hostStart",picked,menu.getInt("roomId")+(draftCasual?":casual":":competitive"));
         }
         return true;
     }
@@ -250,12 +260,12 @@ final class MapScreen extends MenuPage {
         g.fill(0,0,EDGE,H,0xb8020313);
         g.fill(EDGE,0,W,H,0xff1a1b29);
         g.fill(EDGE,0,EDGE+1,H,0xff9886d5);
-        g.drawString(font,editable()?text("matchSettings","对局设置"):text("matchInfo","对局信息"),LEFT,14,WHITE,false);
+        g.drawString(font,editable() || hosting()?text("matchSettings","对局设置"):text("matchInfo","对局信息"),LEFT,14,WHITE,false);
         boolean close=mx>=RIGHT-42 && mx<RIGHT && my>=8 && my<29;
         g.fill(RIGHT-42,8,RIGHT,29,close?HOVER:PANEL);
         g.drawCenteredString(font,"× Esc",RIGHT-21,14,close?WHITE:INK);
         g.fill(EDGE+1,36,W,37,0xff313146);
-        if(editable()) drawRules(g,mx,my,partial);
+        if(editable() || hosting()) drawRules(g,mx,my,partial);
         else {
             g.drawString(font,tr(casual()?"casual":"competitive"),LEFT,48,ACCENT,false);
             String sizes=parent.limit(0)+" v "+parent.limit(1);
@@ -278,7 +288,7 @@ final class MapScreen extends MenuPage {
                 g.fill(RIGHT+4,grid.top(),RIGHT+6,grid.bottom(),PANEL);
                 g.fill(RIGHT+4,y,RIGHT+6,y+Math.max(5,track*grid.visibleRows()/grid.rows()),ACCENT);
             }
-            if(voting()) drawVote(g,mx,my);
+            if(hosting()) drawStart(g,mx,my);
             if(hover>=0 || keyboard || !editable()) preview(g,maps.getCompound(focus));
         }
         if(switching()) g.fill(LEFT,FIELD_TOP,RIGHT,H-10,0x60131425);
@@ -310,7 +320,7 @@ final class MapScreen extends MenuPage {
             g.fill(x,FIELD_TOP,x+FIELD,FIELD_BOTTOM,active?0xff33354e:PANEL);
             g.drawString(font,side==0?"A":"B",x+7,62,side==0?T:CT,false);
             if(field==null) {
-                g.drawString(font,Integer.toString(parent.limit(side)),x+22,62,WHITE,false);
+                g.drawString(font,Integer.toString(hosting()?(draftCasual?MatchSeats.CASUAL:MatchSeats.COMPETITIVE):parent.limit(side)),x+22,62,WHITE,false);
                 continue;
             }
             if(active) g.renderOutline(x,FIELD_TOP,FIELD,FIELD_BOTTOM-FIELD_TOP,invalid?WARNING:ACCENT);
@@ -328,19 +338,12 @@ final class MapScreen extends MenuPage {
         super.renderPage(g,mx,my,partial);
     }
 
-    private void drawVote(GuiGraphics g,int mx,int my) {
-        boolean mine=picked==menu.getInt("voteMine");
+    private void drawStart(GuiGraphics g,int mx,int my) {
         boolean over=mx>=LEFT && mx<RIGHT && my>=FOOT && my<H-10;
-        var action=mine?Component.translatableWithFallback("pixelstrike.vote.mine","已投"):
-                menu.getInt("voteMine")!=0?Component.translatableWithFallback("pixelstrike.vote.change","改投"):
-                Component.translatableWithFallback("pixelstrike.vote.cast","投票");
-        var goal=RoomMaps.goal(menu);
-        if(menu.contains("voteTime")) goal.append("  "+menu.getInt("voteTime")+"s");
-        g.fill(LEFT,FOOT,RIGHT,H-10,mine?PANEL:over?WHITE:ACCENT);
-        int ink=mine?INK:0xff211c33;
+        g.fill(LEFT,FOOT,RIGHT,H-10,over?WHITE:ACCENT);
         String chosen=name(maps.getCompound(RoomMaps.index(maps,menu,picked)));
-        g.drawString(font,shorten(font,action.getString()+"  "+chosen,RIGHT-LEFT-20-font.width(goal)),LEFT+7,FOOT+8,ink,false);
-        g.drawString(font,goal,RIGHT-7-font.width(goal),FOOT+8,ink,false);
+        String label=tr("start").getString()+" · "+chosen;
+        g.drawCenteredString(font,shorten(font,label,RIGHT-LEFT-14),(LEFT+RIGHT)/2,FOOT+8,0xff211c33);
     }
 
     private void tile(GuiGraphics g,int index,boolean over) {
@@ -354,11 +357,6 @@ final class MapScreen extends MenuPage {
         int size=Math.min(w-8,h-20);
         radar.drawPreview(g,row,x+(w-size)/2,y+4+(h-20-size)/2,size,true);
         g.drawCenteredString(font,shorten(font,name(row),w-5),x+w/2,y+h-12,chosen?WHITE:INK);
-        if(voting()) {
-            String tally=menu.getInt("votes"+id)+"/"+menu.getInt("voteNeed");
-            g.fill(x+2,y+2,x+font.width(tally)+6,y+14,0xe111121e);
-            g.drawString(font,tally,x+4,y+4,id==menu.getInt("voteMine")?ACCENT:WHITE,false);
-        }
         if(chosen) {
             int end=x+w;
             g.fill(end-13,y,end,y+12,ACCENT);

@@ -43,10 +43,16 @@ public final class PixelStrikeCommand {
         for(String action:java.util.List.of("list","create","leave","t","ct","ready","unready","competitive","casual"))
             rooms.then(Commands.literal(action).executes(c->Rooms.command(
                     c.getSource().getPlayerOrException(),action,0)));
-        for(String action:java.util.List.of("join","vote","bot","remove","watch","stop"))
+        for(String action:java.util.List.of("join","bot","remove","watch","stop"))
             rooms.then(Commands.literal(action).then(Commands.argument("id",IntegerArgumentType.integer(1,32))
                     .executes(c->Rooms.command(c.getSource().getPlayerOrException(),
                             action,IntegerArgumentType.getInteger(c,"id")))));
+        var start=Commands.argument("map",IntegerArgumentType.integer(1,32))
+                .executes(c->Rooms.command(c.getSource().getPlayerOrException(),"start",IntegerArgumentType.getInteger(c,"map")));
+        for(String preset:java.util.List.of("competitive","casual"))
+            start.then(Commands.literal(preset).executes(c->Rooms.command(c.getSource().getPlayerOrException(),
+                    preset.equals("casual")?"startCasual":"startCompetitive",IntegerArgumentType.getInteger(c,"map"))));
+        rooms.then(Commands.literal("start").then(start));
         dispatcher.register(rooms);
         var record=Commands.literal("psrecord").executes(c ->
                 io.github.scsowo.pixelstrike.demo.BehaviorLog.command(c.getSource().getPlayerOrException(),"status"));

@@ -1,11 +1,10 @@
 package io.github.scsowo.pixelstrike.demo;
 
 import java.util.*;
-import java.util.random.RandomGenerator;
 
-/** Tick-driven, independent of Minecraft. Only seated humans are voters. */
+/** Tick-driven, independent of Minecraft. All seated humans must be ready before the host can start. */
 final class RoomFlow {
-    enum Phase { WAITING, VOTING, COPYING, COUNTDOWN, PLAYING }
+    enum Phase { WAITING, SELECTING, COPYING, COUNTDOWN, PLAYING }
     enum Mode {
         DEFUSAL("pixelstrike:defusal");
         final String id;
@@ -30,27 +29,23 @@ final class RoomFlow {
     }
 
     private final Set<UUID> ready=new HashSet<>();
-    private final Map<UUID,Integer> votes=new HashMap<>();
-    private List<Integer> choices=List.of();
     private Roster roster;
     private int deadline;
     private Phase phase=Phase.WAITING;
     private int selected;
+    private boolean casual;
+
     Phase phase(){return phase;}
     boolean ready(UUID id){return ready.contains(id);}
-    int count(int slot){return Collections.frequency(votes.values(),slot);}
-    int mine(UUID id){return votes.getOrDefault(id,0);}
     int selected(){return selected;}
-    int seconds(int now){return Math.max(0,(deadline-now+19)/20);}
-    Set<UUID> voters(){return roster==null?Set.of():roster.humans();}
-    List<Integer> choices(){return choices;}
+    boolean casual(){return casual;}
+    Set<UUID> players(){return roster==null?Set.of():roster.humans();}
+    boolean locked(){return phase==Phase.COPYING || phase==Phase.COUNTDOWN || phase==Phase.PLAYING;}
 
     void reset() {
         phase=Phase.WAITING;
         ready.clear();
-        votes.clear();
         selected=0;
-        choices=List.of();
         roster=null;
     }
 
@@ -62,36 +57,28 @@ final class RoomFlow {
     }
 
     boolean setReady(UUID id,boolean value) {
-        if(phase==Phase.PLAYING || !voters().contains(id)) return false;
-        if(!value) {
+        if(phase==Phase.PLAYING || !players().contains(id) || value && locked()) return false;
+        if(value) ready.add(id);
+        else {
             ready.remove(id);
-            votes.clear();
-            choices=List.of();
             selected=0;
-            phase=Phase.WAITING;
-        } else if(phase==Phase.WAITING) ready.add(id);
+        }
+        phase=roster.valid() && ready.containsAll(players())?Phase.SELECTING:Phase.WAITING;
         return true;
     }
 
-    boolean vote(UUID id,int slot) {
-        if(phase!=Phase.VOTING || !voters().contains(id) || !choices.contains(slot)) return false;
-        votes.put(id,slot);
+    boolean begin(int slot,boolean casual) {
+        if(phase!=Phase.SELECTING || slot<1 || slot>Arena.SLOTS) return false;
+        long attackers=roster.seats().keySet().stream().filter(MatchSeats::attacker).count();
+        int limit=casual?MatchSeats.CASUAL:MatchSeats.COMPETITIVE;
+        if(attackers>limit || roster.seats().size()-attackers>limit) return false;
+        this.casual=casual;
+        selected=slot;
+        phase=Phase.COPYING;
         return true;
     }
 
-    void tick(int now,List<Integer> candidates,RandomGenerator rng) {
-        if(phase==Phase.WAITING && roster!=null && roster.valid()
-                && ready.containsAll(voters()) && !candidates.isEmpty()) {
-            choices=List.copyOf(candidates);
-            deadline=now+400;
-            phase=Phase.VOTING;
-        }
-        if(phase==Phase.VOTING && (choices.size()==1 || now-deadline>=0 || votes.size()==voters().size())) {
-            int max=choices.stream().mapToInt(this::count).max().orElseThrow();
-            var tied=choices.stream().filter(i->count(i)==max).toList();
-            selected=tied.get(rng.nextInt(tied.size()));
-            phase=Phase.COPYING;
-        }
+    void tick(int now) {
         if(phase==Phase.COUNTDOWN && now-deadline>=0) phase=Phase.PLAYING;
     }
 
