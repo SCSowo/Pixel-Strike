@@ -75,14 +75,14 @@ public final class RoundTrafficGameTest {
     }
 
     private static java.lang.reflect.Field field(Class<?> type,String name) throws ReflectiveOperationException {
-        var f=type.getDeclaredField(name);
+        var f=(type==Shop.class?Shop.State.class:RoundDemo.State.class).getDeclaredField(name);
         f.setAccessible(true);
         return f;
     }
 
     @SuppressWarnings("unchecked")
     private static Map<UUID,Boolean> teams() {
-        try {return (Map<UUID,Boolean>)field(RoundDemo.class,"teams").get(null);}
+        try {return (Map<UUID,Boolean>)field(RoundDemo.class,"teams").get(RoundDemo.state());}
         catch(ReflectiveOperationException e) {throw new AssertionError(e);}
     }
 
@@ -104,12 +104,12 @@ public final class RoundTrafficGameTest {
         var prev=new LinkedHashMap<java.lang.reflect.Field,Object>();
         for(String key:List.of("level","clock","stats","pause","solo","arena","changed","bar")) {
             var f=field(demo,key);
-            prev.put(f,f.get(null));
+            prev.put(f,f.get(RoundDemo.state()));
         }
-        var spawns=(Map<UUID,SpawnPoints.Spawn>)field(demo,"spawns").get(null);
-        var names=(Map<UUID,String>)field(demo,"names").get(null);
-        var accounts=(Map<UUID,Wallet>)field(Shop.class,"accounts").get(null);
-        var armor=(Map<UUID,?>)field(Shop.class,"armor").get(null);
+        var spawns=(Map<UUID,SpawnPoints.Spawn>)field(demo,"spawns").get(RoundDemo.state());
+        var names=(Map<UUID,String>)field(demo,"names").get(RoundDemo.state());
+        var accounts=(Map<UUID,Wallet>)field(Shop.class,"accounts").get(Shop.state());
+        var armor=(Map<UUID,?>)field(Shop.class,"armor").get(Shop.state());
         var handle=ArenaPackets.class.getDeclaredMethod("handle",ServerPlayer.class,ArenaPackets.Request.class);
         handle.setAccessible(true);
         var board=method("syncBoard");
@@ -119,17 +119,17 @@ public final class RoundTrafficGameTest {
         var clock=new RoundClock();
         var pause=new MatchPause();
         try {
-            field(demo,"level").set(null,level);
-            field(demo,"clock").set(null,clock);
-            field(demo,"stats").set(null,new MatchStats());
-            field(demo,"pause").set(null,pause);
-            field(demo,"solo").set(null,false);
-            field(demo,"bar").set(null,null);
+            field(demo,"level").set(RoundDemo.state(),level);
+            field(demo,"clock").set(RoundDemo.state(),clock);
+            field(demo,"stats").set(RoundDemo.state(),new MatchStats());
+            field(demo,"pause").set(RoundDemo.state(),pause);
+            field(demo,"solo").set(RoundDemo.state(),false);
+            field(demo,"bar").set(RoundDemo.state(),null);
             var map=new CompoundTag();
             map.putString("name","Probe");
             for(String zone:List.of("bounds","a","b","ct","t"))
                 map.putIntArray(zone,new int[]{0,1,1,2,0,1});
-            field(demo,"arena").set(null,map);
+            field(demo,"arena").set(RoundDemo.state(),map);
             for(int i=0;i<9;i++) {
                 var id=UUID.randomUUID();
                 var p=new FakePlayer(level,new GameProfile(id,"Probe"+i));
@@ -148,7 +148,7 @@ public final class RoundTrafficGameTest {
                 boolean freeze=mode.equals("pause"),compact=!mode.startsWith("legacy");
                 clock.phase=freeze?RoundClock.Phase.READY:RoundClock.Phase.LIVE;
                 if(freeze) pause.disconnect(UUID.randomUUID(),true,false,clock.phase);
-                field(demo,"changed").set(null,true);
+                field(demo,"changed").set(RoundDemo.state(),true);
                 for(var c:clients) {
                     TeamRadar.forget(c.player);
                     ArenaPackets.forget(c.player);
@@ -203,7 +203,7 @@ public final class RoundTrafficGameTest {
                 accounts.remove(id);
                 armor.remove(id);
             }
-            for(var entry:prev.entrySet()) entry.getKey().set(null,entry.getValue());
+            for(var entry:prev.entrySet()) entry.getKey().set(RoundDemo.state(),entry.getValue());
         }
         h.succeed();
     }

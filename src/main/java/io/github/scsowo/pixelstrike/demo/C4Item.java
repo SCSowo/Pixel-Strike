@@ -34,25 +34,29 @@ public class C4Item extends Item {
     }
     @Override public net.minecraft.world.InteractionResultHolder<ItemStack> use(Level world,
             net.minecraft.world.entity.player.Player player,net.minecraft.world.InteractionHand hand) {
-        var stack=player.getItemInHand(hand);
-        if(!RoundLoot.temporary(stack)) return net.minecraft.world.InteractionResultHolder.pass(stack);
-        if(world.isClientSide()) return net.minecraft.world.InteractionResultHolder.success(stack);
-        if(player instanceof ServerPlayer p && RoundDemo.running() && RoundDemo.canPlant(p))
-            return new net.minecraft.world.InteractionResultHolder<>(begin(p,hand,p.blockPosition()),stack);
-        return net.minecraft.world.InteractionResultHolder.fail(stack);
+        try(var roomBinding=Rooms.bind(player)) {
+            var stack=player.getItemInHand(hand);
+            if(!RoundLoot.temporary(stack)) return net.minecraft.world.InteractionResultHolder.pass(stack);
+            if(world.isClientSide()) return net.minecraft.world.InteractionResultHolder.success(stack);
+            if(player instanceof ServerPlayer p && RoundDemo.running() && RoundDemo.canPlant(p))
+                return new net.minecraft.world.InteractionResultHolder<>(begin(p,hand,p.blockPosition()),stack);
+            return net.minecraft.world.InteractionResultHolder.fail(stack);
+        }
     }
 
     @Override public InteractionResult useOn(UseOnContext c) {
-        // Let the server start vanilla continuous use only after validating the clicked site.
-        if (c.getLevel().isClientSide()) return InteractionResult.SUCCESS;
-        if (!(c.getPlayer() instanceof ServerPlayer p) || !RoundDemo.canPlant(p)) return InteractionResult.FAIL;
-        var target=c.getClickedPos().above();
-        if (!RoundDemo.running()) {
-            if (c.getLevel().isOutsideBuildHeight(target) || !c.getLevel().getBlockState(target).canBeReplaced())
-                return InteractionResult.FAIL;
-            DemoC4.plant(p,Vec3.atCenterOf(target),DemoC4.DEFAULT_SECONDS);
-        } else return begin(p,c.getHand(),target);
-        return InteractionResult.CONSUME;
+        try(var roomBinding=Rooms.bind(c.getPlayer())) {
+            // Let the server start vanilla continuous use only after validating the clicked site.
+            if (c.getLevel().isClientSide()) return InteractionResult.SUCCESS;
+            if (!(c.getPlayer() instanceof ServerPlayer p) || !RoundDemo.canPlant(p)) return InteractionResult.FAIL;
+            var target=c.getClickedPos().above();
+            if (!RoundDemo.running()) {
+                if (c.getLevel().isOutsideBuildHeight(target) || !c.getLevel().getBlockState(target).canBeReplaced())
+                    return InteractionResult.FAIL;
+                DemoC4.plant(p,Vec3.atCenterOf(target),DemoC4.DEFAULT_SECONDS);
+            } else return begin(p,c.getHand(),target);
+            return InteractionResult.CONSUME;
+        }
     }
     private InteractionResult begin(ServerPlayer p,net.minecraft.world.InteractionHand hand,BlockPos target) {
         if(p.isUsingItem() || Defuse.working(p)) return InteractionResult.CONSUME;
@@ -71,20 +75,22 @@ public class C4Item extends Item {
         return InteractionResult.CONSUME;
     }
     @Override public void onUseTick(Level world,LivingEntity entity,ItemStack stack,int left) {
-        if(!(entity instanceof ServerPlayer p)) return;
-        var a=attempts.get(p);
-        if(!valid(p,stack,a)) {
-            attempts.remove(p);
-            p.stopUsingItem();
-        } else if(left<PLANT_TICKS) {
-            C4Sound.keypad(p,PLANT_TICKS-left);
+        try(var roomBinding=Rooms.bind(entity)) {
+            if(!(entity instanceof ServerPlayer p)) return;
+            var a=attempts.get(p);
+            if(!valid(p,stack,a)) {
+                attempts.remove(p);
+                p.stopUsingItem();
+            } else if(left<PLANT_TICKS) {
+                C4Sound.keypad(p,PLANT_TICKS-left);
+            }
         }
     }
     @Override public void releaseUsing(ItemStack stack,Level world,LivingEntity entity,int left) {
         if(entity instanceof ServerPlayer p) attempts.remove(p);
     }
     @Override public ItemStack finishUsingItem(ItemStack stack,Level world,LivingEntity entity) {
-        if(entity instanceof ServerPlayer p) {
+        if(entity instanceof ServerPlayer p) try(var binding=Rooms.bind(p)) {
             var a=attempts.remove(p);
             if(valid(p,stack,a)) {
                 DemoC4.plant(p,Vec3.atCenterOf(a.target),DemoC4.DEFAULT_SECONDS);

@@ -21,7 +21,7 @@ import net.minecraftforge.gametest.*;
 @PrefixGameTestTemplate(false)
 public final class MovementGameTest {
     private static java.lang.reflect.Field field(String name) throws ReflectiveOperationException {
-        var f=RoundDemo.class.getDeclaredField(name);
+        var f=RoundDemo.State.class.getDeclaredField(name);
         f.setAccessible(true);
         return f;
     }
@@ -167,20 +167,20 @@ public final class MovementGameTest {
         var previous=new LinkedHashMap<java.lang.reflect.Field,Object>();
         for(String name:List.of("level","clock","arena","solo","pause")) {
             var f=field(name);
-            previous.put(f,f.get(null));
+            previous.put(f,f.get(RoundDemo.state()));
         }
-        var spawns=(Map<UUID,SpawnPoints.Spawn>)field("spawns").get(null);
-        var out=(Set<UUID>)field("out").get(null);
+        var spawns=(Map<UUID,SpawnPoints.Spawn>)field("spawns").get(RoundDemo.state());
+        var out=(Set<UUID>)field("out").get(RoundDemo.state());
         var handle=ArenaPackets.class.getDeclaredMethod("handle",net.minecraft.server.level.ServerPlayer.class,ArenaPackets.Request.class);
         handle.setAccessible(true);
         try {
             var clock=new RoundClock();
             var area=new CompoundTag();
-            field("level").set(null,level);
-            field("clock").set(null,clock);
-            field("arena").set(null,area);
-            field("solo").set(null,true);
-            field("pause").set(null,new MatchPause());
+            field("level").set(RoundDemo.state(),level);
+            field("clock").set(RoundDemo.state(),clock);
+            field("arena").set(RoundDemo.state(),area);
+            field("solo").set(RoundDemo.state(),true);
+            field("pause").set(RoundDemo.state(),new MatchPause());
             clock.phase=RoundClock.Phase.LIVE;
             handle.invoke(null,p,new ArenaPackets.Request("compact1",15,""));
             h.assertFalse(MatchMovement.eligible(p),"bystander");
@@ -197,7 +197,7 @@ public final class MovementGameTest {
             clock.phase=RoundClock.Phase.RESULT;
             clock.remaining=40;
             h.assertTrue(MatchMovement.eligible(p),"ordinary result");
-            field("solo").set(null,false);
+            field("solo").set(RoundDemo.state(),false);
             clock.tScore=12;
             h.assertFalse(MatchMovement.eligible(p),"side change");
             clock.tScore=13;
@@ -254,7 +254,7 @@ public final class MovementGameTest {
             ArenaPackets.forget(current);
             spawns.remove(current.getUUID());
             out.remove(p.getUUID());
-            for(var entry:previous.entrySet()) entry.getKey().set(null,entry.getValue());
+            for(var entry:previous.entrySet()) entry.getKey().set(RoundDemo.state(),entry.getValue());
         }
         h.succeed();
     }

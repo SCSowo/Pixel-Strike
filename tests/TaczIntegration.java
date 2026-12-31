@@ -11,11 +11,6 @@ import net.minecraftforge.fml.common.Mod;
 /** Include in isolated test jars only. Never run on a live server. */
 @Mod.EventBusSubscriber(modid="pixelstrike")
 public class TaczIntegration {
-    private static java.lang.reflect.Field field(Class<?> owner,String key) throws Exception {
-        var f=owner.getDeclaredField(key);
-        f.setAccessible(true);
-        return f;
-    }
     @SubscribeEvent public static void started(ServerStartedEvent event) {
         try {
             var world=event.getServer().overworld();
@@ -36,9 +31,7 @@ public class TaczIntegration {
             var api=Class.forName("com.tacz.guns.api.TimelessAPI");
             var utils=Class.forName("com.tacz.guns.util.AttachmentDataUtils");
             Shop.beginHalf(world,Set.of(p.getUUID()));
-            var products=Shop.class.getDeclaredField("products");
-            products.setAccessible(true);
-            var list=(List<?>)products.get(null);
+            List<?> list=Shop.state().products;
             if(list.size()!=14) throw new AssertionError("product count "+list.size());
             Shop.prepare(p);
             var s=p.getInventory().getItem(1);
@@ -55,10 +48,10 @@ public class TaczIntegration {
             Shop.prepare(p);
             if(n.getInt("DummyAmmo")!=24 || !p.getInventory().getItem(0).isEmpty() || !RoundLoot.blade(p.getInventory().getItem(2))) throw new AssertionError("refill");
             System.out.println("PIXELSTRIKE_GEAR_PASS");
-            field(RoundDemo.class,"level").set(null,world);
-            field(RoundDemo.class,"solo").set(null,true);
-            ((Map)field(RoundDemo.class,"spawns").get(null)).put(p.getUUID(),null);
-            ((RoundClock)field(RoundDemo.class,"clock").get(null)).phase=RoundClock.Phase.LIVE;
+            RoundDemo.state().level=world;
+            RoundDemo.state().solo=true;
+            ((Map)RoundDemo.state().spawns).put(p.getUUID(),null);
+            ((RoundClock)RoundDemo.state().clock).phase=RoundClock.Phase.LIVE;
             var pos=new net.minecraft.core.BlockPos(0,100,0);
             var glass=net.minecraft.world.level.block.Blocks.BLUE_STAINED_GLASS.defaultBlockState();
             world.setBlockAndUpdate(pos,glass);
@@ -79,9 +72,9 @@ public class TaczIntegration {
             if(world.getBlockState(pos)!=glass) throw new AssertionError("glass not restored");
             System.out.println("PIXELSTRIKE_GLASS_PASS");
             var token=UUID.randomUUID();
-            field(RoundLoot.class,"token").set(null,token);
-            field(RoundLoot.class,"floorRound").set(null,UUID.randomUUID());
-            field(RoundLoot.class,"world").set(null,world);
+            RoundLoot.state().token=token;
+            RoundLoot.state().floorRound=UUID.randomUUID();
+            RoundLoot.state().world=world;
             var stack=new ItemStack(PixelStrikeItems.C4.get());
             stack.getOrCreateTag().putUUID("pixelstrike:round",token);
             p.getInventory().setItem(9,stack.copy());
@@ -101,7 +94,7 @@ public class TaczIntegration {
             RoundLoot.touch(touch);
             if(!touch.isCanceled()) throw new AssertionError("dropper auto pickup");
             var other=FakePlayerFactory.get(world,new com.mojang.authlib.GameProfile(UUID.randomUUID(),"Other"));
-            ((Map)field(RoundDemo.class,"spawns").get(null)).put(other.getUUID(),null);
+            ((Map)RoundDemo.state().spawns).put(other.getUUID(),null);
             var ally=new net.minecraftforge.event.entity.player.EntityItemPickupEvent(other,drop);
             RoundLoot.touch(ally);
             if(ally.isCanceled()) throw new AssertionError("ally blocked");
@@ -144,11 +137,10 @@ public class TaczIntegration {
             var line=DamageReport.rows(other.getUUID()).getCompound(0);
             if(line.getInt("hits")!=1 || line.getInt("heads")!=1 || line.getInt("hp")!=20) throw new AssertionError(line);
             System.out.println("PIXELSTRIKE_REPORT_PASS");
-            var ctor=Class.forName(RoundDemo.class.getName()+"$Spawn").getDeclaredConstructors()[0];
-            ctor.setAccessible(true);
-            ((Map)field(RoundDemo.class,"spawns").get(null)).put(p.getUUID(),ctor.newInstance(p.position(),0f,0f));
-            ((RoundClock)field(RoundDemo.class,"clock").get(null)).remaining=RoundClock.PLAY;
-            var w=(Wallet)((Map)field(Shop.class,"accounts").get(null)).get(p.getUUID());
+
+            ((Map)RoundDemo.state().spawns).put(p.getUUID(),new SpawnPoints.Spawn(p.position(),0f,0f));
+            ((RoundClock)RoundDemo.state().clock).remaining=RoundClock.PLAY;
+            var w=(Wallet)((Map)Shop.state().accounts).get(p.getUUID());
             Shop.request(p,false,2,"cz75");
             Shop.request(p,false,2,"cz75");
             if(w.cash!=300 || !"tacz:cz75".equals(inv.getItem(1).getOrCreateTag().getString("GunId"))) throw new AssertionError("purchase "+w.cash);
@@ -176,7 +168,7 @@ public class TaczIntegration {
             for(int j=1;j<5;j++) RoundDemo.bot(j,false);
             if(RoundDemo.start(p)!=1) throw new AssertionError("bot start");
             for(int j=0;j<110;j++) RoundDemo.tick();
-            var bots=(Map<?,?>)field(Guards.class,"live").get(null);
+            var bots=(Map<?,?>)Guards.state().live;
             if(bots.size()!=2) throw new AssertionError("bot count");
             var iter=bots.values().iterator();
             var one=(net.minecraft.world.entity.LivingEntity)iter.next();

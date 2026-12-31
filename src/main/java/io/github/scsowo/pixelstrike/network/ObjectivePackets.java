@@ -90,7 +90,7 @@ public final class ObjectivePackets {
     private static void input(Input input, Supplier<NetworkEvent.Context> provider) {
         var ctx = provider.get();
         var player = ctx.getSender();
-        if (player != null) ctx.enqueueWork(() -> Defuse.input(player,input));
+        if (player != null) ctx.enqueueWork(() -> io.github.scsowo.pixelstrike.demo.Rooms.run(player,()->Defuse.input(player,input)));
         ctx.setPacketHandled(true);
     }
 

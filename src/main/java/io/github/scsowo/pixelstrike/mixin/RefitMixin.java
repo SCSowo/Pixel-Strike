@@ -14,6 +14,8 @@ abstract class RefitMixin {
     @Inject(method="lambda$handle$0",at=@At("HEAD"),cancellable=true,require=0)
     private static void pixelstrike$refit(NetworkEvent.Context context,@Coerce Object message,CallbackInfo ci) {
         var player=context.getSender();
-        if(player!=null && RoundDemo.participant(player)) ci.cancel();
+        if(player!=null) try(var binding=io.github.scsowo.pixelstrike.demo.Rooms.bind(player)) {
+            if(RoundDemo.participant(player)) ci.cancel();
+        }
     }
 }

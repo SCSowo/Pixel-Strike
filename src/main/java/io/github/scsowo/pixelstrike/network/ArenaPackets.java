@@ -51,7 +51,7 @@ public final class ArenaPackets {
         c.registerMessage(16,MotionKeys.class,(m,b)->b.writeVarInt(m.token).writeVarInt(m.sequence).writeByte(m.buttons),
                 b->new MotionKeys(b.readVarInt(),b.readVarInt(),b.readUnsignedByte()),(m,s)->{
             var ctx=s.get(); var p=ctx.getSender();
-            if(p!=null) ctx.enqueueWork(()->MatchMovement.keys(p,m));
+            if(p!=null) ctx.enqueueWork(()->io.github.scsowo.pixelstrike.demo.Rooms.run(p,()->MatchMovement.keys(p,m)));
             ctx.setPacketHandled(true);
         },Optional.of(NetworkDirection.PLAY_TO_SERVER));
         c.registerMessage(13,Watch.class,(m,b)->{
@@ -83,7 +83,7 @@ public final class ArenaPackets {
         },b->new GunEdit(b.readInt(),b.readBoolean(),b.readUtf(GunCatalog.MAX_KEY),b.readUtf(2),
                 b.readInt(),b.readInt(),b.isReadable()?b.readInt():null),(m,s)->{
             var ctx=s.get(); var p=ctx.getSender();
-            if(p!=null) ctx.enqueueWork(()->Shop.editGun(p,m));
+            if(p!=null) ctx.enqueueWork(()->io.github.scsowo.pixelstrike.demo.Rooms.run(p,()->Shop.editGun(p,m)));
             ctx.setPacketHandled(true);
         },Optional.of(NetworkDirection.PLAY_TO_SERVER));
         c.registerMessage(7,Request.class,(m,b)->{
@@ -93,7 +93,7 @@ public final class ArenaPackets {
             return new Request(action,b.readInt(),b.readUtf(valueLimit(action)));
         },(m,s)->{
             var ctx=s.get(); var p=ctx.getSender();
-            if(p!=null) ctx.enqueueWork(()->handle(p,m));
+            if(p!=null) ctx.enqueueWork(()->io.github.scsowo.pixelstrike.demo.Rooms.run(p,()->handle(p,m)));
             ctx.setPacketHandled(true);
         },Optional.of(NetworkDirection.PLAY_TO_SERVER));
         c.registerMessage(8,Menu.class,(m,b)->b.writeNbt(m.data),b->new Menu(b.readNbt()),(m,s)->{
@@ -120,7 +120,7 @@ public final class ArenaPackets {
         PixelStrikeNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(()->p),packet);
     }
     public static int open(ServerPlayer p,String msg) {
-        return open(p,msg,false);
+        try(var binding=Rooms.bind(p)) {return open(p,msg,false);}
     }
     // Validate all four legacy regions before showing the import action or changing a map.
     private static CompoundTag legacyZones(ServerPlayer p) {
@@ -182,7 +182,7 @@ public final class ArenaPackets {
         RoundDemo.describeSurrender(p,n);
         if(!showSpawns) {
             n.put("maps",a.playable());
-            StartVote.describe(p,n);
+            Rooms.describe(p,n);
         }
         if(!RoundDemo.participant(p)) MusicKit.selected(p).write(n);
         n.putString("msg",msg);
@@ -234,7 +234,7 @@ public final class ArenaPackets {
         }
         var waiting=new net.minecraft.nbt.ListTag();
         var viewers=new net.minecraft.nbt.ListTag();
-        for(var who:p.serverLevel().players()) if(!RoundDemo.participant(who) && "-".equals(RoundDemo.team(who))) {
+        for(var who:p.serverLevel().players()) if(Rooms.together(p,who) && !RoundDemo.participant(who) && "-".equals(RoundDemo.team(who))) {
             waiting.add(net.minecraft.nbt.StringTag.valueOf(who.getGameProfile().getName()));
             viewers.add(net.minecraft.nbt.NbtUtils.createUUID(who.getUUID()));
         }
@@ -245,6 +245,11 @@ public final class ArenaPackets {
     }
     private static void handle(ServerPlayer p,Request m) {
         if (p.isRemoved()) return;
+        if(Set.of("ready","unready","create","join","vote","roomLeave","roomWatch").contains(m.action)) {
+            Rooms.action(p,m.action.equals("roomLeave")?"leave":m.action.equals("roomWatch")?"watch":m.action,m.slot);
+            Rooms.run(p,()->open(p,"poll"));
+            return;
+        }
         if (m.action.equals("compact1")) { compact.put(p.connection,m.slot & COMPACT_FEATURES); return; }
         if (m.action.equals("csMovement")) {
             if(!movement(p) || !("1".equals(m.value) || "0".equals(m.value))) return;
@@ -278,6 +283,7 @@ public final class ArenaPackets {
             open(p,"poll");
             return;
         }
+        if(Rooms.locked() && !RoundDemo.running() && !m.action.equals("voteStart")) return;
         if (RoundDemo.running()) {
             if (m.action.equals("stop")) {
                 if(!p.hasPermissions(2)) return;
@@ -313,7 +319,8 @@ public final class ArenaPackets {
                 send(p,new Menu(tag)); return;
             }
             case "voteStart" -> {
-                open(p,StartVote.cast(p,m.slot,m.value));
+                Rooms.action(p,"vote",Arena.parseSlot(m.value));
+                open(p,"poll");
                 return;
             }
             case "seat" -> {

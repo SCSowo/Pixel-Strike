@@ -12,33 +12,38 @@ import java.util.*;
 
 final class TeamRadar {
     private record Death(int id,Vec3 pos,boolean attack,boolean witnessed) {}
-    private static final Map<Integer,Death> deaths=new LinkedHashMap<>();
-
-    private static final RadarFrames ctFrames=new RadarFrames(),tFrames=new RadarFrames(),tvFrames=new RadarFrames();
-    private static final Map<ServerGamePacketListenerImpl,Integer> received=new WeakHashMap<>();
-    private static int sequence;
+    static final class State {
+        final Map<Integer,Death> deaths=new LinkedHashMap<>();
+        final RadarFrames ctFrames=new RadarFrames(),tFrames=new RadarFrames(),tvFrames=new RadarFrames();
+        final Map<ServerGamePacketListenerImpl,Integer> received=new WeakHashMap<>();
+        int sequence;
+    }
+    private static final RoomScope.Local<State> LOCAL=new RoomScope.Local<>(State::new);
+    static State state() {return LOCAL.get();}
 
     static void clear() {
-        deaths.clear();
-        received.clear();
-        ctFrames.clear();
-        tFrames.clear();
-        tvFrames.clear();
+        var roomState=state();
+        roomState.deaths.clear();
+        roomState.received.clear();
+        roomState.ctFrames.clear();
+        roomState.tFrames.clear();
+        roomState.tvFrames.clear();
     }
-    static void forget(ServerPlayer p) {received.remove(p.connection);}
+    static void forget(ServerPlayer p) {state().received.remove(p.connection);}
 
     private static void publish(CompoundTag data,List<ServerPlayer> audience,RadarFrames frames) {
+        var roomState=state();
         if(audience.isEmpty()) return;
         if(audience.stream().anyMatch(ArenaPackets::compact))
-            RoundDemo.radarClock(data,frames==tvFrames);
+            RoundDemo.radarClock(data,frames==roomState.tvFrames);
         boolean compact=audience.stream().anyMatch(ArenaPackets::radarDeltas);
-        var diff=compact?frames.advance(data,++sequence,audience.get(0).level().getGameTime()):null;
+        var diff=compact?frames.advance(data,++roomState.sequence,audience.get(0).level().getGameTime()):null;
         if(!compact) frames.clear();
         var full=new ArenaPackets.Radar(data);
         var delta=diff==null?null:new ArenaPackets.Radar(diff);
         for(var p:audience) {
             boolean enabled=ArenaPackets.radarDeltas(p);
-            var old=enabled?received.put(p.connection,sequence):received.remove(p.connection);
+            var old=enabled?roomState.received.put(p.connection,roomState.sequence):roomState.received.remove(p.connection);
             boolean linked=enabled && diff!=null && old!=null && old==diff.getInt("base");
             ArenaPackets.send(p,linked?delta:full);
         }
@@ -49,13 +54,13 @@ final class TeamRadar {
         boolean seen=!victim.isInvisible() && viewers.stream().anyMatch(p->
                 RoundDemo.participant(p) && !RoundDemo.eliminated(p) && p.isAlive() && !p.isSpectator()
                 && RoundDemo.attacker(p)!=attack && visible(p,victim));
-        deaths.put(victim.getId(),new Death(victim.getId(),victim.position(),attack,seen));
+        state().deaths.put(victim.getId(),new Death(victim.getId(),victim.position(),attack,seen));
         return seen;
     }
 
     static ListTag markers(boolean attack,boolean broadcast) {
         var result=new ListTag();
-        for(var death:deaths.values()) {
+        for(var death:state().deaths.values()) {
             boolean enemy=death.attack!=attack;
             if(broadcast || !enemy || death.witnessed) {
                 boolean secondColor=broadcast?death.attack:enemy;
@@ -113,7 +118,7 @@ final class TeamRadar {
         data.putBoolean("planted",DemoC4.isActive());
         if(DemoC4.isActive()) add(dots,-1,DemoC4.center(),2);
         data.put("dots",dots);
-        publish(data,audience,tvFrames);
+        publish(data,audience,state().tvFrames);
     }
 
     static void send(CompoundTag arena,List<ServerPlayer> audience,List<ServerPlayer> alive,
@@ -134,7 +139,7 @@ final class TeamRadar {
                 if (ally || (!other.isInvisible() && viewers.stream().anyMatch(v -> visible(v,other))))
                     add(dots,other.getId(),other.position(),ally ? 0 : 1);
             }
-            for(var id:Guards.ids) if(Guards.alive(id)) {
+            for(var id:Guards.state().ids) if(Guards.alive(id)) {
                 var bot=Guards.body(id);
                 boolean ally=teams.get(id)==t;
                 if(t && ally && bot instanceof Guards.Guard g && RoundLoot.current(g.pack)) carrier=g.getId();
@@ -160,7 +165,7 @@ final class TeamRadar {
             data.putIntArray("loot",loot);
             data.putBoolean("locked",viewers.stream().noneMatch(p->RoundDemo.canTakeLoot(p,true)));
             data.putBoolean("equipmentOnly",RoundDemo.resultPhase());
-            publish(data,recipients,t?tFrames:ctFrames);
+            publish(data,recipients,t?state().tFrames:state().ctFrames);
         }
     }
 }

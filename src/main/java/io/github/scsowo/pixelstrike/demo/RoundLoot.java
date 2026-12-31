@@ -106,20 +106,26 @@ public final class RoundLoot {
     }
     private static final String TOKEN="pixelstrike:round", RETURN="pixelstrike:return", MANUAL="pixelstrike:manual";
     private record Death(Map<Integer,ItemStack> slots,DropRules.Selection choice) {}
-    private static final Map<UUID,Death> deaths=new HashMap<>();
-    private static final Map<ItemEntity,Vec3> moving=new HashMap<>();
+    static final class State {
+        final Map<UUID,Death> deaths=new HashMap<>();
+        final Map<ItemEntity,Vec3> moving=new HashMap<>();
+        UUID floorRound,token,initialHolder;
+        ItemEntity picking;
+        ServerLevel world;
+        long giveNoticeAt;
+        ItemStack pending=ItemStack.EMPTY;
+    }
+    private static final RoomScope.Local<State> LOCAL=new RoomScope.Local<>(State::new);
+    static State state() {return LOCAL.get();}
+
     private static final String DROPPER="pixelstrike:dropper";
     private static final String FLOOR="pixelstrike:floor_round";
-    private static UUID floorRound,token,initialHolder;
-    private static ItemEntity picking;
-    private static ServerLevel world;
-    private static long giveNoticeAt;
 
     public static boolean temporary(ItemStack s) {
         return s.is(PixelStrikeItems.C4.get()) && s.hasTag() && s.getTag().hasUUID(TOKEN);
     }
     public static boolean current(ItemStack s) {
-        return token!=null && temporary(s) && token.equals(s.getTag().getUUID(TOKEN));
+        return state().token!=null && temporary(s) && state().token.equals(s.getTag().getUUID(TOKEN));
     }
     private static int slot(ServerPlayer p) {
         var inv=p.getInventory();
@@ -129,64 +135,66 @@ public final class RoundLoot {
     public static boolean carries(ServerPlayer p) { return slot(p)>=0; }
 
     static ItemEntity onFloor() {
-        for(var e:moving.keySet()) if(e.isAlive() && current(e.getItem())) return e;
+        for(var e:state().moving.keySet()) if(e.isAlive() && current(e.getItem())) return e;
         return null;
     }
     static ItemEntity upgrade(Guards.Guard bot) {
         ItemEntity best=null;
         double score=0;
-        for(var e:moving.keySet()) {
+        for(var e:state().moving.keySet()) {
             double value=bot.upgradeScore(e);
             if(value>score && bot.hasLineOfSight(e)) {best=e;score=value;}
         }
         return best;
     }
     static void dropGun(net.minecraft.world.entity.LivingEntity bot,ItemStack gun) {
-        if(world==null || gun.isEmpty() || !gun(gun)) return;
-        var item=new ItemEntity(world,bot.getX(),bot.getY()+.6,bot.getZ(),gun.copy());
-        item.getPersistentData().putUUID(FLOOR,floorRound);
+        var roomState=state();
+        if(roomState.world==null || gun.isEmpty() || !gun(gun)) return;
+        var item=new ItemEntity(roomState.world,bot.getX(),bot.getY()+.6,bot.getZ(),gun.copy());
+        item.getPersistentData().putUUID(FLOOR,roomState.floorRound);
         item.getPersistentData().putBoolean(MANUAL,true);
         item.setNeverPickUp();
-        world.addFreshEntity(item);
+        roomState.world.addFreshEntity(item);
     }
     static void dropBot(net.minecraft.world.entity.LivingEntity g,ItemStack pack) {
-        var item=new ItemEntity(world,g.getX(),g.getY()+.4,g.getZ(),pack);
+        var item=new ItemEntity(state().world,g.getX(),g.getY()+.4,g.getZ(),pack);
         item.setNoPickUpDelay();
         item.setInvulnerable(true);
         item.setUnlimitedLifetime();
-        item.getPersistentData().putUUID(FLOOR,floorRound);
+        item.getPersistentData().putUUID(FLOOR,state().floorRound);
         item.getPersistentData().putLong("pixelstrike:safe",g.blockPosition().asLong());
-        if(world.addFreshEntity(item)) dropped(g.getName().getString());
+        if(state().world.addFreshEntity(item)) dropped(g.getName().getString());
     }
-    private static ItemStack pending=ItemStack.EMPTY;
     static void issuePending(ServerPlayer p) {
-        if(!RoundDemo.attacker(p) || !current(pending)) return;
-        var stack=pending;
-        pending=ItemStack.EMPTY;
+        var roomState=state();
+        if(!RoundDemo.attacker(p) || !current(roomState.pending)) return;
+        var stack=roomState.pending;
+        roomState.pending=ItemStack.EMPTY;
         if(p.getInventory().add(stack)) {
-            initialHolder=p.getUUID();
+            roomState.initialHolder=p.getUUID();
             arrange(p);
         }
         else spawn(p,stack);
     }
 
     static void start(ServerLevel level) {
+        var roomState=state();
         consume();
         clearFloor();
-        floorRound=UUID.randomUUID();
-        world=level;
-        giveNoticeAt=world.getGameTime()+RoundClock.PREP+26;
-        var attackers=new ArrayList<>(world.players().stream().filter(RoundDemo::attacker).toList());
+        roomState.floorRound=UUID.randomUUID();
+        roomState.world=level;
+        roomState.giveNoticeAt=roomState.world.getGameTime()+RoundClock.PREP+26;
+        var attackers=new ArrayList<>(roomState.world.players().stream().filter(RoundDemo::attacker).toList());
 
-        token=UUID.randomUUID();
+        roomState.token=UUID.randomUUID();
         var stack=new ItemStack(PixelStrikeItems.C4.get());
-        stack.getOrCreateTag().putUUID(TOKEN,token);
-        if(attackers.isEmpty()) { if(!Guards.issue(stack)) pending=stack; return; }
+        stack.getOrCreateTag().putUUID(TOKEN,roomState.token);
+        if(attackers.isEmpty()) { if(!Guards.issue(stack)) roomState.pending=stack; return; }
         Collections.shuffle(attackers);
         for (var p:attackers) {
             if(p.getInventory().getFreeSlot()<0) continue;
             if (p.getInventory().add(stack)) {
-                initialHolder=p.getUUID();
+                roomState.initialHolder=p.getUUID();
                 arrange(p);
                 return;
             }
@@ -206,25 +214,26 @@ public final class RoundLoot {
         if (Shop.stale(cursor) || temporary(cursor) && !current(cursor)) p.containerMenu.setCarried(ItemStack.EMPTY);
     }
     static void consume() {
-        pending=ItemStack.EMPTY;
-        initialHolder=null;
-        token=null;
-        if(world!=null) for(var p:world.players()) purge(p);
-        for(var item:moving.keySet()) if(temporary(item.getItem())) item.discard();
+        var roomState=state();
+        roomState.pending=ItemStack.EMPTY;
+        roomState.initialHolder=null;
+        roomState.token=null;
+        if(roomState.world!=null) for(var p:roomState.world.players()) purge(p);
+        for(var item:roomState.moving.keySet()) if(temporary(item.getItem())) item.discard();
     }
     static void purgeShop() {
-        for (var e:moving.keySet()) if (Shop.stale(e.getItem())) e.discard();
+        for (var e:state().moving.keySet()) if (Shop.stale(e.getItem())) e.discard();
     }
     private static void clearFloor() {
-        floorRound=null;
-        for (var item:moving.keySet()) if (item.isAlive()) item.discard();
-        moving.clear();
+        state().floorRound=null;
+        for (var item:state().moving.keySet()) if (item.isAlive()) item.discard();
+        state().moving.clear();
     }
     static void clear() {
         consume();
         clearFloor();
-        deaths.clear();
-        world=null;
+        state().deaths.clear();
+        state().world=null;
     }
 
     private static Component ui(String key,Object... args) {
@@ -238,12 +247,12 @@ public final class RoundLoot {
                 io.github.scsowo.pixelstrike.network.ObjectivePackets.Team.T,null).send(p);
     }
     private static void dropped(String name) {
-        for (var teammate:world.players()) if (RoundDemo.attacker(teammate))
+        for (var teammate:state().world.players()) if (RoundDemo.attacker(teammate))
             notifyBomb(teammate,ui("drop",name),false);
     }
 
     private static void launch(ServerPlayer p,ItemEntity e) {
-        e.getPersistentData().putUUID(FLOOR,floorRound);
+        e.getPersistentData().putUUID(FLOOR,state().floorRound);
         boolean bomb=current(e.getItem());
         if(bomb) {
             e.setNoPickUpDelay();
@@ -259,27 +268,27 @@ public final class RoundLoot {
                 .add((p.getRandom().nextDouble()-.5)*.22,.19,(p.getRandom().nextDouble()-.5)*.22);
         e.setDeltaMovement(motion);
         e.hasImpulse=true;
-        moving.put(e,motion);
+        state().moving.put(e,motion);
     }
 
     static boolean displace(ServerPlayer p,ItemStack old) {
-        var e=new ItemEntity(world,p.getX(),p.getY()+.75,p.getZ(),old.copy());
+        var e=new ItemEntity(state().world,p.getX(),p.getY()+.75,p.getZ(),old.copy());
         launch(p,e);
-        if(world.addFreshEntity(e)) return true;
-        moving.remove(e);
+        if(state().world.addFreshEntity(e)) return true;
+        state().moving.remove(e);
         return false;
     }
     private static void spawn(ServerPlayer p,ItemStack s) {
-        var e=new ItemEntity(world,p.getX(),p.getY()+.75,p.getZ(),s);
+        var e=new ItemEntity(state().world,p.getX(),p.getY()+.75,p.getZ(),s);
         launch(p,e);
-        if(!world.addFreshEntity(e)) {
-            moving.remove(e);
+        if(!state().world.addFreshEntity(e)) {
+            state().moving.remove(e);
             if (!p.getInventory().add(s)) store(p,-1,s);
         }
     }
 
     public static void disconnect(ServerPlayer p) {
-        if(world==null) return;
+        if(state().world==null) return;
         if(current(p.containerMenu.getCarried())) {
             var held=p.containerMenu.getCarried();
             p.containerMenu.setCarried(ItemStack.EMPTY);
@@ -288,16 +297,16 @@ public final class RoundLoot {
         int i=slot(p);
         if(i<0) return;
         var s=p.getInventory().removeItemNoUpdate(i);
-        if(p.serverLevel()==world) spawn(p,s);
+        if(p.serverLevel()==state().world) spawn(p,s);
         else {
-            var ally=world.players().stream().filter(a->a!=p && RoundDemo.attacker(a) && RoundDemo.inPlay(a)).findFirst();
+            var ally=state().world.players().stream().filter(a->a!=p && RoundDemo.attacker(a) && RoundDemo.inPlay(a)).findFirst();
             if(ally.isPresent()) spawn(ally.get(),s);
         }
     }
 
     // Before vanilla empties the inventory, remember which slots were selected. No items move here.
     public static void snapshot(ServerPlayer p) {
-        if (world!=p.serverLevel() || !RoundDemo.inPlay(p)) return;
+        if (state().world!=p.serverLevel() || !RoundDemo.inPlay(p)) return;
         var inv=p.getInventory();
         var guns=new ArrayList<Integer>();
         var tools=new ArrayList<Integer>();
@@ -309,44 +318,46 @@ public final class RoundLoot {
             if(gun(s)) { if(Shop.sidearm(s)) guns.add(i); else guns.add(0,i); }
             else if(s.is(UTILITY)) tools.add(i);
         }
-        deaths.put(p.getUUID(),new Death(slots,DropRules.select(guns,tools,inv.selected,40,p.getRandom()::nextInt)));
+        state().deaths.put(p.getUUID(),new Death(slots,DropRules.select(guns,tools,inv.selected,40,p.getRandom()::nextInt)));
     }
 
     @SubscribeEvent(priority=EventPriority.LOWEST)
     public static void loot(LivingDropsEvent event) {
-        if(!(event.getEntity() instanceof ServerPlayer p)) return;
-        var death=deaths.remove(p.getUUID());
-        if(death==null || world!=p.serverLevel()) return;
-        var drops=event.getDrops();
-        var approved=new ArrayList<ItemEntity>();
-        for(var entry:death.slots.entrySet()) {
-            int i=entry.getKey();
-            var stack=entry.getValue();
-            boolean bomb=current(stack);
-            int count=bomb || stack.is(Items.SHEARS) || i==death.choice.gun() || i==death.choice.utility() ? 1 : 0;
-            var kept=p.getInventory().getItem(i);
-            if (ItemStack.matches(kept,stack)) {
-                if(count==0 && Shop.issued(stack)) p.getInventory().removeItemNoUpdate(i);
-                if(count>0) {
-                    var item=p.getInventory().removeItem(i,1);
-                    approved.add(new ItemEntity(world,p.getX(),p.getY()+.75,p.getZ(),item));
+        try(var roomBinding=Rooms.bind(event.getEntity())) {
+            if(!(event.getEntity() instanceof ServerPlayer p)) return;
+            var death=state().deaths.remove(p.getUUID());
+            if(death==null || state().world!=p.serverLevel()) return;
+            var drops=event.getDrops();
+            var approved=new ArrayList<ItemEntity>();
+            for(var entry:death.slots.entrySet()) {
+                int i=entry.getKey();
+                var stack=entry.getValue();
+                boolean bomb=current(stack);
+                int count=bomb || stack.is(Items.SHEARS) || i==death.choice.gun() || i==death.choice.utility() ? 1 : 0;
+                var kept=p.getInventory().getItem(i);
+                if (ItemStack.matches(kept,stack)) {
+                    if(count==0 && Shop.issued(stack)) p.getInventory().removeItemNoUpdate(i);
+                    if(count>0) {
+                        var item=p.getInventory().removeItem(i,1);
+                        approved.add(new ItemEntity(state().world,p.getX(),p.getY()+.75,p.getZ(),item));
+                    }
+                    continue;
                 }
-                continue;
+                var it=drops.iterator();
+                while(it.hasNext()) {
+                    var entity=it.next();
+                    if(!ItemStack.matches(entity.getItem(),stack)) continue;
+                    it.remove();
+                    var actual=entity.getItem();
+                    if(count>0) approved.add(new ItemEntity(state().world,p.getX(),p.getY()+.75,p.getZ(),actual.split(1)));
+                    if(!actual.isEmpty() && !Shop.issued(actual)) store(p,i,actual);
+                    break;
+                }
             }
-            var it=drops.iterator();
-            while(it.hasNext()) {
-                var entity=it.next();
-                if(!ItemStack.matches(entity.getItem(),stack)) continue;
-                it.remove();
-                var actual=entity.getItem();
-                if(count>0) approved.add(new ItemEntity(world,p.getX(),p.getY()+.75,p.getZ(),actual.split(1)));
-                if(!actual.isEmpty() && !Shop.issued(actual)) store(p,i,actual);
-                break;
+            for (var e:approved) {
+                launch(p,e);
+                drops.add(e);
             }
-        }
-        for (var e:approved) {
-            launch(p,e);
-            drops.add(e);
         }
     }
 
@@ -448,19 +459,21 @@ public final class RoundLoot {
 
     @SubscribeEvent(priority=EventPriority.LOWEST)
     public static void toss(ItemTossEvent event) {
-        if(!(event.getPlayer() instanceof ServerPlayer p) || world!=p.serverLevel() ||
-                !RoundDemo.participant(p)) return;
-        var item=event.getEntity();
-        if (RoundDemo.paused() && p.getInventory().getFreeSlot()>=0) {
-            p.getInventory().setItem(p.getInventory().getFreeSlot(),item.getItem());
-            event.setCanceled(true);
-            return;
+        try(var roomBinding=Rooms.bind(event.getPlayer())) {
+            if(!(event.getPlayer() instanceof ServerPlayer p) || state().world!=p.serverLevel() ||
+                    !RoundDemo.participant(p)) return;
+            var item=event.getEntity();
+            if (RoundDemo.paused() && p.getInventory().getFreeSlot()>=0) {
+                p.getInventory().setItem(p.getInventory().getFreeSlot(),item.getItem());
+                event.setCanceled(true);
+                return;
+            }
+            if(temporary(item.getItem()) && !current(item.getItem())) return;
+            MatchSupply.tick(item.getItem());
+            if (current(item.getItem())) item.getPersistentData().putUUID(DROPPER,p.getUUID());
+            BehaviorLog.event(p,"drop",BehaviorLog.item(item.getItem()));
+            launch(p,item);
         }
-        if(temporary(item.getItem()) && !current(item.getItem())) return;
-        MatchSupply.tick(item.getItem());
-        if (current(item.getItem())) item.getPersistentData().putUUID(DROPPER,p.getUUID());
-        BehaviorLog.event(p,"drop",BehaviorLog.item(item.getItem()));
-        launch(p,item);
     }
 
     private static boolean blockedKit(ServerPlayer p,ItemStack stack) {
@@ -472,44 +485,49 @@ public final class RoundLoot {
     }
     @SubscribeEvent(priority=EventPriority.HIGHEST)
     public static void touch(EntityItemPickupEvent e) {
-        if(!(e.getEntity() instanceof ServerPlayer p)) return;
-        ItemEntity item=e.getItem();
-        if(blockedKit(p,item.getItem()) || RoundDemo.participant(p) && CompetitiveGuns.retired(item.getItem())) {
-            e.setCanceled(true);
-            return;
-        }
-        if(RoundDemo.participant(p) && !item.getPersistentData().hasUUID(FLOOR) && !current(item.getItem())) {
-            e.setCanceled(true); return;
-        }
-        if (Shop.stale(item.getItem()) || RoundDemo.paused() && RoundDemo.participant(p)) { e.setCanceled(true); return; }
-        if(temporary(item.getItem())) {
-            var data=item.getPersistentData();
-            if(picking!=item && data.hasUUID(DROPPER) && data.getUUID(DROPPER).equals(p.getUUID())) {
+        try(var roomBinding=Rooms.bind(e.getEntity())) {
+            if(!(e.getEntity() instanceof ServerPlayer p)) return;
+            ItemEntity item=e.getItem();
+            if(blockedKit(p,item.getItem()) || RoundDemo.participant(p) && CompetitiveGuns.retired(item.getItem())) {
                 e.setCanceled(true);
                 return;
             }
-            if(!current(item.getItem()) || !DropRules.autoPickup(RoundDemo.inPlay(p) && !RoundDemo.resultPhase() && p.isAlive()
-                    && !p.isSpectator() && p.getInventory().getFreeSlot()>=0,RoundDemo.attacker(p),
-                    carries(p),DemoC4.isActive())) e.setCanceled(true);
-        } else if(item.getPersistentData().getBoolean(MANUAL) && picking!=item) e.setCanceled(true);
+            if(RoundDemo.participant(p) && !item.getPersistentData().hasUUID(FLOOR) && !current(item.getItem())) {
+                e.setCanceled(true); return;
+            }
+            if (Shop.stale(item.getItem()) || RoundDemo.paused() && RoundDemo.participant(p)) { e.setCanceled(true); return; }
+            if(temporary(item.getItem())) {
+                var data=item.getPersistentData();
+                if(state().picking!=item && data.hasUUID(DROPPER) && data.getUUID(DROPPER).equals(p.getUUID())) {
+                    e.setCanceled(true);
+                    return;
+                }
+                if(!current(item.getItem()) || !DropRules.autoPickup(RoundDemo.inPlay(p) && !RoundDemo.resultPhase() && p.isAlive()
+                        && !p.isSpectator() && p.getInventory().getFreeSlot()>=0,RoundDemo.attacker(p),
+                        carries(p),DemoC4.isActive())) e.setCanceled(true);
+            } else if(item.getPersistentData().getBoolean(MANUAL) && state().picking!=item) e.setCanceled(true);
+        }
     }
     @SubscribeEvent
     public static void picked(PlayerEvent.ItemPickupEvent e) {
-        if(e.getEntity() instanceof ServerPlayer p && !e.getStack().isEmpty()) BehaviorLog.event(p,"pickup",BehaviorLog.item(e.getStack()));
-        if(e.getEntity() instanceof ServerPlayer p && RoundDemo.participant(p)) arrange(p);
-        if(e.getEntity() instanceof ServerPlayer p && current(e.getStack()))
-            recovered(p,p.getGameProfile().getName());
+        try(var roomBinding=Rooms.bind(e.getEntity())) {
+            if(e.getEntity() instanceof ServerPlayer p && !e.getStack().isEmpty()) BehaviorLog.event(p,"pickup",BehaviorLog.item(e.getStack()));
+            if(e.getEntity() instanceof ServerPlayer p && RoundDemo.participant(p)) arrange(p);
+            if(e.getEntity() instanceof ServerPlayer p && current(e.getStack()))
+                recovered(p,p.getGameProfile().getName());
+        }
     }
 
     static void recovered(ServerPlayer holder,String name) {
-        for(var teammate:world.players()) if(RoundDemo.attacker(teammate))
+        for(var teammate:state().world.players()) if(RoundDemo.attacker(teammate))
             notifyBomb(teammate,teammate==holder?ui("got"):ui("pickup_team",name),teammate==holder);
     }
 
     public static void pickup(ServerPlayer p,int id) {
-        if(world!=p.serverLevel() || p.isUsingItem() || p.containerMenu!=p.inventoryMenu ||
-                !(world.getEntity(id) instanceof ItemEntity item) || !item.isAlive()
-                || !moving.containsKey(item)) return;
+        var roomState=state();
+        if(roomState.world!=p.serverLevel() || p.isUsingItem() || p.containerMenu!=p.inventoryMenu ||
+                !(roomState.world.getEntity(id) instanceof ItemEntity item) || !item.isAlive()
+                || !roomState.moving.containsKey(item)) return;
         boolean bomb=current(item.getItem());
         if(bomb) {
             if(!RoundDemo.attacker(p) || DemoC4.isActive() || carries(p)) return;
@@ -519,24 +537,25 @@ public final class RoundLoot {
         Vec3 eye=p.getEyePosition();
         var box=item.getBoundingBox().inflate(.24);
         var hit=box.clip(eye,eye.add(p.getLookAngle().scale(3.5)));
-        if(hit.isEmpty() || world.clip(new ClipContext(eye,hit.get(),ClipContext.Block.COLLIDER,
+        if(hit.isEmpty() || roomState.world.clip(new ClipContext(eye,hit.get(),ClipContext.Block.COLLIDER,
                 ClipContext.Fluid.NONE,p)).getType()!=HitResult.Type.MISS) return;
         if(gun(item.getItem())) {
             swapGun(p,item);
             return;
         }
         if(p.getInventory().getFreeSlot()<0 && p.getInventory().getSlotWithRemainingSpace(item.getItem())<0) return;
-        picking=item;
+        roomState.picking=item;
         try {
             item.setNoPickUpDelay();
             item.playerTouch(p);
         } finally {
-            picking=null;
+            roomState.picking=null;
             if(!bomb && item.isAlive()) item.setNeverPickUp();
         }
     }
 
     private static void swapGun(ServerPlayer p,ItemEntity target) {
+        var roomState=state();
         var incoming=target.getItem();
         if(incoming.getCount()!=1) return;
         var inv=p.getInventory();
@@ -546,16 +565,16 @@ public final class RoundLoot {
         var old=inv.getItem(slot);
         if(!old.isEmpty()) {
             // Spawn a fresh entity so another player's stale pickup packet cannot swap back.
-            var replacement=new ItemEntity(world,target.getX(),target.getY(),target.getZ(),old.copy());
+            var replacement=new ItemEntity(roomState.world,target.getX(),target.getY(),target.getZ(),old.copy());
             launch(p,replacement);
-            if(!world.addFreshEntity(replacement)) {
-                moving.remove(replacement);
+            if(!roomState.world.addFreshEntity(replacement)) {
+                roomState.moving.remove(replacement);
                 return;
             }
         }
         BehaviorLog.event(p,"pickup",BehaviorLog.item(incoming));
         inv.setItem(slot,incoming.copy());
-        moving.remove(target);
+        roomState.moving.remove(target);
         p.take(target,1);
         target.discard();
         inv.setChanged();
@@ -566,19 +585,21 @@ public final class RoundLoot {
     // A chunk may unload between the toss and the end of the match.
     @SubscribeEvent
     public static void rejoin(net.minecraftforge.event.entity.EntityJoinLevelEvent event) {
-        if(event.getLevel().isClientSide() || !(event.getEntity() instanceof ItemEntity item)) return;
-        Shop.used(item.getItem());
-        var data=item.getPersistentData();
-        if (data.hasUUID(FLOOR) && !data.getUUID(FLOOR).equals(floorRound)) {
-            event.setCanceled(true);
-            return;
-        }
-        if(Shop.stale(item.getItem()) || temporary(item.getItem()) && !current(item.getItem())) { event.setCanceled(true); return; }
-        if(item.getPersistentData().getBoolean(MANUAL) || current(item.getItem())) {
-            if(event.getLevel()==world) moving.put(item,item.getDeltaMovement());
-            else {
-                item.getPersistentData().remove(MANUAL);
-                item.setNoPickUpDelay();
+        try(var roomBinding=Rooms.bind(event.getEntity())) {
+            if(event.getLevel().isClientSide() || !(event.getEntity() instanceof ItemEntity item)) return;
+            Shop.used(item.getItem());
+            var data=item.getPersistentData();
+            if (data.hasUUID(FLOOR) && !data.getUUID(FLOOR).equals(state().floorRound)) {
+                event.setCanceled(true);
+                return;
+            }
+            if(Shop.stale(item.getItem()) || temporary(item.getItem()) && !current(item.getItem())) { event.setCanceled(true); return; }
+            if(item.getPersistentData().getBoolean(MANUAL) || current(item.getItem())) {
+                if(event.getLevel()==state().world) state().moving.put(item,item.getDeltaMovement());
+                else {
+                    item.getPersistentData().remove(MANUAL);
+                    item.setNoPickUpDelay();
+                }
             }
         }
     }
@@ -589,8 +610,8 @@ public final class RoundLoot {
 
     // Only tracked match equipment responds. Block cover stops the impulse.
     public static void impulse(ServerLevel level,Vec3 origin,double radius,double strength) {
-        if(world!=level || !(radius>0 && strength>0) || RoundDemo.paused()) return;
-        for(var item:moving.keySet()) {
+        if(state().world!=level || !(radius>0 && strength>0) || RoundDemo.paused()) return;
+        for(var item:state().moving.keySet()) {
             if(!item.isAlive() || !physical(item.getItem())) continue;
             var to=item.position().add(0,.12,0);
             var delta=to.subtract(origin);
@@ -606,22 +627,23 @@ public final class RoundLoot {
     }
 
     public static int[] manualIds() {
-        return moving.keySet().stream().filter(e -> e.isAlive() && !temporary(e.getItem()))
+        return state().moving.keySet().stream().filter(e -> e.isAlive() && !temporary(e.getItem()))
                 .mapToInt(ItemEntity::getId).toArray();
     }
     public static void tick() {
-        deaths.clear();
-        if(RoundDemo.paused()) { giveNoticeAt++; return; }
-        if(initialHolder!=null && world!=null && world.getGameTime()%10==0) {
-            var p=world.getServer().getPlayerList().getPlayer(initialHolder);
+        var roomState=state();
+        roomState.deaths.clear();
+        if(RoundDemo.paused()) { roomState.giveNoticeAt++; return; }
+        if(roomState.initialHolder!=null && roomState.world!=null && roomState.world.getGameTime()%10==0) {
+            var p=roomState.world.getServer().getPlayerList().getPlayer(roomState.initialHolder);
             // A fast win can precede this delayed spawn hint. Keep the MVP card visible.
-            if(RoundDemo.resultPhase() || p==null || !carries(p)) initialHolder=null;
-            else if(RoundDemo.inPlay(p) && world.getGameTime()>=giveNoticeAt) {
+            if(RoundDemo.resultPhase() || p==null || !carries(p)) roomState.initialHolder=null;
+            else if(RoundDemo.inPlay(p) && roomState.world.getGameTime()>=roomState.giveNoticeAt) {
                 notifyBomb(p,ui("have"),true);
-                initialHolder=null;
+                roomState.initialHolder=null;
             }
         }
-        var iter=moving.entrySet().iterator();
+        var iter=roomState.moving.entrySet().iterator();
         while(iter.hasNext()) {
             var entry=iter.next();
             var e=entry.getKey();
@@ -629,17 +651,17 @@ public final class RoundLoot {
             var data=e.getPersistentData();
             if(current(e.getItem())) {
                 var pos=e.blockPosition();
-                if(data.contains("pixelstrike:safe") && (!RoundDemo.arenaGlass(world,pos) || pos.getY()<=world.getMinBuildHeight())) {
+                if(data.contains("pixelstrike:safe") && (!RoundDemo.arenaGlass(roomState.world,pos) || pos.getY()<=roomState.world.getMinBuildHeight())) {
                     var safe=net.minecraft.core.BlockPos.of(data.getLong("pixelstrike:safe"));
                     e.teleportTo(safe.getX()+.5,safe.getY()+.1,safe.getZ()+.5);
                     e.setDeltaMovement(Vec3.ZERO);
                     e.hasImpulse=true;
-                } else if(e.onGround() && world.getBlockState(pos.below()).isSolid())
+                } else if(e.onGround() && roomState.world.getBlockState(pos.below()).isSolid())
                     data.putLong("pixelstrike:safe",pos.asLong());
             }
             if(data.hasUUID(DROPPER)) {
-                var owner=world.getServer().getPlayerList().getPlayer(data.getUUID(DROPPER));
-                if(owner==null || owner.serverLevel()!=world || !owner.isAlive()
+                var owner=roomState.world.getServer().getPlayerList().getPlayer(data.getUUID(DROPPER));
+                if(owner==null || owner.serverLevel()!=roomState.world || !owner.isAlive()
                         || (e.tickCount>=10 && !owner.getBoundingBox().inflate(1.1,2,1.1).intersects(e.getBoundingBox())))
                     data.remove(DROPPER);
             }

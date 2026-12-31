@@ -12,13 +12,18 @@ import java.util.*;
 
 public final class BehaviorLog {
     private static final String KEY="pixelstrike:record_v1";
-    private static final Map<UUID,Integer> ids=new HashMap<>();
+    static final class State {
+        final Map<UUID,Integer> ids=new HashMap<>();
+        TraceFile file;
+        int number,round,slot;
+        long origin;
+        String match;
+        boolean active,solo,failed;
+    }
+    private static final RoomScope.Local<State> LOCAL=new RoomScope.Local<>(State::new);
+    static State state() {return LOCAL.get();}
+
     private static final List<TraceFile> closing=new ArrayList<>();
-    private static TraceFile file;
-    private static int number,round,slot;
-    private static long origin;
-    private static String match;
-    private static boolean active,solo,failed;
     private static final String HELP="仅本人可开启。记录本服对局中的位置、视角、移动、装备、可见目标和事件，供服主分析及训练人机。文件留在服务端，关闭后保留已有数据。";
     private static boolean opted(ServerPlayer p) {
         return p.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG).getBoolean(KEY);
@@ -29,37 +34,39 @@ public final class BehaviorLog {
             var saved=root.getCompound(Player.PERSISTED_NBT_TAG);
             saved.putBoolean(KEY,action.equals("on"));
             root.put(Player.PERSISTED_NBT_TAG,saved);
-            if(!opted(p)) ids.remove(p.getUUID());
+            if(!opted(p)) state().ids.remove(p.getUUID());
         }
-        String msg=opted(p) ? (failed?"本场记录写入失败，请联系服主。":
+        String msg=opted(p) ? (state().failed?"本场记录写入失败，请联系服主。":
             "已开启，参赛时自动记录。输入 /psrecord off 停止。"):"已关闭。输入 /psrecord on 同意并开启。";
         p.sendSystemMessage(net.minecraft.network.chat.Component.literal(HELP+"\n"+msg));
         return 1;
     }
     static void start(ServerLevel w,int selected,boolean test) {
+        var roomState=state();
         finish();
-        match=UUID.randomUUID().toString();
-        slot=selected;solo=test;number=0;origin=w.getGameTime();failed=false;
+        roomState.match=UUID.randomUUID().toString();
+        roomState.slot=selected;roomState.solo=test;roomState.number=0;roomState.origin=w.getGameTime();roomState.failed=false;
     }
-    static void begin(int n) {round=n;active=!failed;}
+    static void begin(int n) {state().round=n;state().active=!state().failed;}
     private static boolean eligible(ServerPlayer p) {
-        return active && !failed && !RoundDemo.paused() && RoundDemo.participant(p) && !p.isSpectator()
+        return state().active && !state().failed && !RoundDemo.paused() && RoundDemo.participant(p) && !p.isSpectator()
                 && !RoundDemo.eliminated(p) && opted(p);
     }
     private static JsonObject row(ServerPlayer p,String type) {
-        if(file==null) {
+        var roomState=state();
+        if(roomState.file==null) {
             var dir=p.getServer().getWorldPath(LevelResource.ROOT).resolve("pixelstrike/records");
-            file=new TraceFile(dir.resolve(match+".jsonl.gz"));
+            roomState.file=new TraceFile(dir.resolve(roomState.match+".jsonl.gz"));
             var header=new JsonObject();
             header.addProperty("type","header");header.addProperty("version",1);
-            header.addProperty("slot",slot);header.addProperty("solo",solo);
-            file.offer(header.toString());
+            header.addProperty("slot",roomState.slot);header.addProperty("solo",roomState.solo);
+            roomState.file.offer(header.toString());
         }
         var j=new JsonObject();
-        j.addProperty("type",type);j.addProperty("tick",p.serverLevel().getGameTime()-origin);
-        j.addProperty("round",round);
-        j.addProperty("player",ids.computeIfAbsent(p.getUUID(),k->++number));
-        j.addProperty("team",solo?"solo":RoundDemo.team(p));
+        j.addProperty("type",type);j.addProperty("tick",p.serverLevel().getGameTime()-roomState.origin);
+        j.addProperty("round",roomState.round);
+        j.addProperty("player",roomState.ids.computeIfAbsent(p.getUUID(),k->++roomState.number));
+        j.addProperty("team",roomState.solo?"solo":RoundDemo.team(p));
         return j;
     }
     static String item(ItemStack s) {
@@ -71,7 +78,7 @@ public final class BehaviorLog {
         if(p==null || !eligible(p)) return;
         var j=row(p,type);
         j.addProperty("value",value);
-        file.offer(j.toString());
+        state().file.offer(j.toString());
     }
     private static double trim(double x) {return Math.round(x*1000)/1000.0;}
     private static JsonArray vector(Vec3 v) {
@@ -83,12 +90,12 @@ public final class BehaviorLog {
         var target=new JsonObject();
         target.addProperty("ally",ally);
         target.addProperty("bot",other instanceof Guards.Guard);
-        target.addProperty("id",ids.computeIfAbsent(other.getUUID(),k->++number));
+        target.addProperty("id",state().ids.computeIfAbsent(other.getUUID(),k->++state().number));
         target.add("relative",vector(other.position().subtract(p.position())));
         seen.add(target);
     }
     static void sample(ServerLevel w,RoundClock clock) {
-        if(!active || failed || RoundDemo.paused()) return;
+        if(!state().active || state().failed || RoundDemo.paused()) return;
         for(var p:w.players()) {
             if(!eligible(p) || !p.isAlive() || p.getCamera()!=p) continue;
             var j=row(p,"frame");
@@ -115,26 +122,28 @@ public final class BehaviorLog {
             boolean t=RoundDemo.attacker(p);
             for(var other:w.players()) if(eligible(other) && other.getCamera()==other)
                 observe(p,other,t==RoundDemo.attacker(other),seen);
-            for(var id:Guards.ids) if(Guards.body(id) instanceof Guards.Guard g) observe(p,g,g.t==t,seen);
+            for(var id:Guards.state().ids) if(Guards.body(id) instanceof Guards.Guard g) observe(p,g,g.t==t,seen);
             j.add("seen",seen);
-            file.offer(j.toString());
+            state().file.offer(j.toString());
         }
     }
     static void result(RoundClock clock,ServerLevel w) {
-        if(active && file!=null) {
-            var j=new JsonObject();j.addProperty("type","result");j.addProperty("round",round);
-            j.addProperty("tick",w.getGameTime()-origin);
+        var roomState=state();
+        if(roomState.active && roomState.file!=null) {
+            var j=new JsonObject();j.addProperty("type","result");j.addProperty("round",roomState.round);
+            j.addProperty("tick",w.getGameTime()-roomState.origin);
             j.addProperty("value",clock.surrenderedBy()==0?clock.result.name():"SURRENDER");
-            file.offer(j.toString());
+            roomState.file.offer(j.toString());
         }
-        active=false;
+        roomState.active=false;
     }
     static void finish() {
-        active=false;ids.clear();
-        if(file!=null) {file.finish();closing.add(file);file=null;}
+        var roomState=state();
+        roomState.active=false;roomState.ids.clear();
+        if(roomState.file!=null) {roomState.file.finish();closing.add(roomState.file);roomState.file=null;}
     }
     public static void check() {
-        if(file!=null && file.error()!=null) {failed=true;finish();}
+        if(state().file!=null && state().file.error()!=null) {state().failed=true;finish();}
         closing.removeIf(f->{
             if(!f.done()) return false;
             if(f.error()!=null) PixelStrike.LOGGER.error("Behavior recording failed",f.error());

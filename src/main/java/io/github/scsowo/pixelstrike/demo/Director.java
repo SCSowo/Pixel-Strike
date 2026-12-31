@@ -9,29 +9,34 @@ import java.util.*;
 // Only camera poses are buffered, never written to disk. World rendering stays live.
 final class Director {
     private record Pose(Vec3 eye,float yaw,float pitch) {}
-    private static final Map<UUID,Deque<Pose>> recent=new HashMap<>();
-    private static final Map<Boolean,List<Pose>> cuts=new HashMap<>();
-    private static final Map<UUID,Long> started=new HashMap<>();
-    static void clear() {recent.clear();cuts.clear();started.clear();}
-    static void resetViewer(UUID id) {started.remove(id);}
+    static final class State {
+        final Map<UUID,Deque<Pose>> recent=new HashMap<>();
+        final Map<Boolean,List<Pose>> cuts=new HashMap<>();
+        final Map<UUID,Long> started=new HashMap<>();
+    }
+    private static final RoomScope.Local<State> LOCAL=new RoomScope.Local<>(State::new);
+    static State state() {return LOCAL.get();}
+
+    static void clear() {state().recent.clear();state().cuts.clear();state().started.clear();}
+    static void resetViewer(UUID id) {state().started.remove(id);}
     static void remember(LivingEntity entity) {
         if(entity==null || !entity.isAlive() || entity.isSpectator()) return;
-        var q=recent.computeIfAbsent(entity.getUUID(),k->new ArrayDeque<>());
+        var q=state().recent.computeIfAbsent(entity.getUUID(),k->new ArrayDeque<>());
         if(q.size()>=60) q.removeFirst();
         q.addLast(new Pose(entity.getEyePosition(),entity.getYHeadRot(),entity.getXRot()));
     }
     static void cut(Boolean defeated,UUID killer) {
         if(defeated==null) return;
-        var q=recent.get(killer);
-        if(q!=null) cuts.put(defeated,List.copyOf(q));
+        var q=state().recent.get(killer);
+        if(q!=null) state().cuts.put(defeated,List.copyOf(q));
     }
     static void focus(ServerPlayer p,Boolean team,Vec3 home) {
         long now=p.level().getGameTime();
         var dropped=RoundLoot.onFloor();
         Vec3 bomb=DemoC4.isActive() || Defuse.hasModel()?Defuse.modelCenter(DemoC4.center()):
                 dropped!=null?dropped.position().add(0,.2,0):null;
-        var frames=cuts.get(team);
-        int frame=WatchRules.replayFrame(started,p.getUUID(),now,bomb==null && frames!=null?frames.size():0);
+        var frames=state().cuts.get(team);
+        int frame=WatchRules.replayFrame(state().started,p.getUUID(),now,bomb==null && frames!=null?frames.size():0);
         if(bomb!=null) {
             Vec3 best=bomb;
             for(int i=0;i<8;i++) {

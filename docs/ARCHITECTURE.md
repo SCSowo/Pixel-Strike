@@ -1,5 +1,7 @@
 # 从哪里读代码
 
+[多房间、准备投票、实例维度与测试命令](ROOMS.md)
+
 入口位于 `src/main/java/io/github/scsowo/pixelstrike`。PixelStrike 注册 Forge 事件和网络通道。先定位服务端状态，再跟踪发包和客户端渲染。
 
 |任务|服务端 demo|客户端 client|

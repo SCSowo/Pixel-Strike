@@ -13,18 +13,23 @@ import static io.github.scsowo.pixelstrike.demo.RoundLoot.*;
 final class WatchFrame {
     private record Sent(int target,CompoundTag bar,int duration,int elapsed,long tick,long fullTick,
                         boolean passive,boolean paused) {}
-    private static final WatchFrame live=new WatchFrame();
+    static final class State {
+        final WatchFrame live=new WatchFrame();
+    }
+    private static final RoomScope.Local<State> LOCAL=new RoomScope.Local<>(State::new);
+    static State state() {return LOCAL.get();}
+
     private final Map<ServerGamePacketListenerImpl,Sent> last=new WeakHashMap<>();
     private final Map<LivingEntity,CompoundTag> samples=new IdentityHashMap<>();
     private long sampledAt;
 
     static void clear() {
-        live.last.clear();
-        live.samples.clear();
+        state().live.last.clear();
+        state().live.samples.clear();
     }
 
     static void send(ServerPlayer viewer,LivingEntity target,boolean passive,boolean force) {
-        var packet=live.next(viewer,target,passive,force,viewer.level().getGameTime(),
+        var packet=state().live.next(viewer,target,passive,force,viewer.level().getGameTime(),
                 ObjectiveAction.current(target),RoundDemo.paused());
         if(packet!=null) ArenaPackets.send(viewer,packet);
     }

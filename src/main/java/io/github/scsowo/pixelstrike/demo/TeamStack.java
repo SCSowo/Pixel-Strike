@@ -32,12 +32,14 @@ public final class TeamStack {
     }
 
     private static boolean supports(Player upper,Player base) {
-        if(upper==base || upper.level()!=base.level() || !eligible(upper) || !eligible(base)) return false;
-        if(upper instanceof ServerPlayer sp && !RoundDemo.livingAlly(sp,base.getUUID())) return false;
-        // Require a real block under the base, not a client onGround bit or another player.
-        var b=base.getBoundingBox();
-        var feet=new AABB(b.minX,b.minY-CONTACT,b.minZ,b.maxX,b.minY,b.maxZ);
-        return base.level().getBlockCollisions(base,feet).iterator().hasNext();
+        try(var binding=Rooms.bind(upper)) {
+            if(upper==base || upper.level()!=base.level() || !eligible(upper) || !eligible(base)) return false;
+            if(upper instanceof ServerPlayer sp && !RoundDemo.livingAlly(sp,base.getUUID())) return false;
+            // Require a real block under the base, not a client onGround bit or another player.
+            var b=base.getBoundingBox();
+            var feet=new AABB(b.minX,b.minY-CONTACT,b.minZ,b.maxX,b.minY,b.maxZ);
+            return base.level().getBlockCollisions(base,feet).iterator().hasNext();
+        }
     }
 
     public static boolean collide(Player upper,Player base) {
@@ -61,15 +63,17 @@ public final class TeamStack {
 
     // Run before vanilla resolves the move, so walls, ceilings and step collisions still apply.
     public static Vec3 assist(Player upper,Vec3 motion) {
-        if(motion.y>=0 || !eligible(upper)) return motion;
-        var box=upper.getBoundingBox();
-        double rise=0;
-        for(var base:upper.level().players()) {
-            double dy=step(box,base.getBoundingBox());
-            if(dy>rise && supports(upper,base)
-                    && upper.level().noCollision(upper,box.expandTowards(0,dy,0))) rise=dy;
+        try(var binding=Rooms.bind(upper)) {
+            if(motion.y>=0 || !eligible(upper)) return motion;
+            var box=upper.getBoundingBox();
+            double rise=0;
+            for(var base:upper.level().players()) {
+                double dy=step(box,base.getBoundingBox());
+                if(dy>rise && supports(upper,base)
+                        && upper.level().noCollision(upper,box.expandTowards(0,dy,0))) rise=dy;
+            }
+            return rise==0 ? motion : new Vec3(motion.x,rise,motion.z);
         }
-        return rise==0 ? motion : new Vec3(motion.x,rise,motion.z);
     }
 
     static boolean touching(AABB upper,AABB base) {
@@ -82,9 +86,11 @@ public final class TeamStack {
     }
 
     static boolean onHead(Player upper,AABB box) {
-        if(!eligible(upper)) return false;
-        for(var base:upper.level().players())
-            if(touching(box,base.getBoundingBox()) && supports(upper,base)) return true;
-        return false;
+        try(var binding=Rooms.bind(upper)) {
+            if(!eligible(upper)) return false;
+            for(var base:upper.level().players())
+                if(touching(box,base.getBoundingBox()) && supports(upper,base)) return true;
+            return false;
+        }
     }
 }

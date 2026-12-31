@@ -17,37 +17,43 @@ final class BotChunks {
             -ChunkLevel.byStatus(FullChunkStatus.ENTITY_TICKING);
     private static final TicketType<ChunkPos> TYPE=TicketType.create("pixelstrike_bot",
             Comparator.comparingLong(ChunkPos::toLong),TIMEOUT);
-    private static ServerLevel arena;
-    private static final Tickets tickets=new Tickets();
+    static final class State {
+        ServerLevel arena;
+        final Tickets tickets=new Tickets();
+    }
+    private static final RoomScope.Local<State> LOCAL=new RoomScope.Local<>(State::new);
+    static State state() {return LOCAL.get();}
 
     static void enter(ServerLevel level,ChunkPos pos) {
-        if(arena!=level) clear();
-        arena=level;
-        if(tickets.held.add(pos)) add(pos);
+        if(state().arena!=level) clear();
+        state().arena=level;
+        if(state().tickets.held.add(pos)) add(pos);
     }
 
-    private static void add(ChunkPos pos) {arena.getChunkSource().addRegionTicket(TYPE,pos,DISTANCE,pos);}
-    private static void release(ChunkPos pos) {arena.getChunkSource().removeRegionTicket(TYPE,pos,DISTANCE,pos);}
+    private static void add(ChunkPos pos) {state().arena.getChunkSource().addRegionTicket(TYPE,pos,DISTANCE,pos);}
+    private static void release(ChunkPos pos) {state().arena.getChunkSource().removeRegionTicket(TYPE,pos,DISTANCE,pos);}
 
     // The server tick must observe crossings even when the destination hasn't started ticking entities yet.
     static void tick(ServerLevel level) {
-        if(arena==null) return;
-        if(arena!=level) {clear();return;}
+        var roomState=state();
+        if(roomState.arena==null) return;
+        if(roomState.arena!=level) {clear();return;}
         var occupied=new HashSet<ChunkPos>();
-        for(var id:Guards.ids) {
+        for(var id:Guards.state().ids) {
             var bot=Guards.body(id);
             if(bot!=null && bot.isAlive() && bot.level()==level) occupied.add(bot.chunkPosition());
         }
         if(occupied.isEmpty()) {clear();return;}
-        tickets.sync(occupied,BotChunks::add,BotChunks::release);
-        if(tickets.age==0 && level.players().isEmpty()) level.resetEmptyTime();
+        roomState.tickets.sync(occupied,BotChunks::add,BotChunks::release);
+        if(roomState.tickets.age==0 && level.players().isEmpty()) level.resetEmptyTime();
     }
 
     static void clear() {
-        tickets.held.forEach(BotChunks::release);
-        tickets.held.clear();
-        tickets.age=0;
-        arena=null;
+        var roomState=state();
+        roomState.tickets.held.forEach(BotChunks::release);
+        roomState.tickets.held.clear();
+        roomState.tickets.age=0;
+        roomState.arena=null;
     }
 
     static final class Tickets {

@@ -38,17 +38,22 @@ public final class ExplosionEngine {
     private static final Random RANDOM = new Random();
 
     /** 待破坏队列（分批写入，避免一次几千个 setBlock 卡主线程） */
-    private static final Deque<BlockPos> PENDING = new ArrayDeque<>();
+    static final class State {
+        final Deque<BlockPos> PENDING = new ArrayDeque<>();
+        final List<BlockPos> FLYING = new ArrayList<>();
+        ServerLevel pendingLevel;
+        Vec3 pendingCenter;
+        final List<FlyingDisplay> FLYING_DISPLAYS = new ArrayList<>();
+        final java.util.Map<ServerLevel, java.util.Map<BlockPos, BlockState>> LANDED = new java.util.IdentityHashMap<>();
+    }
+    private static final RoomScope.Local<State> LOCAL=new RoomScope.Local<>(State::new);
+    static State state() {return LOCAL.get();}
+
     /** 会被炸飞的方块（数量受限，避免实体爆炸） */
-    private static final List<BlockPos> FLYING = new ArrayList<>();
     private static final int MAX_FLYING = 48;
-    private static ServerLevel pendingLevel;
-    private static Vec3 pendingCenter;
 
     /** 正在飞的方块展示实体（不会往世界放方块，落地即消失） */
-    private static final List<FlyingDisplay> FLYING_DISPLAYS = new ArrayList<>();
     /** 飞散方块落地后真正留在世界里的方块，restore 时要清掉 */
-    private static final java.util.Map<ServerLevel, java.util.Map<BlockPos, BlockState>> LANDED = new java.util.IdentityHashMap<>();
 
     private static final class FlyingDisplay {
         Display.BlockDisplay entity;
@@ -84,24 +89,25 @@ public final class ExplosionEngine {
 
     /** 推进破坏队列，每 tick 调用。 */
     public static void processPending() {
-        if (pendingLevel == null) {
+        var roomState=state();
+        if (roomState.pendingLevel == null) {
             return;
         }
         int processed = 0;
-        while (processed < BREAK_PER_TICK && !PENDING.isEmpty()) {
-            BlockPos pos = PENDING.poll();
+        while (processed < BREAK_PER_TICK && !roomState.PENDING.isEmpty()) {
+            BlockPos pos = roomState.PENDING.poll();
             if (pos == null) {
                 continue;
             }
-            if (FLYING.contains(pos)) {
-                launchBlock(pendingLevel, pendingCenter, pos);
+            if (roomState.FLYING.contains(pos)) {
+                launchBlock(roomState.pendingLevel, roomState.pendingCenter, pos);
             }
-            BlockSnapshot.breakBlock(pendingLevel,pos);
+            BlockSnapshot.breakBlock(roomState.pendingLevel,pos);
             processed++;
         }
-        if (PENDING.isEmpty()) {
-            pendingLevel = null;
-            FLYING.clear();
+        if (roomState.PENDING.isEmpty()) {
+            roomState.pendingLevel = null;
+            roomState.FLYING.clear();
         }
     }
 
@@ -133,15 +139,15 @@ public final class ExplosionEngine {
         flying.velocity = new Vec3(dir.x * horizontal, upward, dir.z * horizontal);
         flying.life = 60;
         flying.state = state;
-        FLYING_DISPLAYS.add(flying);
+        state().FLYING_DISPLAYS.add(flying);
     }
 
     /** 每 tick 推进飞散方块；落地时把方块真正放到地上并记录位置。 */
     public static void tickFlying() {
-        if (FLYING_DISPLAYS.isEmpty()) {
+        if (state().FLYING_DISPLAYS.isEmpty()) {
             return;
         }
-        Iterator<FlyingDisplay> it = FLYING_DISPLAYS.iterator();
+        Iterator<FlyingDisplay> it = state().FLYING_DISPLAYS.iterator();
         while (it.hasNext()) {
             FlyingDisplay flying = it.next();
             if (flying.entity.isRemoved() || --flying.life <= 0) {
@@ -163,7 +169,7 @@ public final class ExplosionEngine {
                         && flying.entity.level().getBlockState(landPos).isAir()
                         && !flying.entity.level().getBlockState(below).isAir()) {
                     flying.entity.level().setBlock(landPos, flying.state, BlockSnapshot.TEMPORARY);
-                    LANDED.computeIfAbsent((ServerLevel) flying.entity.level(), k -> new java.util.LinkedHashMap<>()).put(landPos, flying.state);
+                    state().LANDED.computeIfAbsent((ServerLevel) flying.entity.level(), k -> new java.util.LinkedHashMap<>()).put(landPos, flying.state);
                 }
                 flying.entity.discard();
                 it.remove();
@@ -176,13 +182,14 @@ public final class ExplosionEngine {
 
     /** 清掉所有飞散方块实体和它们落地留下的方块。 */
     public static int clearFlyingDisplays(ServerLevel level) {
-        if (pendingLevel == level) {
-            PENDING.clear();
-            FLYING.clear();
-            pendingLevel = null;
+        var roomState=state();
+        if (roomState.pendingLevel == level) {
+            roomState.PENDING.clear();
+            roomState.FLYING.clear();
+            roomState.pendingLevel = null;
         }
         int count = 0;
-        var iterator = FLYING_DISPLAYS.iterator();
+        var iterator = roomState.FLYING_DISPLAYS.iterator();
         while (iterator.hasNext()) {
             var flying = iterator.next();
             if (flying.entity.level() != level) continue;
@@ -192,32 +199,33 @@ public final class ExplosionEngine {
         }
 
         // 清掉落地残留的方块
-        for (java.util.Map.Entry<BlockPos, BlockState> entry : LANDED.getOrDefault(level, java.util.Map.of()).entrySet()) {
+        for (java.util.Map.Entry<BlockPos, BlockState> entry : roomState.LANDED.getOrDefault(level, java.util.Map.of()).entrySet()) {
             BlockState current = level.getBlockState(entry.getKey());
             if (current.getBlock() == entry.getValue().getBlock()) {
                 level.setBlock(entry.getKey(), Blocks.AIR.defaultBlockState(), BlockSnapshot.TEMPORARY);
                 count++;
             }
         }
-        LANDED.remove(level);
+        roomState.LANDED.remove(level);
         return count;
     }
 
     static void reset() {
-        LANDED.clear();
-        FLYING_DISPLAYS.clear();
-        FLYING.clear();
-        PENDING.clear();
-        pendingLevel = null;
-        pendingCenter = null;
+        var roomState=state();
+        roomState.LANDED.clear();
+        roomState.FLYING_DISPLAYS.clear();
+        roomState.FLYING.clear();
+        roomState.PENDING.clear();
+        roomState.pendingLevel = null;
+        roomState.pendingCenter = null;
     }
 
     public static boolean isBreaking() {
-        return pendingLevel != null;
+        return state().pendingLevel != null;
     }
 
     public static int pendingCount() {
-        return PENDING.size();
+        return state().PENDING.size();
     }
 
     // ---------------------------------------------------------------- 伤害
@@ -329,10 +337,11 @@ public final class ExplosionEngine {
 
     /** 扫描球体范围，把要破坏的方块记录快照并入队。 */
     private static int queueBreak(ServerLevel level, Vec3 center) {
-        PENDING.clear();
-        FLYING.clear();
-        pendingLevel = level;
-        pendingCenter = center;
+        var roomState=state();
+        roomState.PENDING.clear();
+        roomState.FLYING.clear();
+        roomState.pendingLevel = level;
+        roomState.pendingCenter = center;
         BlockPos origin = BlockPos.containing(center);
         int queued = 0;
 
@@ -371,11 +380,11 @@ public final class ExplosionEngine {
             if (RANDOM.nextDouble() < chance) {
                 BlockSnapshot.record(level, pos, state);
                 BlockPos immutable = pos.immutable();
-                PENDING.add(immutable);
+                roomState.PENDING.add(immutable);
                 // 靠近爆心的方块额外标记为「会被炸飞」
-                if (distance <= 6.0 && FLYING.size() < MAX_FLYING && !state.hasBlockEntity()
+                if (distance <= 6.0 && roomState.FLYING.size() < MAX_FLYING && !state.hasBlockEntity()
                         && !(state.getBlock() instanceof net.minecraft.world.level.block.FallingBlock)) {
-                    FLYING.add(immutable);
+                    roomState.FLYING.add(immutable);
                 }
                 queued++;
             }

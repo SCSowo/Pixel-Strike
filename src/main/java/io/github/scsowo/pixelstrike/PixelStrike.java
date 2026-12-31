@@ -25,7 +25,7 @@ import net.minecraftforge.fml.config.ModConfig;
 import net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.minecraftforge.fml.event.lifecycle.FMLConstructModEvent;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
-import net.minecraftforge.server.ServerLifecycleHooks;
+import io.github.scsowo.pixelstrike.demo.Rooms;
 import org.slf4j.Logger;
 
 /**
@@ -71,169 +71,210 @@ public final class PixelStrike {
 
     @SubscribeEvent
     public void onJoin(PlayerEvent.PlayerLoggedInEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) {
-            ArenaPackets.offerCompact(player);
-            RoundLoot.restore(player);
-            GlassRound.sync(player);
-            RoundDemo.reconnect(player);
+        try(var roomBinding=Rooms.bind(event.getEntity())) {
+            if (event.getEntity() instanceof ServerPlayer player) {
+                Rooms.recover(player);
+                ArenaPackets.offerCompact(player);
+                RoundLoot.restore(player);
+                GlassRound.sync(player);
+                RoundDemo.reconnect(player);
+            }
         }
     }
 
     @SubscribeEvent
     public void onDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) {
-            RoundDemo.exitWatch(player);
-            RoundLoot.disconnect(player);
-            RoundDemo.leave(player);
-            GlassRound.sync(player);
+        try(var roomBinding=Rooms.bind(event.getEntity())) {
+            if (event.getEntity() instanceof ServerPlayer player) {
+                if(Rooms.transferring(player)) return;
+                RoundDemo.exitWatch(player);
+                RoundLoot.disconnect(player);
+                RoundDemo.leave(player);
+                GlassRound.sync(player);
+            }
         }
     }
 
     @SubscribeEvent
     public void onRespawn(PlayerEvent.PlayerRespawnEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) { RoundLoot.restore(player); GlassRound.sync(player); RoundDemo.reconnect(player); }
+        try(var roomBinding=Rooms.bind(event.getEntity())) {
+            if (event.getEntity() instanceof ServerPlayer player) { Rooms.recover(player); RoundLoot.restore(player); GlassRound.sync(player); RoundDemo.reconnect(player); }
+        }
     }
 
     @SubscribeEvent
     public void onLogout(PlayerEvent.PlayerLoggedOutEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) {
-            ArenaPackets.forget(player);
-            MatchMovement.disconnect(player);
-            RoundDemo.disconnect(player);
+        try(var roomBinding=Rooms.bind(event.getEntity())) {
+            if (event.getEntity() instanceof ServerPlayer player) {
+                ArenaPackets.forget(player);
+                MatchMovement.disconnect(player);
+                RoundDemo.disconnect(player);
+                Rooms.logout(player);
+            }
         }
     }
 
     @SubscribeEvent
     public void onGameMode(PlayerEvent.PlayerChangeGameModeEvent event) {
-        if(event.getNewGameMode()==net.minecraft.world.level.GameType.SPECTATOR
-                && event.getEntity() instanceof ServerPlayer p && RoundDemo.blockManualSpectator(p))
-            event.setCanceled(true);
+        try(var roomBinding=Rooms.bind(event.getEntity())) {
+            if(event.getNewGameMode()==net.minecraft.world.level.GameType.SPECTATOR
+                    && event.getEntity() instanceof ServerPlayer p && RoundDemo.blockManualSpectator(p))
+                event.setCanceled(true);
+        }
     }
 
     @SubscribeEvent(priority=net.minecraftforge.eventbus.api.EventPriority.HIGHEST)
     public void onMelee(net.minecraftforge.event.entity.player.AttackEntityEvent event) {
-        if(event.getEntity() instanceof ServerPlayer p && ObjectiveAction.busy(p)) event.setCanceled(true);
+        try(var roomBinding=Rooms.bind(event.getEntity())) {
+            if(event.getEntity() instanceof ServerPlayer p && ObjectiveAction.busy(p)) event.setCanceled(true);
+        }
     }
 
     @SubscribeEvent(priority=net.minecraftforge.eventbus.api.EventPriority.HIGHEST)
     public void onInteract(net.minecraftforge.event.entity.player.PlayerInteractEvent event) {
-        if(event.isCancelable() && event.getEntity() instanceof ServerPlayer actor && ObjectiveAction.busy(actor)) {
-            event.setCanceled(true);
-            return;
-        }
-        if(event instanceof net.minecraftforge.event.entity.player.PlayerInteractEvent.RightClickBlock click
-                && click.getEntity() instanceof ServerPlayer player && RoundDemo.protectedAt(player,click.getPos()))
-        {
-            click.setUseBlock(net.minecraftforge.eventbus.api.Event.Result.DENY);
-            // Adventure mode checks CanPlaceOn before dispatching Item.useOn.
-            if(RoundDemo.participant(player) && !player.isSpectator() && !RoundDemo.halftime()
-                    && !RoundDemo.paused() && click.getItemStack().getItem() instanceof io.github.scsowo.pixelstrike.demo.C4Item bomb) {
-                click.setCancellationResult(bomb.useOn(new net.minecraft.world.item.context.UseOnContext(
-                        player,click.getHand(),click.getHitVec())));
-                click.setCanceled(true);
+        try(var roomBinding=Rooms.bind(event.getEntity())) {
+            if(event.isCancelable() && event.getEntity() instanceof ServerPlayer actor && ObjectiveAction.busy(actor)) {
+                event.setCanceled(true);
                 return;
             }
+            if(event instanceof net.minecraftforge.event.entity.player.PlayerInteractEvent.RightClickBlock click
+                    && click.getEntity() instanceof ServerPlayer player && RoundDemo.protectedAt(player,click.getPos()))
+            {
+                click.setUseBlock(net.minecraftforge.eventbus.api.Event.Result.DENY);
+                // Adventure mode checks CanPlaceOn before dispatching Item.useOn.
+                if(RoundDemo.participant(player) && !player.isSpectator() && !RoundDemo.halftime()
+                        && !RoundDemo.paused() && click.getItemStack().getItem() instanceof io.github.scsowo.pixelstrike.demo.C4Item bomb) {
+                    click.setCancellationResult(bomb.useOn(new net.minecraft.world.item.context.UseOnContext(
+                            player,click.getHand(),click.getHitVec())));
+                    click.setCanceled(true);
+                    return;
+                }
+            }
+            if (event.isCancelable() && event.getEntity() instanceof ServerPlayer p
+                    && (RoundDemo.paused() || RoundDemo.halftime() || p.isSpectator())
+                    && RoundDemo.participant(p)) event.setCanceled(true);
         }
-        if (event.isCancelable() && event.getEntity() instanceof ServerPlayer p
-                && (RoundDemo.paused() || RoundDemo.halftime() || p.isSpectator())
-                && RoundDemo.participant(p)) event.setCanceled(true);
     }
 
     @SubscribeEvent
     public void onHeal(net.minecraftforge.event.entity.living.LivingHealEvent event) {
-        if(event.getEntity() instanceof ServerPlayer p && RoundDemo.participant(p)) event.setCanceled(true);
+        try(var roomBinding=Rooms.bind(event.getEntity())) {
+            if(event.getEntity() instanceof ServerPlayer p && RoundDemo.participant(p)) event.setCanceled(true);
+        }
     }
 
     @SubscribeEvent
     public void onBreak(net.minecraftforge.event.level.BlockEvent.BreakEvent event) {
-        if(event.getPlayer() instanceof ServerPlayer p && RoundDemo.protectedAt(p,event.getPos())) event.setCanceled(true);
+        try(var roomBinding=Rooms.bind(event.getPlayer())) {
+            if(event.getPlayer() instanceof ServerPlayer p && RoundDemo.protectedAt(p,event.getPos())) event.setCanceled(true);
+        }
     }
     @SubscribeEvent
     public void onPlace(net.minecraftforge.event.level.BlockEvent.EntityPlaceEvent event) {
-        if(event.getEntity() instanceof ServerPlayer p && RoundDemo.protectedAt(p,event.getPos())) event.setCanceled(true);
+        try(var roomBinding=Rooms.bind(event.getEntity())) {
+            if(event.getEntity() instanceof ServerPlayer p && RoundDemo.protectedAt(p,event.getPos())) event.setCanceled(true);
+        }
     }
     @SubscribeEvent
     public void onTravel(net.minecraftforge.event.entity.EntityTravelToDimensionEvent event) {
-        if(event.getEntity() instanceof ServerPlayer p && RoundDemo.participant(p)) event.setCanceled(true);
+        try(var roomBinding=Rooms.bind(event.getEntity())) {
+            if(event.getEntity() instanceof ServerPlayer p && !Rooms.transferring(p)
+                    && (RoundDemo.participant(p) || Rooms.watching(p) || Rooms.reserved(event.getDimension())))
+                event.setCanceled(true);
+        }
     }
     @SubscribeEvent
     public void onStopping(net.minecraftforge.event.server.ServerStoppingEvent event) {
-        if(RoundDemo.running()) RoundDemo.stop();
-        ObjectiveAction.clear();
-        MatchMovement.clear();
+        Rooms.shutdown();
     }
 
     @SubscribeEvent
     public void onAttack(net.minecraftforge.event.entity.living.LivingAttackEvent event) {
-        if (!RoundDemo.running()) return;
-        if(event.getSource().getEntity() instanceof io.github.scsowo.pixelstrike.demo.Guards.Guard bot
-                && !bot.canHit(event.getEntity())) {event.setCanceled(true);return;}
-        if(event.getEntity() instanceof ServerPlayer target && event.getSource().getEntity() instanceof ServerPlayer shooter
-                && RoundDemo.participant(target)!=RoundDemo.participant(shooter)) {
-            event.setCanceled(true);
-            return;
+        try(var roomBinding=Rooms.bind(event.getEntity())) {
+            if (!RoundDemo.running()) return;
+            if(event.getSource().getEntity() instanceof io.github.scsowo.pixelstrike.demo.Guards.Guard bot
+                    && !bot.canHit(event.getEntity())) {event.setCanceled(true);return;}
+            if(event.getEntity() instanceof ServerPlayer target && event.getSource().getEntity() instanceof ServerPlayer shooter
+                    && RoundDemo.participant(target)!=RoundDemo.participant(shooter)) {
+                event.setCanceled(true);
+                return;
+            }
+            if ((event.getEntity() instanceof ServerPlayer victim && RoundDemo.isolated(victim))
+                    || (event.getSource().getEntity() instanceof ServerPlayer source && RoundDemo.isolated(source)
+                    && !(event.getSource() instanceof RoundUtility.Damage)))
+                event.setCanceled(true);
         }
-        if ((event.getEntity() instanceof ServerPlayer victim && RoundDemo.isolated(victim))
-                || (event.getSource().getEntity() instanceof ServerPlayer source && RoundDemo.isolated(source)
-                && !(event.getSource() instanceof RoundUtility.Damage)))
-            event.setCanceled(true);
     }
 
     @SubscribeEvent(priority=net.minecraftforge.eventbus.api.EventPriority.LOWEST)
     public void onDeath(net.minecraftforge.event.entity.living.LivingDeathEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) {
-            RoundLoot.snapshot(player);
-            RoundDemo.deathView(player);
-            RoundDemo.elimination(event.getSource().getEntity(),player);
-            RoundDemo.leave(player);
+        try(var roomBinding=Rooms.bind(event.getEntity())) {
+            if (event.getEntity() instanceof ServerPlayer player) {
+                RoundLoot.snapshot(player);
+                RoundDemo.deathView(player);
+                RoundDemo.elimination(event.getSource().getEntity(),player);
+                RoundDemo.leave(player);
+            }
         }
     }
 
     @SubscribeEvent(priority=net.minecraftforge.eventbus.api.EventPriority.LOWEST)
     public void onDamage(net.minecraftforge.event.entity.living.LivingDamageEvent event) {
-        if(event.getEntity() instanceof io.github.scsowo.pixelstrike.demo.Guards.Guard bot)
-            RoundDemo.recordBotDamage(bot,event.getSource(),event.getAmount());
-        if (!(event.getEntity() instanceof ServerPlayer victim)) return;
-        float amount=Math.min(event.getAmount(),victim.getHealth());
-        RoundDemo.recordHit(victim,event.getSource(),amount);
-        if (event.getSource().is(net.minecraft.world.damagesource.DamageTypes.FALL))
-            RoundDemo.fall(victim,amount);
-        if (event.getSource().getEntity() instanceof ServerPlayer source)
-            RoundDemo.damage(source,victim,amount);
+        try(var roomBinding=Rooms.bind(event.getEntity())) {
+            if(event.getEntity() instanceof io.github.scsowo.pixelstrike.demo.Guards.Guard bot)
+                RoundDemo.recordBotDamage(bot,event.getSource(),event.getAmount());
+            if (!(event.getEntity() instanceof ServerPlayer victim)) return;
+            float amount=Math.min(event.getAmount(),victim.getHealth());
+            RoundDemo.recordHit(victim,event.getSource(),amount);
+            if (event.getSource().is(net.minecraft.world.damagesource.DamageTypes.FALL))
+                RoundDemo.fall(victim,amount);
+            if (event.getSource().getEntity() instanceof ServerPlayer source)
+                RoundDemo.damage(source,victim,amount);
+        }
     }
 
     @SubscribeEvent
     public void onJump(net.minecraftforge.event.entity.living.LivingEvent.LivingJumpEvent event) {
-        if (event.getEntity() instanceof ServerPlayer p && MatchMovement.countsJump(p)) RoundDemo.jump(p);
+        try(var roomBinding=Rooms.bind(event.getEntity())) {
+            if (event.getEntity() instanceof ServerPlayer p && MatchMovement.countsJump(p)) RoundDemo.jump(p);
+        }
     }
 
     @SubscribeEvent
     public void onStopped(net.minecraftforge.event.server.ServerStoppedEvent event) {
-        io.github.scsowo.pixelstrike.demo.StartVote.clear();
         io.github.scsowo.pixelstrike.demo.BehaviorLog.shutdown();
         io.github.scsowo.pixelstrike.demo.MusicKit.clear();
         RadarPreviews.clear();
         DemoC4.reset();
+        Rooms.reset();
     }
 
     @SubscribeEvent
     public void onPlayerTick(TickEvent.PlayerTickEvent event) {
-        if(event.phase==TickEvent.Phase.END && event.player instanceof ServerPlayer player)
-            ObjectiveAction.updatePose(player);
+        try(var roomBinding=Rooms.bind(event.player)) {
+            if(event.phase==TickEvent.Phase.END && event.player instanceof ServerPlayer player)
+                ObjectiveAction.updatePose(player);
+        }
+    }
+
+    private Rooms.Binding tickingLevel;
+
+    @SubscribeEvent
+    public void onLevelTick(TickEvent.LevelTickEvent event) {
+        if(event.level.isClientSide()) return;
+        if(event.phase==TickEvent.Phase.START) tickingLevel=Rooms.bindLevel(event.level);
+        else if(tickingLevel!=null) {
+            tickingLevel.close();
+            tickingLevel=null;
+        }
     }
 
     @SubscribeEvent
     public void onServerTick(TickEvent.ServerTickEvent event) {
         if (event.phase == TickEvent.Phase.END) {
             GlassRound.tick();
-            DemoC4.tick(ServerLifecycleHooks.getCurrentServer());
-            io.github.scsowo.pixelstrike.demo.BehaviorLog.check();
-            RoundDemo.tick();
-            MatchMovement.tick(event.getServer());
-            ObjectiveAction.tick();
-            io.github.scsowo.pixelstrike.demo.StartVote.tick(event.getServer());
+            Rooms.tick(event.getServer());
             io.github.scsowo.pixelstrike.demo.MusicKit.tick();
-            RoundLoot.tick();
             RadarPreviews.tick();
         }
     }

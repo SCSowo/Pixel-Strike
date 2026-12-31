@@ -63,14 +63,14 @@ public final class GlassRound {
         if (centers != null) centers.values().forEach(c -> PixelStrikeNetwork.replayGlass(player, c));
     }
 
-    private static final Map<UUID, Long> cooldown = new HashMap<>();
+    private static final RoomScope.Local<Map<UUID,Long>> cooldown=new RoomScope.Local<>(HashMap::new);
 
     static boolean ready(UUID id, long now) {
-        return now >= cooldown.getOrDefault(id, Long.MIN_VALUE);
+        return now >= cooldown.get().getOrDefault(id, Long.MIN_VALUE);
     }
 
     static void hit(UUID id, long now) {
-        cooldown.put(id, now + 10);
+        cooldown.get().put(id, now + 10);
     }
 
     static void schedule(ServerLevel level, Vec3 center, Map<BlockPos, Block> panes, float radius) {
@@ -100,7 +100,9 @@ public final class GlassRound {
                 if (!level.hasChunkAt(p)) continue;
                 var state = level.getBlockState(p);
                 if (!state.is(window.original.getBlock()) || protectedGlass(state)) continue;
-                BlockSnapshot.record(level, p, window.original);
+                try(var binding=Rooms.bindLevel(level)) {
+                    BlockSnapshot.record(level, p, window.original);
+                }
                 if (BlockSnapshot.breakBlock(level,p)) {
                     broken.add(p);
                     states.add(Block.getId(state));
@@ -114,14 +116,14 @@ public final class GlassRound {
     public static void restore(ServerLevel level) {
         history.remove(level);
         pending.remove(level);
-        cooldown.clear();
+        cooldown.get().clear();
         PixelStrikeNetwork.sendGlass(level, List.of(), List.of());
     }
 
     static void reset() {
         history.clear();
         pending.clear();
-        cooldown.clear();
+        cooldown.get().clear();
     }
 
     private GlassRound() {}

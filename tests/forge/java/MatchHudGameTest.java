@@ -17,7 +17,7 @@ import net.minecraftforge.gametest.*;
 @PrefixGameTestTemplate(false)
 public final class MatchHudGameTest {
     private static java.lang.reflect.Field field(String name) throws ReflectiveOperationException {
-        var field=RoundDemo.class.getDeclaredField(name);
+        var field=RoundDemo.State.class.getDeclaredField(name);
         field.setAccessible(true);
         return field;
     }
@@ -77,17 +77,17 @@ public final class MatchHudGameTest {
         var level=h.getLevel();
         var t=player(h,"TestCarry");
         var ct=player(h,"TestKit");
-        var spawns=(Map<UUID,SpawnPoints.Spawn>)field("spawns").get(null);
-        var teams=(Map<UUID,Boolean>)field("teams").get(null);
-        var originalClock=field("clock").get(null);
-        var originalPause=field("pause").get(null);
-        var originalLevel=field("level").get(null);
+        var spawns=(Map<UUID,SpawnPoints.Spawn>)field("spawns").get(RoundDemo.state());
+        var teams=(Map<UUID,Boolean>)field("teams").get(RoundDemo.state());
+        var originalClock=field("clock").get(RoundDemo.state());
+        var originalPause=field("pause").get(RoundDemo.state());
+        var originalLevel=field("level").get(RoundDemo.state());
         var clock=new RoundClock();
         var pause=new MatchPause();
         try {
-            field("level").set(null,level);
-            field("clock").set(null,clock);
-            field("pause").set(null,pause);
+            field("level").set(RoundDemo.state(),level);
+            field("clock").set(RoundDemo.state(),clock);
+            field("pause").set(RoundDemo.state(),pause);
             clock.begin();
             for(var p:List.of(t,ct)) {
                 spawns.put(p.getUUID(),new SpawnPoints.Spawn(p.position(),0,0));
@@ -150,9 +150,9 @@ public final class MatchHudGameTest {
             for(var p:List.of(t,ct)) {
                 spawns.remove(p.getUUID());teams.remove(p.getUUID());
             }
-            field("clock").set(null,originalClock);
-            field("pause").set(null,originalPause);
-            field("level").set(null,originalLevel);
+            field("clock").set(RoundDemo.state(),originalClock);
+            field("pause").set(RoundDemo.state(),originalPause);
+            field("level").set(RoundDemo.state(),originalLevel);
         }
         h.succeed();
     }

@@ -69,7 +69,9 @@ public final class MusicKit {
         if(alternate && kit!=Soundtrack.WINDWARD) track(p,kit.track("mvp2"));
         else play(p,kit,MVP,false);
     }
-    static void clearMatch() { playing.values().removeIf(part->!part.preview); }
+    static void clearMatch(net.minecraft.server.level.ServerLevel world) {
+        playing.entrySet().removeIf(e->e.getKey().serverLevel()==world && !e.getValue().preview);
+    }
     public static void clear() { playing.clear(); }
     public static void tick() {
         var it=playing.entrySet().iterator();

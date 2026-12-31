@@ -8,6 +8,7 @@ import io.github.scsowo.pixelstrike.demo.GunCatalog;
 import io.github.scsowo.pixelstrike.demo.Shop;
 import io.github.scsowo.pixelstrike.demo.DemoC4;
 import io.github.scsowo.pixelstrike.demo.RoundDemo;
+import io.github.scsowo.pixelstrike.demo.Rooms;
 import io.github.scsowo.pixelstrike.demo.MusicKit;
 import io.github.scsowo.pixelstrike.demo.Soundtrack;
 import io.github.scsowo.pixelstrike.demo.KitScore;
@@ -27,7 +28,26 @@ public final class PixelStrikeCommand {
     private PixelStrikeCommand() {
     }
 
+    private static com.mojang.brigadier.Command<CommandSourceStack> scoped(
+            com.mojang.brigadier.Command<CommandSourceStack> command) {
+        return ctx->{
+            var source=ctx.getSource();
+            try(var binding=source.getEntity() instanceof ServerPlayer p?Rooms.bind(p):Rooms.bindLevel(source.getLevel())) {
+                return command.run(ctx);
+            }
+        };
+    }
+
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
+        var rooms=Commands.literal("psroom");
+        for(String action:java.util.List.of("list","create","leave","t","ct","ready","unready","competitive","casual"))
+            rooms.then(Commands.literal(action).executes(c->Rooms.command(
+                    c.getSource().getPlayerOrException(),action,0)));
+        for(String action:java.util.List.of("join","vote","bot","remove","watch","stop"))
+            rooms.then(Commands.literal(action).then(Commands.argument("id",IntegerArgumentType.integer(1,32))
+                    .executes(c->Rooms.command(c.getSource().getPlayerOrException(),
+                            action,IntegerArgumentType.getInteger(c,"id")))));
+        dispatcher.register(rooms);
         var record=Commands.literal("psrecord").executes(c ->
                 io.github.scsowo.pixelstrike.demo.BehaviorLog.command(c.getSource().getPlayerOrException(),"status"));
         for(String action:java.util.List.of("on","off","status"))
@@ -52,36 +72,36 @@ public final class PixelStrikeCommand {
             add.then(Commands.literal(side)
                     .then(Commands.argument("price",IntegerArgumentType.integer(1,GunCatalog.MAX_PRICE))
                             .then(Commands.argument("reserve",IntegerArgumentType.integer(0,GunCatalog.MAX_RESERVE))
-                                    .executes(c->Shop.addHeld(c.getSource().getPlayerOrException(),team,
-                                            IntegerArgumentType.getInteger(c,"price"),IntegerArgumentType.getInteger(c,"reserve")))
+                                    .executes(scoped(c->Shop.addHeld(c.getSource().getPlayerOrException(),team,
+                                            IntegerArgumentType.getInteger(c,"price"),IntegerArgumentType.getInteger(c,"reserve"))))
                                     .then(Commands.argument("reward",IntegerArgumentType.integer(0,GunCatalog.MAX_REWARD))
-                                            .executes(c->Shop.addHeld(c.getSource().getPlayerOrException(),team,
+                                            .executes(scoped(c->Shop.addHeld(c.getSource().getPlayerOrException(),team,
                                                     IntegerArgumentType.getInteger(c,"price"),IntegerArgumentType.getInteger(c,"reserve"),
-                                                    IntegerArgumentType.getInteger(c,"reward")))))));
+                                                    IntegerArgumentType.getInteger(c,"reward"))))))));
         }
         dispatcher.register(Commands.literal("pixelstrike")
                 .requires(source -> source.hasPermission(2))
                 .then(Commands.literal("weapon").then(add))
                 .then(Commands.literal("round")
                         .then(Commands.literal("t").then(Commands.argument("player",EntityArgument.player())
-                                .executes(c -> RoundDemo.assign(EntityArgument.getPlayer(c,"player"),true))))
+                                .executes(scoped(c -> RoundDemo.assign(EntityArgument.getPlayer(c,"player"),true)))))
                         .then(Commands.literal("ct").then(Commands.argument("player",EntityArgument.player())
-                                .executes(c -> RoundDemo.assign(EntityArgument.getPlayer(c,"player"),false))))
-                        .then(Commands.literal("start").executes(c -> RoundDemo.start(c.getSource().getPlayerOrException())))
-                        .then(Commands.literal("stop").executes(c -> RoundDemo.stop()))
-                        .then(Commands.literal("status").executes(c -> {
+                                .executes(scoped(c -> RoundDemo.assign(EntityArgument.getPlayer(c,"player"),false)))))
+                        .then(Commands.literal("start").executes(scoped(c -> RoundDemo.start(c.getSource().getPlayerOrException()))))
+                        .then(Commands.literal("stop").executes(scoped(c -> RoundDemo.stop())))
+                        .then(Commands.literal("status").executes(scoped(c -> {
                             c.getSource().sendSuccess(() -> Component.literal(RoundDemo.status()),false);
                             return 1;
-                        })))
+                        }))))
                 .then(Commands.literal("c4")
                         .then(Commands.literal("plant")
-                                .executes(ctx -> plant(ctx, DemoC4.DEFAULT_SECONDS))
+                                .executes(scoped(ctx -> plant(ctx, DemoC4.DEFAULT_SECONDS)))
                                 .then(Commands.argument("seconds", IntegerArgumentType.integer(1, 300))
-                                        .executes(ctx -> plant(ctx, IntegerArgumentType.getInteger(ctx, "seconds")))))
-                        .then(Commands.literal("status").executes(PixelStrikeCommand::status))
-                        .then(Commands.literal("cancel").executes(PixelStrikeCommand::cancel))
-                        .then(Commands.literal("test").executes(PixelStrikeCommand::test))
-                        .then(Commands.literal("restore").executes(PixelStrikeCommand::restore))));
+                                        .executes(scoped(ctx -> plant(ctx, IntegerArgumentType.getInteger(ctx, "seconds"))))))
+                        .then(Commands.literal("status").executes(scoped(PixelStrikeCommand::status)))
+                        .then(Commands.literal("cancel").executes(scoped(PixelStrikeCommand::cancel)))
+                        .then(Commands.literal("test").executes(scoped(PixelStrikeCommand::test)))
+                        .then(Commands.literal("restore").executes(scoped(PixelStrikeCommand::restore)))));
     }
 
     private static int plant(CommandContext<CommandSourceStack> ctx, int seconds) {

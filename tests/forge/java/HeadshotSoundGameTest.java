@@ -42,7 +42,7 @@ public final class HeadshotSoundGameTest {
     }
 
     private static Field field(Class<?> type,String name) throws ReflectiveOperationException {
-        var f=type.getDeclaredField(name);
+        var f=(type==Shop.class?Shop.State.class:RoundDemo.State.class).getDeclaredField(name);
         f.setAccessible(true);
         return f;
     }
@@ -100,17 +100,17 @@ public final class HeadshotSoundGameTest {
 
         var clock=field(RoundDemo.class,"clock");
         var world=field(RoundDemo.class,"level");
-        var savedClock=clock.get(null);
-        var savedLevel=world.get(null);
-        var spawns=(Map<UUID,SpawnPoints.Spawn>)field(RoundDemo.class,"spawns").get(null);
-        var armor=(Map<UUID,KitRules.Armor>)field(Shop.class,"armor").get(null);
+        var savedClock=clock.get(RoundDemo.state());
+        var savedLevel=world.get(RoundDemo.state());
+        var spawns=(Map<UUID,SpawnPoints.Spawn>)field(RoundDemo.class,"spawns").get(RoundDemo.state());
+        var armor=(Map<UUID,KitRules.Armor>)field(Shop.class,"armor").get(Shop.state());
         var bot=new Guards.Guard(Guards.TYPE.get(),level);
         bot.key=UUID.randomUUID();
         try {
             var live=new RoundClock();
             live.phase=RoundClock.Phase.LIVE;
-            clock.set(null,live);
-            world.set(null,level);
+            clock.set(RoundDemo.state(),live);
+            world.set(RoundDemo.state(),level);
             spawns.put(p.getUUID(),new SpawnPoints.Spawn(p.position(),0,0));
             bot.t=!RoundDemo.attacker(p);
             var vest=new KitRules.Armor();
@@ -125,8 +125,8 @@ public final class HeadshotSoundGameTest {
         } finally {
             armor.remove(bot.key);
             spawns.remove(p.getUUID());
-            clock.set(null,savedClock);
-            world.set(null,savedLevel);
+            clock.set(RoundDemo.state(),savedClock);
+            world.set(RoundDemo.state(),savedLevel);
             DamageReport.clear();
         }
         h.succeed();

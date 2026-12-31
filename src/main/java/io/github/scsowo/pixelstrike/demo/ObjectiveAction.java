@@ -11,7 +11,11 @@ import java.util.*;
 
 /** Read the actual use/hold clocks. Rendering never owns or advances the interaction. */
 public record ObjectiveAction(int duration,int elapsed) {
-    private static final Map<LivingEntity,Integer> actors=new IdentityHashMap<>();
+    static final class State {
+        final Map<LivingEntity,Integer> actors=new IdentityHashMap<>();
+    }
+    private static final RoomScope.Local<State> LOCAL=new RoomScope.Local<>(State::new);
+    static State state() {return LOCAL.get();}
 
     private static void crouch(LivingEntity actor) {
         actor.setSprinting(false);
@@ -22,7 +26,7 @@ public record ObjectiveAction(int duration,int elapsed) {
     // TaCZ clears Forge's forced pose on its crawl tick. Apply our pose after vanilla's
     // update, without owning Shift or changing another mod's forced pose.
     public static void updatePose(ServerPlayer p) {
-        if(actors.containsKey(p) && busy(p)) crouch(p);
+        if(state().actors.containsKey(p) && busy(p)) crouch(p);
     }
 
     private static void release(LivingEntity actor) {
@@ -54,16 +58,16 @@ public record ObjectiveAction(int duration,int elapsed) {
     }
 
     static void start(LivingEntity actor) {
-        actors.put(actor,-1);
+        state().actors.put(actor,-1);
         crouch(actor);
     }
     public static void clear() {
-        actors.keySet().forEach(ObjectiveAction::release);
-        actors.clear();
+        state().actors.keySet().forEach(ObjectiveAction::release);
+        state().actors.clear();
     }
 
     public static void tick() {
-        var it=actors.entrySet().iterator();
+        var it=state().actors.entrySet().iterator();
         while(it.hasNext()) {
             var entry=it.next();
             var actor=entry.getKey();

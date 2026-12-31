@@ -37,7 +37,7 @@ public final class UtilityEffectsGameTest {
     }
 
     private static java.lang.reflect.Field field(String key) throws ReflectiveOperationException {
-        var f=RoundDemo.class.getDeclaredField(key);
+        var f=RoundDemo.State.class.getDeclaredField(key);
         f.setAccessible(true);
         return f;
     }
@@ -53,17 +53,17 @@ public final class UtilityEffectsGameTest {
         new ServerGamePacketListenerImpl(w.getServer(),new Capture(),p);
         var at=Vec3.atBottomCenterOf(feet.east(6));
         p.moveTo(at.x,at.y,at.z,0,0);
-        var spawns=(Map<UUID,SpawnPoints.Spawn>)field("spawns").get(null);
+        var spawns=(Map<UUID,SpawnPoints.Spawn>)field("spawns").get(RoundDemo.state());
         var level=field("level");
-        var oldLevel=level.get(null);
+        var oldLevel=level.get(RoundDemo.state());
         var state=field("clock");
-        var oldClock=state.get(null);
+        var oldClock=state.get(RoundDemo.state());
         var clock=new RoundClock();
         var snapshot=RoundUtility.class.getDeclaredMethod("snapshot");
         snapshot.setAccessible(true);
         try {
-            level.set(null,w);
-            state.set(null,clock);
+            level.set(RoundDemo.state(),w);
+            state.set(RoundDemo.state(),clock);
             clock.phase=RoundClock.Phase.LIVE;
             spawns.put(p.getUUID(),new SpawnPoints.Spawn(at,0,0));
             w.players().add(p);
@@ -105,8 +105,8 @@ public final class UtilityEffectsGameTest {
             RoundUtility.clear(w);
             w.players().remove(p);
             spawns.remove(p.getUUID());
-            state.set(null,oldClock);
-            level.set(null,oldLevel);
+            state.set(RoundDemo.state(),oldClock);
+            level.set(RoundDemo.state(),oldLevel);
         }
         h.succeed();
     }
@@ -133,9 +133,9 @@ public final class UtilityEffectsGameTest {
         w.setBlockAndUpdate(middle,Blocks.AIR.defaultBlockState());
         var cloud=SmokeCloud.spread(middle,pos->true);
         for(int t=0;t<40;t++) cloud.tick();
-        var field=RoundUtility.class.getDeclaredField("smoke");
+        var field=RoundUtility.State.class.getDeclaredField("smoke");
         field.setAccessible(true);
-        var smoke=(List<SmokeCloud>)field.get(null);
+        var smoke=(List<SmokeCloud>)field.get(RoundUtility.state());
         smoke.add(cloud);
         w.players().add(p);
         try {

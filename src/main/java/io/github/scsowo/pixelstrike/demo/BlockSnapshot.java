@@ -21,27 +21,30 @@ public final class BlockSnapshot {
     /** 炸飞方块实体的标记 */
     public static final String FLYING_TAG = "pixelstrike_flying";
 
-    private static final Map<ServerLevel, Map<BlockPos, Saved>> BLOCKS = new java.util.IdentityHashMap<>();
-
-    private static final Map<ServerLevel,RestoreQueue<BlockPos>> QUEUES=new java.util.IdentityHashMap<>();
+    static final class State {
+        final Map<ServerLevel, Map<BlockPos, Saved>> BLOCKS = new java.util.IdentityHashMap<>();
+        final Map<ServerLevel,RestoreQueue<BlockPos>> QUEUES=new java.util.IdentityHashMap<>();
+    }
+    private static final RoomScope.Local<State> LOCAL=new RoomScope.Local<>(State::new);
+    static State state() {return LOCAL.get();}
 
     private BlockSnapshot() {
     }
 
     /** 破坏前记录原状态。 */
     public static void record(ServerLevel level, BlockPos pos, BlockState state) {
-        var map=BLOCKS.computeIfAbsent(level,key->new LinkedHashMap<>());
+        var map=state().BLOCKS.computeIfAbsent(level,key->new LinkedHashMap<>());
         map.computeIfAbsent(pos.immutable(),key->{
             var entity=state.hasBlockEntity()?level.getBlockEntity(key):null;
             var saved=new Saved(state,entity==null?null:entity.saveWithFullMetadata());
-            QUEUES.computeIfAbsent(level,l->new RestoreQueue<>()).add(key,entity!=null);
+            state().QUEUES.computeIfAbsent(level,l->new RestoreQueue<>()).add(key,entity!=null);
             return saved;
         });
     }
 
     /** 取某个方块破坏前的状态，没有则返回 null。 */
     public static BlockState get(ServerLevel level, BlockPos pos) {
-        var saved=BLOCKS.getOrDefault(level, Map.of()).get(pos);
+        var saved=state().BLOCKS.getOrDefault(level, Map.of()).get(pos);
         return saved==null?null:saved.state;
     }
 
@@ -56,16 +59,17 @@ public final class BlockSnapshot {
     public static int restore(ServerLevel level) {
         GlassRound.restore(level);
         int flying = clearFlyingEntities(level);
-        int count=BLOCKS.getOrDefault(level,Map.of()).size();
+        int count=state().BLOCKS.getOrDefault(level,Map.of()).size();
         while(!restoreBatch(level,Integer.MAX_VALUE,Long.MAX_VALUE)) {}
         return count+flying;
     }
 
     // Only the server thread edits blocks. A forced stop drains the same queue synchronously.
     static boolean restoreBatch(ServerLevel level,int limit,long deadline) {
-        var queue=QUEUES.get(level);
+        var roomState=state();
+        var queue=roomState.QUEUES.get(level);
         if(queue==null) return true;
-        var saved=BLOCKS.get(level);
+        var saved=roomState.BLOCKS.get(level);
         boolean done=queue.drain(limit,deadline,pos->{
             level.setBlock(pos,saved.get(pos).state,TEMPORARY);
         },pos->{
@@ -78,8 +82,8 @@ public final class BlockSnapshot {
             }
         });
         if(done) {
-            QUEUES.remove(level);
-            BLOCKS.remove(level);
+            roomState.QUEUES.remove(level);
+            roomState.BLOCKS.remove(level);
         }
         return done;
     }
@@ -98,11 +102,11 @@ public final class BlockSnapshot {
     }
 
     public static int size() {
-        return BLOCKS.values().stream().mapToInt(Map::size).sum();
+        return state().BLOCKS.values().stream().mapToInt(Map::size).sum();
     }
 
     public static void clear() {
-        QUEUES.clear();
-        BLOCKS.clear();
+        state().QUEUES.clear();
+        state().BLOCKS.clear();
     }
 }

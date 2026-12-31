@@ -13,21 +13,34 @@ import java.util.*;
 
 public final class Shop {
     private static final String MARK="pixelstrike:purchase";
-    private static UUID half;
-    private static final Map<UUID,KitRules.Armor> armor=new HashMap<>();
-    static void restoreSupply(ItemStack s) { MatchSupply.restore(s,half); }
+    static final class State {
+        UUID half;
+        final Map<UUID,KitRules.Armor> armor=new HashMap<>();
+        final Map<UUID,Wallet> accounts=new HashMap<>();
+        final List<Product> products=new ArrayList<>();
+        GunCatalog catalogData;
+        final Map<String,Product> presets=new HashMap<>();
+        final Map<UUID,BotLoadout> bots=new HashMap<>();
+        final Map<UUID,Set<String>> equipped=new HashMap<>();
+        final Map<String,Boolean> sidearms=new HashMap<>();
+        final Map<net.minecraft.server.network.ServerGamePacketListenerImpl,HudSnapshot> lastSent=new java.util.WeakHashMap<>();
+    }
+    private static final RoomScope.Local<State> LOCAL=new RoomScope.Local<>(State::new);
+    static State state() {return LOCAL.get();}
+
+    static void restoreSupply(ItemStack s) { MatchSupply.restore(s,state().half); }
     private static final String RECEIPT="pixelstrike:receipt";
-    static KitRules.Armor armor(UUID id) {return armor.get(id);}
+    static KitRules.Armor armor(UUID id) {return state().armor.get(id);}
     static void nextRound() {
         KnifeCombat.clear();
-        accounts.values().forEach(w->w.purchases.clear());
+        state().accounts.values().forEach(w->w.purchases.clear());
     }
     static void used(ItemStack stack) {
         if(stack.hasTag() && stack.getTag().hasUUID(RECEIPT)) stack.getTag().remove(RECEIPT);
     }
     static void died(ServerPlayer p) {
-        armor.remove(p.getUUID());
-        var w=accounts.get(p.getUUID());
+        state().armor.remove(p.getUUID());
+        var w=state().accounts.get(p.getUUID());
         if(w!=null) {
             w.purchases.clear();
             w.lostWeapons=true;
@@ -46,7 +59,7 @@ public final class Shop {
 
     static void prepare(ServerPlayer p) {
         var inv=p.getInventory();
-        var wallet=accounts.get(p.getUUID());
+        var wallet=state().accounts.get(p.getUUID());
         // Other mods can restore inventory after LivingDropsEvent. Never clear a survivor's gun.
         if(wallet!=null && wallet.lostWeapons) {
             for(int i=0;i<inv.getContainerSize();i++) {
@@ -62,7 +75,7 @@ public final class Shop {
             var s=inv.getItem(i);
             if(CompetitiveGuns.retired(s)) continue;
             used(s);
-            MatchSupply.refill(s,half);
+            MatchSupply.refill(s,state().half);
             if(RoundLoot.gun(s)) {if(sidearm(s)) pistol=true; else primary=true;}
             if(issued(s) && RoundLoot.matchKnife(s)) issuedKnife=true;
         }
@@ -77,7 +90,7 @@ public final class Shop {
             if(knife.isEmpty() && inv.items.stream().noneMatch(RoundLoot::blade))
                 knife=RoundLoot.startingKnife();
             if(!knife.isEmpty()) {
-                knife.getOrCreateTag().putUUID(MARK,half);
+                knife.getOrCreateTag().putUUID(MARK,state().half);
                 inv.setItem(inv.getFreeSlot(),knife);
             }
         }
@@ -86,8 +99,8 @@ public final class Shop {
     }
     private static ItemStack issue(Product product) {
         var item=product.item.copy();
-        item.getOrCreateTag().putUUID(MARK,half);
-        MatchSupply.refill(item,half);
+        item.getOrCreateTag().putUUID(MARK,state().half);
+        MatchSupply.refill(item,state().half);
         return item;
     }
     private static void give(ServerPlayer p,Product product,int slot) {
@@ -98,15 +111,13 @@ public final class Shop {
     }
     private static int price(ServerPlayer p,Product product) {
         if(!protection(product)) return product.price;
-        return armor.computeIfAbsent(p.getUUID(),id->new KitRules.Armor()).price(product.key.equals("full"));
+        return state().armor.computeIfAbsent(p.getUUID(),id->new KitRules.Armor()).price(product.key.equals("full"));
     }
     static float mitigate(ServerPlayer p,float amount,boolean head) {
-        var a=armor.get(p.getUUID());
+        var a=state().armor.get(p.getUUID());
         return a==null ? amount : a.absorb(amount,head);
     }
-    private static final Map<UUID,Wallet> accounts=new HashMap<>();
     private record Product(String group,String key,int price,String team,ItemStack item) {}
-    private static final List<Product> products=new ArrayList<>();
 
     // Only send the catalog model. A player's inventory stack may contain private or mutable data.
     static void putIcon(CompoundTag tag,String prefix,String weapon,CompoundTag knife) {
@@ -115,7 +126,7 @@ public final class Shop {
             tag.put(prefix+"icon",knife);
             return;
         }
-        for(var product:products) {
+        for(var product:state().products) {
             var stack=product.item;
             if(stack.hasTag() && weapon.equals(stack.getTag().getString("GunId"))) {
                 tag.put(prefix+"icon",stack.save(new CompoundTag()));
@@ -134,11 +145,12 @@ public final class Shop {
             net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(
                     net.minecraftforge.eventbus.api.EventPriority.LOWEST,false,fire,event -> {
                 try {
-                    if(shooter.invoke(event) instanceof ServerPlayer p && RoundDemo.botPlay()
-                            && RoundDemo.participant(p) && RoundDemo.inPlay(p)) {
-                        used(p.getMainHandItem());
-                        Guards.sound(p,RoundDemo.attacker(p),CompetitiveGuns.hearing(p.getMainHandItem()));
-                        BehaviorLog.event(p,"fire",BehaviorLog.item(p.getMainHandItem()));
+                    if(shooter.invoke(event) instanceof ServerPlayer p) try(var binding=Rooms.bind(p)) {
+                        if(RoundDemo.botPlay() && RoundDemo.participant(p) && RoundDemo.inPlay(p)) {
+                            used(p.getMainHandItem());
+                            Guards.sound(p,RoundDemo.attacker(p),CompetitiveGuns.hearing(p.getMainHandItem()));
+                            BehaviorLog.event(p,"fire",BehaviorLog.item(p.getMainHandItem()));
+                        }
                     }
                 } catch(ReflectiveOperationException ex) { PixelStrike.LOGGER.warn("AI hearing failed",ex); }
             });
@@ -153,9 +165,11 @@ public final class Shop {
                     if(!event.isCancelable()) return;
                     try {
                         if(shooter.invoke(event) instanceof net.minecraft.world.entity.LivingEntity actor
-                                && !actor.level().isClientSide && (ObjectiveAction.busy(actor)
+                                && !actor.level().isClientSide) try(var binding=Rooms.bind(actor)) {
+                            if(ObjectiveAction.busy(actor)
                                 || actor instanceof ServerPlayer p && (RoundDemo.isolated(p)
-                                || RoundDemo.participant(p) && CompetitiveGuns.retired(p.getMainHandItem())))) event.setCanceled(true);
+                                || RoundDemo.participant(p) && CompetitiveGuns.retired(p.getMainHandItem()))) event.setCanceled(true);
+                        }
                     } catch(ReflectiveOperationException ex) {
                         PixelStrike.LOGGER.warn("TaCZ action hook failed",ex);
                     }
@@ -166,18 +180,15 @@ public final class Shop {
         }
     }
 
-    private static GunCatalog catalogData;
-    private static final Map<String,Product> presets=new HashMap<>();
-
     private static Product findGun(String key) {
-        for(var v:products) if(v.key.equals(key) && GROUPS.contains(v.group)) return v;
+        for(var v:state().products) if(v.key.equals(key) && GROUPS.contains(v.group)) return v;
         return null;
     }
 
     private static void add(String group,String key,int price,String team) {
         if(findGun(key)!=null) return;
         var product=resolve(group,key,price,team);
-        if(product!=null) products.add(product);
+        if(product!=null) state().products.add(product);
     }
 
     private static void addRifle(String id) {
@@ -244,8 +255,8 @@ public final class Shop {
         String key=id.startsWith("tacz:")?id.substring(5):id;
         if(!GunCatalog.validKey(key) || !id.equals(gunId(key))) return null;
         var product=findGun(key);
-        if(product==null) product=presets.get(key);
-        if(product==null && catalogData.entries().size()<GunCatalog.MAX_GUNS) product=resolve(null,key,1000,"");
+        if(product==null) product=state().presets.get(key);
+        if(product==null && state().catalogData.entries().size()<GunCatalog.MAX_GUNS) product=resolve(null,key,1000,"");
         return product!=null && held.is(product.item.getItem())?product:null;
     }
 
@@ -254,17 +265,17 @@ public final class Shop {
         item.getOrCreateTag().putInt(MatchSupply.CONFIGURED_RESERVE,e.reserve());
         item.getOrCreateTag().putInt("DummyAmmo",e.reserve());
         var v=new Product(base.group,e.key(),e.price(),e.team(),item);
-        int index=products.indexOf(base);
-        if(index>=0) products.set(index,v);
-        else products.add(v);
+        int index=state().products.indexOf(base);
+        if(index>=0) state().products.set(index,v);
+        else state().products.add(v);
     }
 
     private static void ensureCatalog(ServerLevel level) {
-        if(products.isEmpty() || catalogData!=GunCatalog.get(level)) catalog(level);
+        if(state().products.isEmpty() || state().catalogData!=GunCatalog.get(level)) catalog(level);
     }
     public static int gunCount(ServerLevel level) {
         ensureCatalog(level);
-        return (int)products.stream().filter(v->GROUPS.contains(v.group)).count();
+        return (int)state().products.stream().filter(v->GROUPS.contains(v.group)).count();
     }
     static boolean catalogGun(ServerLevel level,String id) {
         ensureCatalog(level);
@@ -275,15 +286,16 @@ public final class Shop {
     }
     static void beginHalf(ServerLevel level,Set<UUID> ids,boolean overtime) {
         clear(level);
-        half=UUID.randomUUID();
-        for (var id:ids) accounts.put(id,new Wallet(overtime));
+        state().half=UUID.randomUUID();
+        for (var id:ids) state().accounts.put(id,new Wallet(overtime));
         catalog(level);
     }
     private static void catalog(ServerLevel level) {
-        products.clear();
-        sidearms.clear();
-        presets.clear();
-        catalogData=GunCatalog.get(level);
+        var roomState=state();
+        roomState.products.clear();
+        roomState.sidearms.clear();
+        roomState.presets.clear();
+        roomState.catalogData=GunCatalog.get(level);
         if (ModList.get().isLoaded("tacz")) {
             add("pistols","glock_17",200,"T");
             add("pistols","m1911",200,"CT");
@@ -323,35 +335,34 @@ public final class Shop {
                     int price=json.get("price").getAsInt();
                     if(key.startsWith("tacz:")) key=key.substring(5);
                     if(GunCatalog.validKey(key) && price>0 && price<=GunCatalog.MAX_PRICE && Set.of("","CT","T").contains(team)
-                            && GROUPS.contains(group) && products.size()<GunCatalog.MAX_GUNS)
+                            && GROUPS.contains(group) && roomState.products.size()<GunCatalog.MAX_GUNS)
                         add(group,key,price,team);
                 } catch(Exception ex) {PixelStrike.LOGGER.warn("Invalid weapon entry {}",path,ex);}
             }
             // Keep the original team, price and category for re-adding a removed preset.
-            for(var v:products) presets.put(v.key,v);
-            products.removeIf(v->catalogData.removed(v.key));
-            for(var e:catalogData.entries()) {
+            for(var v:roomState.products) roomState.presets.put(v.key,v);
+            roomState.products.removeIf(v->roomState.catalogData.removed(v.key));
+            for(var e:roomState.catalogData.entries()) {
                 var base=findGun(e.key());
                 if(base==null) base=resolve(null,e.key(),e.price(),e.team());
                 if(base!=null) apply(e,base);
             }
         }
-        products.add(new Product("gear","vest",650,"",new ItemStack(Items.IRON_CHESTPLATE)));
-        products.add(new Product("gear","full",1000,"",new ItemStack(Items.IRON_HELMET)));
-        products.add(new Product("gear","kit",BotMarket.KIT_PRICE,"CT",new ItemStack(Items.SHEARS)));
+        roomState.products.add(new Product("gear","vest",650,"",new ItemStack(Items.IRON_CHESTPLATE)));
+        roomState.products.add(new Product("gear","full",1000,"",new ItemStack(Items.IRON_HELMET)));
+        roomState.products.add(new Product("gear","kit",BotMarket.KIT_PRICE,"CT",new ItemStack(Items.SHEARS)));
         for(var kind:UtilityItem.Kind.values())
-            products.add(new Product("gear",kind.key,kind.price,"",kind.stack()));
+            roomState.products.add(new Product("gear",kind.key,kind.price,"",kind.stack()));
     }
     record BotLoadout(ItemStack primary,ItemStack pistol,boolean kit,EnumSet<Kind> utilities) {
         ItemStack weapon() {return primary.isEmpty()?pistol:primary;}
     }
-    private static final Map<UUID,BotLoadout> bots=new HashMap<>();
     static int weaponValue(ItemStack gun) {
         if(!gun.hasTag() || !RoundLoot.gun(gun)) return 0;
         var tag=gun.getTag();
         if(tag.getInt("GunCurrentAmmoCount")<=0 && !tag.getBoolean("HasBulletInBarrel")
                 && tag.getInt("DummyAmmo")<=0) return 0;
-        for(var p:products) if(gunId(p.key).equals(tag.getString("GunId"))) return p.price;
+        for(var p:state().products) if(gunId(p.key).equals(tag.getString("GunId"))) return p.price;
         return 1;
     }
     static ItemStack exchange(Guards.Guard bot,ItemStack next) {
@@ -359,19 +370,19 @@ public final class Shop {
         boolean pistol=sidearm(next);
         bot.loadout=pistol?new BotLoadout(old.primary,next,old.kit,old.utilities):
                 new BotLoadout(next,old.pistol,old.kit,old.utilities);
-        bots.put(bot.key,bot.loadout);
+        state().bots.put(bot.key,bot.loadout);
         return pistol?old.pistol:old.primary;
     }
-    static void botDied(UUID id) {bots.remove(id);armor.remove(id);}
+    static void botDied(UUID id) {state().bots.remove(id);state().armor.remove(id);}
     static float mitigateBot(UUID id,float amount,boolean head) {
-        var a=armor.get(id);
+        var a=state().armor.get(id);
         return a==null?amount:a.absorb(amount,head);
     }
     private static ItemStack order(Wallet w,boolean t,String key,boolean free) {
-        for(var p:products) if(p.key.equals(key) && (p.team.isEmpty() || p.team.equals(t?"T":"CT"))) {
+        for(var p:state().products) if(p.key.equals(key) && (p.team.isEmpty() || p.team.equals(t?"T":"CT"))) {
             if(!free && w.cash<p.price) return ItemStack.EMPTY;
             var item=p.item.copy();
-            item.getOrCreateTag().putUUID(MARK,half);
+            item.getOrCreateTag().putUUID(MARK,state().half);
             if(!free) w.credit(-p.price);
             return item;
         }
@@ -385,18 +396,18 @@ public final class Shop {
     static boolean botMayPickUp(boolean t,ItemStack stack) {
         if(CompetitiveGuns.retired(stack)) return false;
         var pool=Pool.of(t,sidearm(stack));
-        var allowed=catalogData.pool(pool);
+        var allowed=state().catalogData.pool(pool);
         if(allowed.isEmpty()) return true;
         var gun=findGun(gunKey(stack));
         return gun!=null && allowed.contains(gun.key) && pool.accepts(gun.team,gun.group);
     }
     private static List<BotMarket.Gun> offers(boolean t,boolean pistol,ItemStack current) {
         var pool=Pool.of(t,pistol);
-        var allowed=catalogData.pool(pool);
+        var allowed=state().catalogData.pool(pool);
         String held=gunKey(current);
         if(!current.isEmpty() && (!pistol || allowed.contains(held)
                 || allowed.isEmpty() && !held.equals(t?"glock_17":"m1911"))) return List.of();
-        return products.stream().filter(g->pool.accepts(g.team,g.group) && !g.key.equals(held)
+        return state().products.stream().filter(g->pool.accepts(g.team,g.group) && !g.key.equals(held)
                 && (allowed.isEmpty() || allowed.contains(g.key)))
                 .map(g->new BotMarket.Gun(g.key,g.price,g.group.equals("rifles"))).toList();
     }
@@ -406,7 +417,7 @@ public final class Shop {
         for(var entry:teams.entrySet()) {
             var id=entry.getKey();
             if(id.equals(self) || entry.getValue()!=t) continue;
-            var saved=bots.get(id);
+            var saved=state().bots.get(id);
             if(saved!=null) {
                 if(saved.kit) kits++;
                 if(saved.utilities.contains(Kind.SMOKE)) smoke++;
@@ -431,30 +442,31 @@ public final class Shop {
     }
     // After initial equipment is issued. Only bots pay, one order per donor and no refund receipt.
     static void shareWeapons(List<Guards.Guard> side,BotTactics.Buy plan) {
+        var roomState=state();
         if(side.isEmpty() || (plan!=BotTactics.Buy.FULL && plan!=BotTactics.Buy.FORCE)) return;
         boolean t=side.get(0).t;
         var pool=Pool.of(t,false);
-        var allowed=catalogData.pool(pool);
+        var allowed=roomState.catalogData.pool(pool);
         var need=new ArrayList<net.minecraft.world.entity.LivingEntity>();
         for(var p:((ServerLevel)side.get(0).level()).players()) {
             if(!RoundDemo.participant(p) || RoundDemo.attacker(p)!=t || !p.isAlive()
-                    || p.getInventory().getFreeSlot()<0 || !accounts.containsKey(p.getUUID())) continue;
+                    || p.getInventory().getFreeSlot()<0 || !roomState.accounts.containsKey(p.getUUID())) continue;
             if(p.getInventory().items.stream().noneMatch(s->RoundLoot.gun(s) && !sidearm(s))) need.add(p);
         }
         for(var mate:side) if(mate.loadout.primary().isEmpty()) need.add(mate);
-        need.sort(Comparator.comparingInt(e->accounts.get(e.getUUID()).cash));
+        need.sort(Comparator.comparingInt(e->roomState.accounts.get(e.getUUID()).cash));
         for(var donor:side) {
             if(need.isEmpty() || donor.loadout.primary().isEmpty()) continue;
-            var payer=accounts.get(donor.key);
-            int budget=BotCommand.giftBudget(payer.cash,accounts.get(need.get(0).getUUID()).cash,plan);
+            var payer=roomState.accounts.get(donor.key);
+            int budget=BotCommand.giftBudget(payer.cash,roomState.accounts.get(need.get(0).getUUID()).cash,plan);
             if(budget<=0) continue;
-            var choice=products.stream().filter(v->pool.accepts(v.team,v.group) && v.price>0 && v.price<=budget
+            var choice=roomState.products.stream().filter(v->pool.accepts(v.team,v.group) && v.price>0 && v.price<=budget
                     && (allowed.isEmpty() || allowed.contains(v.key))).max(Comparator.comparingInt(Product::price));
             if(choice.isEmpty()) continue;
             var receiver=need.remove(0);
             var gun=order(payer,t,choice.get().key,false);
             if(gun.isEmpty()) continue;
-            MatchSupply.refill(gun,half);
+            MatchSupply.refill(gun,roomState.half);
             if(receiver instanceof Guards.Guard mate) {
                 exchange(mate,gun);
                 mate.gun.equip(gun);
@@ -473,9 +485,9 @@ public final class Shop {
         int count=0,ready=0,total=0;
         for(var entry:teams.entrySet()) {
             if(entry.getValue()!=t) continue;
-            var wallet=accounts.get(entry.getKey());
+            var wallet=state().accounts.get(entry.getKey());
             if(wallet==null) continue;
-            var saved=bots.get(entry.getKey());
+            var saved=state().bots.get(entry.getKey());
             if(wallet.cash>=(t?3900:4400) || saved!=null && weaponValue(saved.primary())>=2000) ready++;
             total+=wallet.cash;
             count++;
@@ -484,14 +496,15 @@ public final class Shop {
     }
 
     static BotLoadout equipBot(UUID id,boolean t,BotTactics.Buy plan) {
-        var account=accounts.get(id);
+        var roomState=state();
+        var account=roomState.accounts.get(id);
         int start=account.cash;
         // All purchases, including manual pools, share a spending ceiling.
         var w=new Wallet();
         int budget=BotTactics.budget(plan,start,account.lossLevel(),t);
         w.cash=budget;
-        var old=bots.get(id);
-        var a=armor.computeIfAbsent(id,k->new KitRules.Armor());
+        var old=roomState.bots.get(id);
+        var a=roomState.armor.computeIfAbsent(id,k->new KitRules.Armor());
         var primary=old==null?ItemStack.EMPTY:old.primary;
         var pistol=old==null?order(w,t,t?"glock_17":"m1911",true):old.pistol;
         boolean kit=!t && old!=null && old.kit;
@@ -512,18 +525,18 @@ public final class Shop {
         }
         if(choice.kit()) kit=!order(w,false,"kit",false).isEmpty();
         BotUtility.buy(w,utilities,choice.utilities());
-        MatchSupply.refill(primary,half);
-        MatchSupply.refill(pistol,half);
+        MatchSupply.refill(primary,roomState.half);
+        MatchSupply.refill(pistol,roomState.half);
         var result=new BotLoadout(primary,pistol,kit,utilities);
         account.credit(w.cash-budget);
-        bots.put(id,result);
+        roomState.bots.put(id,result);
         PixelStrike.LOGGER.info("AI buy #{} team={} cash={} -> {} gun={} armor={} helmet={} kit={} utilities={} plan={} budget={}",Guards.number(id),t?"T":"CT",start,account.cash,
                 result.weapon().hasTag()?result.weapon().getTag().getString("GunId"):"none",a.points,a.helmet,kit,utilities,plan,budget);
         return result;
     }
     // Filter at the source. Death cameras retain their owner's team, even in spectator mode.
     static CompoundTag boardCash(Map<UUID,Boolean> teams,UUID viewer,boolean audience) {
-        return boardCash(accounts,teams,viewer,audience);
+        return boardCash(state().accounts,teams,viewer,audience);
     }
     static CompoundTag boardCash(Map<UUID,Wallet> wallets,Map<UUID,Boolean> teams,UUID viewer,boolean audience) {
         var balances=new CompoundTag();
@@ -541,29 +554,29 @@ public final class Shop {
         for(var side:teams.entrySet()) {
             String key=side.getValue()?"tLoss":"ctLoss";
             if(tag.contains(key)) continue;
-            var wallet=accounts.get(side.getKey());
+            var wallet=state().accounts.get(side.getKey());
             if(wallet!=null) tag.putInt(key,wallet.lossLevel());
         }
     }
 
     static void balance(UUID id,CompoundTag tag) {
-        var w=accounts.get(id);
+        var w=state().accounts.get(id);
         if(w!=null) tag.putInt("cash",w.cash);
-        var vest=armor.get(id);
+        var vest=state().armor.get(id);
         if(vest!=null) {
             tag.putInt("armor",vest.points);
             tag.putBoolean("helmet",vest.helmet);
         }
     }
     static int credit(UUID id,int amount) {
-        var wallet=accounts.get(id);
+        var wallet=state().accounts.get(id);
         if(wallet==null) return 0;
         int before=wallet.cash;
         wallet.credit(amount);
         return wallet.cash-before;
     }
     static void finish(UUID id,boolean won,RoundClock.Outcome result,boolean t,boolean alive,int ctKills) {
-        accounts.get(id).finish(won,result,t,alive,ctKills);
+        state().accounts.get(id).finish(won,result,t,alive,ctKills);
     }
     static boolean issued(ItemStack s) {
         return s.hasTag() && s.getTag().hasUUID(MARK);
@@ -573,43 +586,43 @@ public final class Shop {
         return same>=0 ? same : p.getInventory().getFreeSlot();
     }
     static boolean stale(ItemStack stack) {
-        return stack.hasTag() && stack.getTag().hasUUID(MARK) && !stack.getTag().getUUID(MARK).equals(half);
+        return stack.hasTag() && stack.getTag().hasUUID(MARK) && !stack.getTag().getUUID(MARK).equals(state().half);
     }
     static void clear(ServerLevel level) {
-        lastSent.clear();
-        half=null;
+        var roomState=state();
+        roomState.lastSent.clear();
+        roomState.half=null;
         RoundLoot.purgeShop();
-        if (level!=null) for (var p:level.getServer().getPlayerList().getPlayers()) {
+        if (level!=null) for (var p:level.players()) if(roomState.accounts.containsKey(p.getUUID())) {
             RoundLoot.purge(p);
-            if (accounts.containsKey(p.getUUID())) ArenaPackets.send(p,new ArenaPackets.Store(new CompoundTag()));
+            if (roomState.accounts.containsKey(p.getUUID())) ArenaPackets.send(p,new ArenaPackets.Store(new CompoundTag()));
         }
-        equipped.clear();
-        bots.clear();
+        roomState.equipped.clear();
+        roomState.bots.clear();
         KnifeCombat.clear();
-        armor.clear();
-        accounts.clear();
-        catalogData=null;
-        presets.clear();
-        products.clear();
-        sidearms.clear();
+        roomState.armor.clear();
+        roomState.accounts.clear();
+        roomState.catalogData=null;
+        roomState.presets.clear();
+        roomState.products.clear();
+        roomState.sidearms.clear();
     }
     private static final List<String> GROUPS=List.of("pistols","smgs","rifles");
     static String gunId(String key) {return key.contains(":")?key:"tacz:"+key;}
     static int killReward(String weapon) {
-        return catalogData==null?Wallet.reward(weapon):catalogData.reward(weapon);
+        return state().catalogData==null?Wallet.reward(weapon):state().catalogData.reward(weapon);
     }
-    private static final Map<UUID,Set<String>> equipped=new HashMap<>();
     private static List<String> lineup(ServerPlayer p,String team,String group) {
         var keys=new LinkedHashSet<String>();
         var saved=MatchArchive.profile(p).getList("pixelstrike:"+team+"_"+group,Tag.TAG_STRING);
-        var valid=products.stream().filter(v->v.group.equals(group) && (v.team.isEmpty() || v.team.equals(team)))
+        var valid=state().products.stream().filter(v->v.group.equals(group) && (v.team.isEmpty() || v.team.equals(team)))
                 .map(Product::key).toList();
         for(var entry:saved) {
             String key=CompetitiveGuns.migrate(entry.getAsString());
             if(valid.contains(key)) keys.add(key);
         }
         // Newly registered guns belong in the reserve pool until explicitly equipped.
-        for(var key:valid) if(presets.containsKey(key)) keys.add(key);
+        for(var key:valid) if(state().presets.containsKey(key)) keys.add(key);
         return new ArrayList<>(keys.stream().limit(5).toList());
     }
     private static CompoundTag details(Product v) {
@@ -625,10 +638,10 @@ public final class Shop {
     }
 
     private static Product startingGun(ServerPlayer p,Pool pool) {
-        var allowed=catalogData.starters(pool);
+        var allowed=state().catalogData.starters(pool);
         String selected=CompetitiveGuns.migrate(MatchArchive.profile(p).getString("pixelstrike:start_"+pool.name()));
         Product first=null;
-        for(var v:products) if(pool.accepts(v.team,v.group) && allowed.contains(v.key)) {
+        for(var v:state().products) if(pool.accepts(v.team,v.group) && allowed.contains(v.key)) {
             if(v.key.equals(selected)) return v;
             if(first==null) first=v;
         }
@@ -638,20 +651,21 @@ public final class Shop {
     }
 
     public static void starter(ServerPlayer p,String action,int code,String key) {
+        var roomState=state();
         boolean admin=!action.equals("starter");
         if((admin && !p.hasPermissions(2)) || p.isRemoved() || RoundDemo.running() || code<0 || code>=4) return;
         ensureCatalog(p.serverLevel());
         var pool=Pool.values()[code];
-        var allowed=catalogData.starters(pool);
+        var allowed=roomState.catalogData.starters(pool);
         String pref="pixelstrike:start_"+pool.name();
-        if(action.equals("startReset")) catalogData.resetStarter(pool);
-        else if(action.equals("startManual")) catalogData.mode(pool,true,false);
+        if(action.equals("startReset")) roomState.catalogData.resetStarter(pool);
+        else if(action.equals("startManual")) roomState.catalogData.mode(pool,true,false);
         else if(!key.isEmpty()) {
             var gun=findGun(key);
             if(gun==null || !pool.accepts(gun.team,gun.group)) return;
             if(admin) {
-                catalogData.mode(pool,true,false);
-                catalogData.starter(pool,key,action.equals("startAllow"));
+                roomState.catalogData.mode(pool,true,false);
+                roomState.catalogData.starter(pool,key,action.equals("startAllow"));
             }
             else if(allowed.contains(key)) MatchArchive.profile(p).putString(pref,key);
         }
@@ -661,12 +675,12 @@ public final class Shop {
         tag.putString("group",admin?"startPool":"starter");
         tag.putInt("code",code);
         tag.putString("focus",key);
-        tag.putBoolean("auto",catalogData.starters(pool).isEmpty());
-        tag.putBoolean("manual",admin && !catalogData.choices(pool,true).isEmpty());
+        tag.putBoolean("auto",roomState.catalogData.starters(pool).isEmpty());
+        tag.putBoolean("manual",admin && !roomState.catalogData.choices(pool,true).isEmpty());
         tag.putBoolean("knifeTab",true);
         var items=new ListTag();
-        for(var v:products) if(pool.accepts(v.team,v.group)) {
-            boolean enabled=(admin?catalogData.choices(pool,true):allowed).contains(v.key);
+        for(var v:roomState.products) if(pool.accepts(v.team,v.group)) {
+            boolean enabled=(admin?roomState.catalogData.choices(pool,true):allowed).contains(v.key);
             if(!admin && !enabled && v!=selected) continue;
             var entry=details(v);
             entry.putBoolean("allowed",admin?enabled:v==selected);
@@ -677,27 +691,28 @@ public final class Shop {
     }
 
     public static void botPool(ServerPlayer p,String action,int code,String key) {
+        var roomState=state();
         if(!p.hasPermissions(2) || p.isRemoved() || RoundDemo.running() || code<0 || code>=Pool.values().length) return;
         ensureCatalog(p.serverLevel());
         var pool=Pool.values()[code];
-        if(action.equals("botAuto")) catalogData.automatic(pool);
-        else if(action.equals("botManual")) catalogData.mode(pool,false,false);
+        if(action.equals("botAuto")) roomState.catalogData.automatic(pool);
+        else if(action.equals("botManual")) roomState.catalogData.mode(pool,false,false);
         else if(action.equals("botAllow") || action.equals("botBlock")) {
             var gun=findGun(key);
             if(gun==null || !pool.accepts(gun.team,gun.group)) return;
-            catalogData.mode(pool,false,false);
-            catalogData.select(pool,key,action.equals("botAllow"));
+            roomState.catalogData.mode(pool,false,false);
+            roomState.catalogData.select(pool,key,action.equals("botAllow"));
         } else if(!action.equals("botPool")) return;
         var tag=new CompoundTag();
         tag.putString("msg","loadout");
         tag.putString("group","botPool");
         tag.putInt("code",code);
         tag.putString("focus",key);
-        var selection=catalogData.choices(pool,false);
-        tag.putBoolean("auto",catalogData.pool(pool).isEmpty());
+        var selection=roomState.catalogData.choices(pool,false);
+        tag.putBoolean("auto",roomState.catalogData.pool(pool).isEmpty());
         tag.putBoolean("manual",!selection.isEmpty());
         var items=new ListTag();
-        for(var v:products) if(pool.accepts(v.team,v.group)) {
+        for(var v:roomState.products) if(pool.accepts(v.team,v.group)) {
             var entry=details(v);
             entry.putBoolean("allowed",selection.contains(v.key));
             items.add(entry);
@@ -717,7 +732,7 @@ public final class Shop {
         String team=code>=30?"CT":"T",group=GROUPS.get(code%30/10);
         int slot=code%10;
         var active=lineup(p,team,group);
-        if(slot<5 && slot<=active.size() && !active.contains(key) && products.stream().anyMatch(v->v.key.equals(key)
+        if(slot<5 && slot<=active.size() && !active.contains(key) && state().products.stream().anyMatch(v->v.key.equals(key)
                 && group.equals(v.group) && (v.team.isEmpty() || team.equals(v.team)))) {
             if(slot==active.size()) active.add(key);
             else active.set(slot,key);
@@ -729,6 +744,7 @@ public final class Shop {
 
     /** The personal inventory needs both teams together. Send each clean product stack once. */
     public static void roomStock(ServerPlayer p,String action,int code,String key) {
+        var roomState=state();
         if(p.isRemoved() || RoundDemo.running()) return;
         ensureCatalog(p.serverLevel());
         switch(action) {
@@ -741,7 +757,7 @@ public final class Shop {
                 if(code<0 || code>=Pool.values().length) return;
                 var pool=Pool.values()[code];
                 var gun=findGun(key);
-                if(gun!=null && pool.accepts(gun.team,gun.group) && catalogData.starters(pool).contains(key))
+                if(gun!=null && pool.accepts(gun.team,gun.group) && roomState.catalogData.starters(pool).contains(key))
                     MatchArchive.profile(p).putString("pixelstrike:start_"+pool.name(),key);
             }
             case "roomKnife" -> {
@@ -755,7 +771,7 @@ public final class Shop {
         tag.putString("group","roomStock");
         var items=new ListTag();
         var guns=new LinkedHashMap<String,CompoundTag>();
-        for(var v:products) if(GROUPS.contains(v.group)) guns.put(v.key,details(v));
+        for(var v:roomState.products) if(GROUPS.contains(v.group)) guns.put(v.key,details(v));
         for(String team:List.of("T","CT")) {
             for(String group:GROUPS) {
                 var equipped=lineup(p,team,group);
@@ -764,8 +780,8 @@ public final class Shop {
             for(boolean pistol:new boolean[]{true,false}) {
                 var pool=Pool.of(team.equals("T"),pistol);
                 var selected=startingGun(p,pool);
-                var choices=catalogData.starters(pool);
-                for(var v:products) if(pool.accepts(v.team,v.group) && (v==selected || choices.contains(v.key)))
+                var choices=roomState.catalogData.starters(pool);
+                for(var v:roomState.products) if(pool.accepts(v.team,v.group) && (v==selected || choices.contains(v.key)))
                     guns.get(v.key).putByte("start"+team,(byte)(v==selected?2:1));
             }
         }
@@ -797,7 +813,7 @@ public final class Shop {
         tag.putString("focus",focus);
         editorData(p,tag);
         var items=new ListTag();
-        for(var v:products) if(GROUPS.contains(v.group)) {
+        for(var v:state().products) if(GROUPS.contains(v.group)) {
             var entry=details(v);
             entry.putBoolean("canRemove",true);
             items.add(entry);
@@ -817,7 +833,7 @@ public final class Shop {
         tag.putString("focus",focus);
         if(p.hasPermissions(2)) editorData(p,tag);
         var items=new ListTag();
-        for(var v:products) if(group.equals(v.group) && (v.team.isEmpty() || team.equals(v.team))) {
+        for(var v:state().products) if(group.equals(v.group) && (v.team.isEmpty() || team.equals(v.team))) {
             var entry=details(v);
             if(tag.getBoolean("editGuns")) entry.putBoolean("canRemove",true);
             entry.putInt("slot",active.indexOf(v.key));
@@ -834,13 +850,14 @@ public final class Shop {
     }
 
     public static void removeGun(ServerPlayer p,int code,String key) {
+        var roomState=state();
         if(!p.hasPermissions(2) || RoundDemo.running() || p.isRemoved()
                 || code<0 || code>ArenaPackets.GUN_ADMIN_CODE || code%10>=5 || !GunCatalog.validKey(key)) return;
         ensureCatalog(p.serverLevel());
         var gun=findGun(key);
-        if(gun!=null && onGunPage(gun,code) && catalogData.remove(key,presets.containsKey(key))) {
-            products.remove(gun);
-            equipped.clear();
+        if(gun!=null && onGunPage(gun,code) && roomState.catalogData.remove(key,roomState.presets.containsKey(key))) {
+            roomState.products.remove(gun);
+            roomState.equipped.clear();
         }
         if(code==ArenaPackets.GUN_ADMIN_CODE) gunAdmin(p,"");
         else showLoadout(p,code,"");
@@ -848,16 +865,17 @@ public final class Shop {
 
     // Adding always resolves the current main hand again. Editing can only target an existing entry.
     private static Product configure(ServerPlayer p,boolean adding,String expected,String team,int price,int reserve,Integer reward) {
+        var roomState=state();
         if(!p.hasPermissions(2) || RoundDemo.running() || p.isRemoved()) return null;
         ensureCatalog(p.serverLevel());
         var gun=adding?heldGun(p):findGun(expected);
         if(gun==null || expected!=null && !gun.key.equals(expected)) return null;
         var entry=new GunCatalog.Entry(gun.key,team,price,reserve,reward==null?killReward(gunId(gun.key)):reward);
-        boolean restoring=catalogData.removed(gun.key);
-        if(restoring && presets.containsKey(gun.key) && gun.team.equals(team) && gun.price==price
+        boolean restoring=roomState.catalogData.removed(gun.key);
+        if(restoring && roomState.presets.containsKey(gun.key) && gun.team.equals(team) && gun.price==price
                 && MatchSupply.supply(gun.item.getTag()).reserve()==reserve && entry.reward()==killReward(gunId(gun.key))) {
-            catalogData.restorePreset(gun.key);
-        } else if(!catalogData.put(entry)) return null;
+            roomState.catalogData.restorePreset(gun.key);
+        } else if(!roomState.catalogData.put(entry)) return null;
         // Rebuild to put a restored template back at its original position in the lineup.
         if(restoring) catalog(p.serverLevel());
         else apply(entry,gun);
@@ -899,17 +917,16 @@ public final class Shop {
     }
     private static boolean allowed(ServerPlayer p,Product product) {
         if(product.group.equals("gear")) return RoundDemo.soloMode() || product.team.isEmpty() || product.team.equals(RoundDemo.team(p));
-        return equipped.computeIfAbsent(p.getUUID(),id->{
+        return state().equipped.computeIfAbsent(p.getUUID(),id->{
             var selected=new HashSet<String>();
             String team=RoundDemo.soloMode()?"T":RoundDemo.team(p);
             for(String group:GROUPS) selected.addAll(lineup(p,team,group));
             return selected;
         }).contains(product.key);
     }
-    private static final Map<String,Boolean> sidearms=new HashMap<>();
     static boolean sidearm(ItemStack stack) {
         if(!stack.hasTag()) return false;
-        return sidearms.computeIfAbsent(stack.getTag().getString("GunId"),key -> {
+        return state().sidearms.computeIfAbsent(stack.getTag().getString("GunId"),key -> {
             try {
                 var id=ResourceLocation.tryParse(key);
                 var index=gunIndex(id);
@@ -945,10 +962,11 @@ public final class Shop {
         return false;
     }
     public static void request(ServerPlayer p,boolean open,boolean drop,int index,String key) {
-        var wallet=accounts.get(p.getUUID());
+        var roomState=state();
+        var wallet=roomState.accounts.get(p.getUUID());
         if (wallet==null || !RoundDemo.participant(p)) return;
-        if (!open && !ObjectiveAction.busy(p) && index>=0 && index<products.size() && RoundDemo.buyTime(p)>0) {
-            var product=products.get(index);
+        if (!open && !ObjectiveAction.busy(p) && index>=0 && index<roomState.products.size() && RoundDemo.buyTime(p)>0) {
+            var product=roomState.products.get(index);
             int cost=price(p,product);
             if (!product.key.equals(key) || !allowed(p,product) || cost<=0 || wallet.cash<cost
                     || p.containerMenu!=p.inventoryMenu) { sync(p,false); return; }
@@ -963,7 +981,7 @@ public final class Shop {
             }
             int slot=purchaseSlot(p,product);
             if ((slot>=0 || protection(product)) && !owned(p,product)) {
-                var a=armor.computeIfAbsent(p.getUUID(),id->new KitRules.Armor());
+                var a=roomState.armor.computeIfAbsent(p.getUUID(),id->new KitRules.Armor());
                 int previous=a.points;
                 boolean helmet=a.helmet;
                 UUID receipt=null;
@@ -1002,13 +1020,14 @@ public final class Shop {
         return -1;
     }
     public static void refund(ServerPlayer p,int index,String key) {
-        var w=accounts.get(p.getUUID());
+        var roomState=state();
+        var w=roomState.accounts.get(p.getUUID());
         if(w==null || !RoundDemo.participant(p)) return;
         boolean all=index==-1 && key.equals("all");
         if(RoundDemo.buyTime(p)>0 && !ObjectiveAction.busy(p) && !p.isUsingItem() && p.containerMenu==p.inventoryMenu
-                && p.inventoryMenu.getCarried().isEmpty() && (all || (index>=0 && index<products.size()
-                && products.get(index).key.equals(key) && allowed(p,products.get(index))))) {
-            var a=armor.get(p.getUUID());
+                && p.inventoryMenu.getCarried().isEmpty() && (all || (index>=0 && index<roomState.products.size()
+                && roomState.products.get(index).key.equals(key) && allowed(p,roomState.products.get(index))))) {
+            var a=roomState.armor.get(p.getUUID());
             for(var receipt:List.copyOf(w.purchases)) {
                 if(!all && !receipt.key().equals(key)) continue;
                 int slot=receipt.equipment()?refundSlot(p,receipt):-1;
@@ -1024,8 +1043,8 @@ public final class Shop {
         sync(p,false);
     }
     static void recordGear(ServerPlayer p,com.google.gson.JsonObject row) {
-        var wallet=accounts.get(p.getUUID());
-        var vest=armor.get(p.getUUID());
+        var wallet=state().accounts.get(p.getUUID());
+        var vest=state().armor.get(p.getUUID());
         if(wallet!=null) row.addProperty("cash",wallet.cash);
         row.addProperty("armor",vest==null?0:vest.points);
         row.addProperty("helmet",vest!=null && vest.helmet);
@@ -1039,9 +1058,9 @@ public final class Shop {
     }
     private static CompoundTag teammateGear(ServerPlayer p) {
         var counts=new CompoundTag();
-        for(var id:accounts.keySet()) {
+        for(var id:state().accounts.keySet()) {
             if(!RoundDemo.livingAlly(p,id)) continue;
-            var loadout=bots.get(id);
+            var loadout=state().bots.get(id);
             if(loadout!=null) {
                 countGear(counts,loadout.weapon());
                 if(!loadout.primary().isEmpty()) countGear(counts,loadout.pistol());
@@ -1053,7 +1072,7 @@ public final class Shop {
                 for(var stack:mate.getInventory().items) countGear(counts,stack);
                 countGear(counts,mate.getOffhandItem());
             }
-            var a=armor.get(id);
+            var a=state().armor.get(id);
             if(a!=null && a.points>0) {
                 String key=a.helmet?"full":"vest";
                 counts.putInt(key,counts.getInt(key)+1);
@@ -1062,16 +1081,16 @@ public final class Shop {
         return counts;
     }
     // Key by connection, not UUID: reconnects must receive a fresh HUD snapshot.
-    private static final Map<net.minecraft.server.network.ServerGamePacketListenerImpl,HudSnapshot> lastSent=new java.util.WeakHashMap<>();
-    static void forget(ServerPlayer p) {lastSent.remove(p.connection);}
+    static void forget(ServerPlayer p) {state().lastSent.remove(p.connection);}
     static void syncAll(ServerLevel level) {
         for (var p:level.players()) if (RoundDemo.participant(p)) sync(p,false);
     }
     private static void sync(ServerPlayer p,boolean open) {
+        var roomState=state();
         var tag=new CompoundTag();
         tag.putBoolean("paused",RoundDemo.paused());
         tag.putBoolean("canThrow",RoundDemo.botPlay() && RoundDemo.inPlay(p));
-        tag.putInt("cash",accounts.get(p.getUUID()).cash);
+        tag.putInt("cash",roomState.accounts.get(p.getUUID()).cash);
         tag.put("board",RoundDemo.boardInfo(p));
         RoundDemo.report(p,tag);
         var access=RoundDemo.shopAccess(p);
@@ -1081,14 +1100,14 @@ public final class Shop {
         // Check the server position on every open, even if the client's last snapshot is stale.
         open=open && access.inZone();
         tag.putString("team",RoundDemo.team(p));
-        var a=armor.computeIfAbsent(p.getUUID(),id->new KitRules.Armor());
+        var a=roomState.armor.computeIfAbsent(p.getUUID(),id->new KitRules.Armor());
         tag.putInt("armor",a.points);
         tag.putBoolean("helmet",a.helmet);
         if(tag.getInt("ticks")>0) {
             tag.put("teammates",teammateGear(p));
             var refunds=new CompoundTag();
             boolean checkedArmor=false;
-            for(var receipt:accounts.get(p.getUUID()).purchases) {
+            for(var receipt:roomState.accounts.get(p.getUUID()).purchases) {
                 if(receipt.equipment()) {
                     if(refundSlot(p,receipt)<0) continue;
                 } else {
@@ -1107,8 +1126,8 @@ public final class Shop {
         var unavailable=new CompoundTag();
         int blocked=0;
         var list=new ListTag();
-        for (int i=0;i<products.size();i++) {
-            var product=products.get(i);
+        for (int i=0;i<roomState.products.size();i++) {
+            var product=roomState.products.get(i);
             if (!allowed(p,product)) continue;
             if ((!protection(product) && purchaseSlot(p,product)<0) || owned(p,product)) { unavailable.putBoolean(product.key,true); if(i<32) blocked|=1<<i; }
             if (protection(product)) tag.putInt(product.key,price(p,product));
@@ -1130,7 +1149,7 @@ public final class Shop {
 
     private static void sendState(ServerPlayer p,CompoundTag tag,boolean open) {
         if(open) forget(p);
-        else if(!lastSent.computeIfAbsent(p.connection,k->new HudSnapshot()).due(
+        else if(!state().lastSent.computeIfAbsent(p.connection,k->new HudSnapshot()).due(
                 tag,tag.getCompound("board"),p.level().getGameTime(),ArenaPackets.compact(p),false)) return;
         ArenaPackets.send(p,new ArenaPackets.Store(tag));
     }

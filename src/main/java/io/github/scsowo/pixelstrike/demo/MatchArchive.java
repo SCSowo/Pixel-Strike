@@ -9,25 +9,30 @@ import java.util.*;
 public final class MatchArchive {
     private static final String KEY="pixelstrike:results";
     private static final String MVP_TOTAL="pixelstrike:mvp_total";
-    private static long start;
-    static long matchId() {return start;}
+    static final class State {
+        long start;
+        int slot;
+        CompoundTag first;
+        boolean saved;
+        final Map<UUID,int[]> rounds=new HashMap<>();
+        String history="";
+    }
+    private static final RoomScope.Local<State> LOCAL=new RoomScope.Local<>(State::new);
+    static State state() {return LOCAL.get();}
+
+    static long matchId() {return state().start;}
     static void remember(ListTag games,CompoundTag game) {
         games.add(0,game);
         while(games.size()>12) games.remove(games.size()-1);
     }
-    private static int slot;
-    private static CompoundTag first;
-    private static boolean saved;
-    private static final Map<UUID,int[]> rounds=new HashMap<>();
-    private static String history="";
 
     // Snapshot after the MVP is awarded, before the next round or side swap.
     static void round(MatchStats stats,Set<UUID> players) {
-        history=stats.history();
-        int offset=(history.length()-1)*5;
+        state().history=stats.history();
+        int offset=(state().history.length()-1)*5;
         for(var id:players) {
             var row=stats.row(id);
-            int[] values=rounds.computeIfAbsent(id,k->new int[RoundClock.MAX_ROUNDS*5]);
+            int[] values=state().rounds.computeIfAbsent(id,k->new int[RoundClock.MAX_ROUNDS*5]);
             values[offset]=row.kills;
             values[offset+1]=row.deaths;
             values[offset+2]=row.assists;
@@ -36,13 +41,15 @@ public final class MatchArchive {
         }
     }
 
+    private static long lastId;
     static void begin(int selected) {
-        slot=selected;
-        start=System.currentTimeMillis();
-        first=null;
-        rounds.clear();
-        history="";
-        saved=false;
+        var roomState=state();
+        roomState.slot=selected;
+        roomState.start=lastId=Math.max(System.currentTimeMillis(),lastId+1);
+        roomState.first=null;
+        roomState.rounds.clear();
+        roomState.history="";
+        roomState.saved=false;
     }
 
     static CompoundTag profile(ServerPlayer p) {
@@ -113,7 +120,7 @@ public final class MatchArchive {
     }
 
     static void putMap(CompoundTag target,CompoundTag arena) {
-        target.putInt("slot",slot);
+        target.putInt("slot",state().slot);
         target.putString("map",arena.getString("name"));
     }
 
@@ -134,18 +141,19 @@ public final class MatchArchive {
     }
 
     static CompoundTag capture(CompoundTag arena,List<MatchBoard.Row> rows,RoundClock clock) {
+        var roomState=state();
         // Only the regulation half is stored separately. The round-27 swap must not
         // replace it. Every subsequent split is available in the cumulative round rows.
-        if(saved || !clock.finished() && (first!=null || clock.tScore+clock.ctScore!=RoundClock.HALF)) return null;
+        if(roomState.saved || !clock.finished() && (roomState.first!=null || clock.tScore+clock.ctScore!=RoundClock.HALF)) return null;
         var current=new CompoundTag();
         for(var r:rows) current.putIntArray(r.id().toString(),new int[]{r.kills(),r.deaths(),r.assists(),r.damage(),r.awards()});
-        if(!clock.finished()) {first=current;return null;}
-        saved=true;
+        if(!clock.finished()) {roomState.first=current;return null;}
+        roomState.saved=true;
         var game=new CompoundTag();
         putMap(game,arena);
         game.putLong("end",System.currentTimeMillis());
-        game.putInt("seconds",(int)((game.getLong("end")-start)/1000));
-        game.putString("history",history);
+        game.putInt("seconds",(int)((game.getLong("end")-roomState.start)/1000));
+        game.putString("history",roomState.history);
         game.putInt("ct",clock.ctScore);
         game.putInt("t",clock.tScore);
         // A legacy 13-12 match was final in round 25. Do not infer overtime from old scores.
@@ -159,15 +167,15 @@ public final class MatchArchive {
             var n=new CompoundTag();
             n.putString("name",r.name());
             n.putUUID("id",r.id());
-            var byRound=rounds.get(r.id());
-            if(byRound!=null) n.putIntArray("rounds",Arrays.copyOf(byRound,history.length()*5));
+            var byRound=roomState.rounds.get(r.id());
+            if(byRound!=null) n.putIntArray("rounds",Arrays.copyOf(byRound,roomState.history.length()*5));
             n.putBoolean("attack",r.attacker());
             n.putIntArray("total",current.getIntArray(r.id().toString()));
-            if(first!=null) n.putIntArray("half",first.getIntArray(r.id().toString()));
+            if(roomState.first!=null) n.putIntArray("half",roomState.first.getIntArray(r.id().toString()));
             list.add(n);
         }
         game.put("rows",list);
-        game.putLong("matchId",start);
+        game.putLong("matchId",roomState.start);
         game.putInt("self",-1);
         return game;
     }

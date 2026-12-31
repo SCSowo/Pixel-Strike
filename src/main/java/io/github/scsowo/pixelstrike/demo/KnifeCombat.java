@@ -26,10 +26,14 @@ import java.util.UUID;
 
 @Mod.EventBusSubscriber(modid=PixelStrike.MOD_ID)
 public final class KnifeCombat {
-    private static final Map<UUID,KnifeRules.Swing> swings=new HashMap<>();
+    static final class State {
+        final Map<UUID,KnifeRules.Swing> swings=new HashMap<>();
+    }
+    private static final RoomScope.Local<State> LOCAL=new RoomScope.Local<>(State::new);
+    static State state() {return LOCAL.get();}
 
     private KnifeCombat() {}
-    static void clear() {swings.clear();}
+    static void clear() {state().swings.clear();}
 
     // A normal item chosen as a knife must not be consumed, thrown or placed on right-click.
     @SubscribeEvent public static void use(PlayerInteractEvent.RightClickItem event) {
@@ -49,8 +53,10 @@ public final class KnifeCombat {
     public static void stab(PlayerInteractEvent.EntityInteract event) {
         if(event.getHand()!=InteractionHand.MAIN_HAND || !(event.getEntity() instanceof ServerPlayer p)) return;
         if(strike(p,event.getTarget(),true) || KnifeLoadout.issued(event.getItemStack())) {
-            event.setCancellationResult(InteractionResult.CONSUME);
-            event.setCanceled(true);
+        try(var roomBinding=Rooms.bind(p)) {
+                event.setCancellationResult(InteractionResult.CONSUME);
+                event.setCanceled(true);
+            }
         }
     }
 
@@ -69,7 +75,7 @@ public final class KnifeCombat {
                 || p.isUsingItem() || Defuse.working(p) || p.containerMenu!=p.inventoryMenu
                 || p.getCooldowns().isOnCooldown(p.getMainHandItem().getItem())) return true;
         long now=p.level().getGameTime();
-        var last=swings.get(p.getUUID());
+        var last=state().swings.get(p.getUUID());
         if(last!=null && !last.ready(now)) return true;
         if(!aimed(p,target,stab?2.5:3)) return true;
 
@@ -86,7 +92,7 @@ public final class KnifeCombat {
                 || !KnifeRules.behind(target.getX()-bot.getX(),target.getZ()-bot.getZ(),target.getYRot())
                 || !RoundUtility.sees(bot,target.getEyePosition()) || !aimed(bot,target,2.5)) return false;
         long now=bot.level().getGameTime();
-        var last=swings.get(bot.getUUID());
+        var last=state().swings.get(bot.getUUID());
         if(last!=null && !last.ready(now)) return false;
         apply(bot,target,true,true,last,now);
         return true;
@@ -98,7 +104,7 @@ public final class KnifeCombat {
                               KnifeRules.Swing last,long now) {
         var vest=Shop.armor(target.getUUID());
         var hit=KnifeRules.hit(stab,behind,last!=null && last.combo(now),vest==null?0:vest.points);
-        swings.put(p.getUUID(),new KnifeRules.Swing(now,stab));
+        state().swings.put(p.getUUID(),new KnifeRules.Swing(now,stab));
         if(stab) p.swing(InteractionHand.MAIN_HAND,true);
         if(target.hurt(new KnifeDamage(p),hit.health(target.getMaxHealth()))) {
             if(vest!=null) vest.wear(hit.wear());

@@ -126,7 +126,7 @@ final class GuardPosts {
                 boolean hidden=cover>0 && !clear(bot,feet.add(0,bot.getEyeHeight(),0),deeper);
                 score+=BotAngles.postBonus(true,hidden,cover,angle/Math.max(1,partners.size()));
             }
-            options.add(new Option(feet,score+Guards.posts.bonus(feet)+bot.getRandom().nextDouble()*2));
+            options.add(new Option(feet,score+Guards.state().posts.bonus(feet)+bot.getRandom().nextDouble()*2));
         }
         options.sort(Comparator.comparingDouble(Option::score).reversed());
         // Bound path searches even when the nearest cover is on an inaccessible roof.

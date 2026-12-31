@@ -46,7 +46,7 @@ Radar 的可选 `deaths` 独立于实时 dots，使用同样的坐标格式。�
 
 玩家商店同步和场内转播附带各自的 `board.cash`，用 UUID 对应当前资金。参赛者只收本队键值，死亡镜头沿用参赛身份。只有符合场内观众条件的非参赛者才收双方资金。公用 `MatchBoard` 消息及历史战绩不携带资金。技术暂停期间只有名单或比赛状态变化会立刻重发比分行，冻结期间每 40 刻保活，早于客户端 60 刻的轮廓超时。
 
-F6 和 `/psmenu` 共用房间，客户端根据 `Menu.op` 和 `active` 显示管理入口。`voteStart` 复用 Request，slot 为当前地图，value 为候选地图编号。Menu 通过 voteNeed、voteTime、voteMine 和 votes1 至 votes32 同步门槛、剩余秒数、个人选择和票数。StartVote 校验 OP、座位、维度、存活状态和地图可用性，阵容变化、OP 上线或超时取消投票。过半后调用原有开赛流程，失败还原原槽位。投票只保存在内存。保留旧的 `manage` 请求，操作均由服务端检查权限、对局状态和地图槽位。权限撤销、开赛或地图切换时，客户端通过 `poll` 退出失效的编辑页。
+F6 和 `/psmenu` 共用房间，客户端根据 `Menu.op` 和 `active` 显示管理入口。`voteStart` 复用 Request，slot 为当前地图，value 为候选地图编号。房间成员、准备、投票状态与新增请求见[房间协议](ROOMS.md)。保留旧的 `manage` 请求，操作均由服务端检查权限、对局状态和地图槽位。权限撤销、开赛或地图切换时，客户端通过 `poll` 退出失效的编辑页。
 
 地图设置用 `editSlot` 选择 0–32 号槽位。`Menu.mapSlots` 给出可编辑的正式槽位上限，旧服缺省为 8。服务端以木棍命中点处理 `wandFirst`、`wandFinish` 和 `wandQuick`。每位管理员的 `corner` 和 `cornerKey` 仅在自己的维度临时保存。换槽和开赛清除草稿，旧的脚下定位请求保留兼容。
 

@@ -18,9 +18,9 @@ public final class RoundBodiesGameTest {
         var base=h.absolutePos(new BlockPos(3,3,3));
         var victim=new FakePlayer(level,new GameProfile(UUID.randomUUID(),"Body"));
         victim.moveTo(base.getX()+.5,base.getY(),base.getZ()+.5,0,0);
-        var field=RoundDemo.class.getDeclaredField("pause");
+        var field=RoundDemo.State.class.getDeclaredField("pause");
         field.setAccessible(true);
-        var previous=field.get(null);
+        var previous=field.get(RoundDemo.state());
         try {
             for(var pos:BlockPos.betweenClosed(base.offset(-2,-1,-2),base.offset(2,2,2)))
                 level.setBlockAndUpdate(pos,(pos.getY()<base.getY()?Blocks.STONE:Blocks.AIR).defaultBlockState());
@@ -32,12 +32,12 @@ public final class RoundBodiesGameTest {
             var initial=body.pose();
             var pause=new MatchPause();
             pause.disconnect(UUID.randomUUID(),true,false,RoundClock.Phase.READY);
-            field.set(null,pause);
+            field.set(RoundDemo.state(),pause);
             var origin=initial[Ragdoll.PELVIS].add(-2,0,0);
             RoundBodies.impulse(level,origin,7,.7);
             RoundBodies.tick(level);
             h.assertTrue(Arrays.equals(initial,body.pose()),"body moved during pause");
-            field.set(null,new MatchPause());
+            field.set(RoundDemo.state(),new MatchPause());
             var wall=base.west();
             level.setBlockAndUpdate(wall,Blocks.STONE.defaultBlockState());
             RoundBodies.impulse(level,origin,7,.7);
@@ -48,7 +48,7 @@ public final class RoundBodiesGameTest {
             RoundBodies.tick(level);
             h.assertTrue(body.point(Ragdoll.PELVIS).x-initial[Ragdoll.PELVIS].x>.1,"missing blast impulse");
         } finally {
-            field.set(null,previous);
+            field.set(RoundDemo.state(),previous);
             RoundBodies.clear();
         }
         h.assertTrue(RoundBodies.active(level).isEmpty(),"round cleanup");

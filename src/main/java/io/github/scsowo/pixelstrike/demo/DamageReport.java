@@ -21,22 +21,27 @@ final class DamageReport {
         int hits,heads;
         final Set<UUID> bullets=new HashSet<>();
     }
-    private static final Map<UUID,Shot> shots=new HashMap<>();
-    private static final Map<UUID,Map<Key,Exchange>> taken=new HashMap<>();
-    private static final Map<UUID,String> lastWeapon=new HashMap<>();
-    static void clear() {taken.clear();shots.clear();lastWeapon.clear();}
+    static final class State {
+        final Map<UUID,Shot> shots=new HashMap<>();
+        final Map<UUID,Map<Key,Exchange>> taken=new HashMap<>();
+        final Map<UUID,String> lastWeapon=new HashMap<>();
+    }
+    private static final RoomScope.Local<State> LOCAL=new RoomScope.Local<>(State::new);
+    static State state() {return LOCAL.get();}
+
+    static void clear() {state().taken.clear();state().shots.clear();state().lastWeapon.clear();}
     static void shot(Entity bullet,Entity from,LivingEntity to,String gun,boolean head) {
         if(bullet==null) return;
         long now=to.level().getGameTime();
-        shots.values().removeIf(s->s.tick!=now);
-        shots.put(bullet.getUUID(),new Shot(from.getUUID(),to.getUUID(),gun,head,now));
+        state().shots.values().removeIf(s->s.tick!=now);
+        state().shots.put(bullet.getUUID(),new Shot(from.getUUID(),to.getUUID(),gun,head,now));
     }
-    static String last(UUID victim) { return lastWeapon.getOrDefault(victim,""); }
+    static String last(UUID victim) { return state().lastWeapon.getOrDefault(victim,""); }
     static void hit(LivingEntity p,DamageSource damage,float hp) {
         if(!RoundDemo.botPlay() || !(hp>0) || (p instanceof ServerPlayer who && (!RoundDemo.inPlay(who) || !RoundDemo.participant(who)))) return;
         var from=damage.getEntity() instanceof ServerPlayer a ? a:null;
         var direct=damage.getDirectEntity();
-        var shot=direct==null ? null:shots.get(direct.getUUID());
+        var shot=direct==null ? null:state().shots.get(direct.getUUID());
         if(shot!=null && (damage.getEntity()==null || !shot.shooter.equals(damage.getEntity().getUUID()) ||
                 !shot.target.equals(p.getUUID()) || shot.tick!=p.level().getGameTime())) shot=null;
         String weapon=damage.getMsgId();
@@ -50,7 +55,7 @@ final class DamageReport {
             if(direct==from && RoundLoot.blade(held)) weapon="knife";
             else if(direct!=from && RoundLoot.gun(held) && held.hasTag()) weapon=held.getTag().getString("GunId");
         }
-        lastWeapon.put(p.getUUID(),weapon);
+        state().lastWeapon.put(p.getUUID(),weapon);
         var source=damage.getEntity();
         boolean ally=from!=null && p instanceof ServerPlayer victim && from!=p && RoundDemo.attacker(from)==RoundDemo.attacker(victim);
         if(p instanceof ServerPlayer) add(pair(p,source,ally).received,weapon,hp,shot,direct);
@@ -58,7 +63,7 @@ final class DamageReport {
     }
     private static Exchange pair(Entity viewer,Entity other,boolean ally) {
         var key=other==null?new Key(null,"—",false):new Key(other.getUUID(),other.getName().getString(),ally);
-        return taken.computeIfAbsent(viewer.getUUID(),k->new LinkedHashMap<>()).computeIfAbsent(key,k->new Exchange());
+        return state().taken.computeIfAbsent(viewer.getUUID(),k->new LinkedHashMap<>()).computeIfAbsent(key,k->new Exchange());
     }
     private static void add(Line line,String weapon,float hp,Shot shot,Entity direct) {
         line.weapon=weapon;
@@ -72,8 +77,8 @@ final class DamageReport {
     }
     static void death(UUID killer,UUID victim) {
         if(killer==null) return;
-        taken.getOrDefault(killer,Map.of()).forEach((key,e)->{if(victim.equals(key.id)) e.kill=true;});
-        taken.getOrDefault(victim,Map.of()).forEach((key,e)->{if(killer.equals(key.id)) e.death=true;});
+        state().taken.getOrDefault(killer,Map.of()).forEach((key,e)->{if(victim.equals(key.id)) e.kill=true;});
+        state().taken.getOrDefault(victim,Map.of()).forEach((key,e)->{if(killer.equals(key.id)) e.death=true;});
     }
     private static void put(CompoundTag n,String prefix,Line line) {
         Shop.putIcon(n,prefix,line.weapon,line.knife);
@@ -85,7 +90,7 @@ final class DamageReport {
     }
     static ListTag rows(UUID id) {
         var list=new ListTag();
-        taken.getOrDefault(id,Map.of()).forEach((k,e)->{
+        state().taken.getOrDefault(id,Map.of()).forEach((k,e)->{
             var n=new CompoundTag();
             if(k.id!=null) n.putUUID("id",k.id);
             n.putString("name",k.name);

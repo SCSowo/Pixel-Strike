@@ -45,7 +45,7 @@ public final class PixelStrikeNetwork {
                 b->new Pickup(b.readVarInt()),(m,s)->{
                     var ctx=s.get();
                     var p=ctx.getSender();
-                    if (p!=null) ctx.enqueueWork(()->io.github.scsowo.pixelstrike.demo.RoundLoot.pickup(p,m.entity));
+                    if (p!=null) ctx.enqueueWork(()->io.github.scsowo.pixelstrike.demo.Rooms.run(p,()->io.github.scsowo.pixelstrike.demo.RoundLoot.pickup(p,m.entity)));
                     ctx.setPacketHandled(true);
                 },java.util.Optional.of(net.minecraftforge.network.NetworkDirection.PLAY_TO_SERVER));
         ObjectivePackets.register();

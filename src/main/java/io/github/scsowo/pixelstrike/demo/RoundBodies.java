@@ -11,22 +11,27 @@ import net.minecraft.world.phys.Vec3;
 
 /** Transient, server-owned bodies. Never insert an entity into the world or its save. */
 public final class RoundBodies {
-    private static final Map<Ragdoll,Body> bodies=new LinkedHashMap<>();
-    private static final Collection<Ragdoll> active=Collections.unmodifiableSet(bodies.keySet());
-    private static final BodyFrames attackers=new BodyFrames(),defenders=new BodyFrames(),broadcast=new BodyFrames();
-    private static final Map<net.minecraft.server.network.ServerGamePacketListenerImpl,BodyFrames> audience=new IdentityHashMap<>();
+    static final class State {
+        final Map<Ragdoll,Body> bodies=new LinkedHashMap<>();
+        final Collection<Ragdoll> active=Collections.unmodifiableSet(bodies.keySet());
+        final BodyFrames attackers=new BodyFrames(),defenders=new BodyFrames(),broadcast=new BodyFrames();
+        final Map<net.minecraft.server.network.ServerGamePacketListenerImpl,BodyFrames> audience=new IdentityHashMap<>();
+        ServerLevel world;
+        boolean dirty;
+    }
+    private static final RoomScope.Local<State> LOCAL=new RoomScope.Local<>(State::new);
+    static State state() {return LOCAL.get();}
+
     private static final ArenaPackets.Radar empty=BodyFrames.packet(List.of(),false);
-    private static ServerLevel world;
-    private static boolean dirty;
 
     private RoundBodies() {}
 
     public static Collection<Ragdoll> active(ServerLevel level) {
-        return level!=null && level==world?active:List.of();
+        return level!=null && level==state().world?state().active:List.of();
     }
 
     static UUID owner(Ragdoll doll) {
-        var body=bodies.get(doll);
+        var body=state().bodies.get(doll);
         return body==null?null:body.id;
     }
 
@@ -50,7 +55,7 @@ public final class RoundBodies {
         // teammate spotting the body makes it known to the team, including death cameras.
         boolean discover(Ragdoll doll) {
             if(seen) return false;
-            for(var p:world.players()) {
+            for(var p:state().world.players()) {
                 if(!RoundDemo.participant(p) || RoundDemo.eliminated(p) || !p.isAlive() ||
                         p.isSpectator() || RoundDemo.attacker(p)==attack) continue;
                 if(TeamRadar.sees(p,doll.point(Ragdoll.PELVIS)) || TeamRadar.sees(p,doll.point(Ragdoll.HEAD))) {
@@ -65,7 +70,7 @@ public final class RoundBodies {
             boolean sleeping=doll.sleeping();
             if(sleeping && time%10!=0) return;
             var blocks=new ArrayList<AABB>();
-            for(var shape:world.getBlockCollisions(null,doll.bounds().inflate(1.5))) blocks.addAll(shape.toAabbs());
+            for(var shape:state().world.getBlockCollisions(null,doll.bounds().inflate(1.5))) blocks.addAll(shape.toAabbs());
             if(sleeping) {
                 if(blocks.equals(support)) return;
                 doll.wake();
@@ -73,7 +78,7 @@ public final class RoundBodies {
             doll.tick(blocks);
             cached=null;
             support=doll.sleeping()?blocks:null;
-            dirty=true;
+            state().dirty=true;
         }
 
         CompoundTag frame(Ragdoll doll) {
@@ -90,40 +95,42 @@ public final class RoundBodies {
     }
 
     static void died(ServerLevel level,LivingEntity victim,boolean attack,Vec3 source,boolean seen) {
-        if(world!=level) clear();
-        if(bodies.values().stream().anyMatch(b->b.id.equals(victim.getUUID()))) return;
-        world=level;
+        var roomState=state();
+        if(roomState.world!=level) clear();
+        if(roomState.bodies.values().stream().anyMatch(b->b.id.equals(victim.getUUID()))) return;
+        roomState.world=level;
         var body=new Body(victim,attack,seen);
         Vec3 velocity=victim.getDeltaMovement();
         if(source!=null) {
             var away=victim.position().subtract(source).multiply(1,0,1).normalize();
             velocity=velocity.add(away.scale(.14)).add(0,.06,0);
         }
-        bodies.put(new Ragdoll(victim.position(),body.yaw,velocity),body);
-        dirty=true;
+        roomState.bodies.put(new Ragdoll(victim.position(),body.yaw,velocity),body);
+        roomState.dirty=true;
     }
 
     static void tick(ServerLevel level) {
-        if(world!=level || bodies.isEmpty()) return;
+        var roomState=state();
+        if(roomState.world!=level || roomState.bodies.isEmpty()) return;
         long time=level.getGameTime();
-        for(var it=bodies.entrySet().iterator();it.hasNext();) {
+        for(var it=roomState.bodies.entrySet().iterator();it.hasNext();) {
             var entry=it.next();
             var doll=entry.getKey();
             var body=entry.getValue();
             if(!RoundDemo.paused()) body.step(doll,time);
             if(doll.point(Ragdoll.PELVIS).y<level.getMinBuildHeight()-8) {
                 it.remove();
-                dirty=true;
-            } else if(time%4==0) dirty|=body.discover(doll);
+                roomState.dirty=true;
+            } else if(time%4==0) roomState.dirty|=body.discover(doll);
         }
-        if(bodies.isEmpty()) {clear();return;}
-        if(time%2==0 && (dirty || time%20==0)) sync(time%20==0);
+        if(roomState.bodies.isEmpty()) {clear();return;}
+        if(time%2==0 && (roomState.dirty || time%20==0)) sync(time%20==0);
     }
 
     /** Apply the blast after damage, so casualties from this explosion also receive its impulse. */
     public static void impulse(ServerLevel level,Vec3 center,double radius,double strength) {
-        if(world!=level || radius<=0 || strength<=0 || RoundDemo.paused()) return;
-        for(var doll:bodies.keySet()) {
+        if(state().world!=level || radius<=0 || strength<=0 || RoundDemo.paused()) return;
+        for(var doll:state().bodies.keySet()) {
             Vec3 hit=doll.point(Ragdoll.PELVIS),delta=hit.subtract(center);
             double distance=delta.length();
             if(distance>=radius) continue;
@@ -167,25 +174,26 @@ public final class RoundBodies {
     }
 
     private static void sync(boolean heartbeat) {
-        dirty=false;
+        var roomState=state();
+        roomState.dirty=false;
         var t=new LinkedHashMap<UUID,CompoundTag>();
         var ct=new LinkedHashMap<UUID,CompoundTag>();
         var all=new LinkedHashMap<UUID,CompoundTag>();
-        bodies.forEach((doll,body)->{
+        roomState.bodies.forEach((doll,body)->{
             var frame=body.frame(doll);
             all.put(body.id,frame);
             if(body.attack || body.seen) t.put(body.id,frame);
             if(!body.attack || body.seen) ct.put(body.id,frame);
         });
-        attackers.prepare(t);
-        defenders.prepare(ct);
-        broadcast.prepare(all);
+        roomState.attackers.prepare(t);
+        roomState.defenders.prepare(ct);
+        roomState.broadcast.prepare(all);
         var current=new IdentityHashMap<net.minecraft.server.network.ServerGamePacketListenerImpl,BodyFrames>();
-        for(var p:world.players()) {
-            var old=audience.get(p.connection);
+        for(var p:roomState.world.players()) {
+            var old=roomState.audience.get(p.connection);
             BodyFrames stream;
-            if(RoundDemo.participant(p)) stream=RoundDemo.attacker(p)?attackers:defenders;
-            else if(RoundDemo.watchingArena(p)) stream=broadcast;
+            if(RoundDemo.participant(p)) stream=RoundDemo.attacker(p)?roomState.attackers:roomState.defenders;
+            else if(RoundDemo.watchingArena(p)) stream=roomState.broadcast;
             else {
                 if(old!=null) ArenaPackets.send(p,empty);
                 continue;
@@ -194,18 +202,19 @@ public final class RoundBodies {
             if(packet!=null) ArenaPackets.send(p,packet);
             current.put(p.connection,stream);
         }
-        audience.clear();
-        audience.putAll(current);
+        roomState.audience.clear();
+        roomState.audience.putAll(current);
     }
 
     static void clear() {
-        if(world!=null) for(var p:world.players()) if(audience.containsKey(p.connection)) ArenaPackets.send(p,empty);
-        bodies.clear();
-        audience.clear();
-        attackers.clear();
-        defenders.clear();
-        broadcast.clear();
-        world=null;
-        dirty=false;
+        var roomState=state();
+        if(roomState.world!=null) for(var p:roomState.world.players()) if(roomState.audience.containsKey(p.connection)) ArenaPackets.send(p,empty);
+        roomState.bodies.clear();
+        roomState.audience.clear();
+        roomState.attackers.clear();
+        roomState.defenders.clear();
+        roomState.broadcast.clear();
+        roomState.world=null;
+        roomState.dirty=false;
     }
 }
