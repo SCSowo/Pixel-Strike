@@ -40,18 +40,20 @@ public final class PixelStrikeCommand {
 
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         var rooms=Commands.literal("psroom");
-        for(String action:java.util.List.of("list","create","leave","t","ct","ready","unready","competitive","casual"))
+        var actions=new java.util.ArrayList<>(java.util.List.of("list","create","leave","t","ct","ready","unready"));
+        actions.addAll(Rooms.presets());
+        for(String action:actions)
             rooms.then(Commands.literal(action).executes(c->Rooms.command(
                     c.getSource().getPlayerOrException(),action,0)));
         for(String action:java.util.List.of("join","bot","remove","watch","stop"))
-            rooms.then(Commands.literal(action).then(Commands.argument("id",IntegerArgumentType.integer(1,32))
+            rooms.then(Commands.literal(action).then(Commands.argument("id",IntegerArgumentType.integer(1))
                     .executes(c->Rooms.command(c.getSource().getPlayerOrException(),
                             action,IntegerArgumentType.getInteger(c,"id")))));
-        var start=Commands.argument("map",IntegerArgumentType.integer(1,32))
+        var start=Commands.argument("map",IntegerArgumentType.integer(1))
                 .executes(c->Rooms.command(c.getSource().getPlayerOrException(),"start",IntegerArgumentType.getInteger(c,"map")));
-        for(String preset:java.util.List.of("competitive","casual"))
+        for(String preset:Rooms.presets())
             start.then(Commands.literal(preset).executes(c->Rooms.command(c.getSource().getPlayerOrException(),
-                    preset.equals("casual")?"startCasual":"startCompetitive",IntegerArgumentType.getInteger(c,"map"))));
+                    "start:"+preset,IntegerArgumentType.getInteger(c,"map"))));
         rooms.then(Commands.literal("start").then(start));
         dispatcher.register(rooms);
         var record=Commands.literal("psrecord").executes(c ->

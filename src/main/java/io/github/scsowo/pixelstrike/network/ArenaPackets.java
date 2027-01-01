@@ -176,14 +176,12 @@ public final class ArenaPackets {
         n.putBoolean("casual",RoundDemo.casual());
         n.putString("serverBuild",io.github.scsowo.pixelstrike.PixelStrike.BUILD);
         n.putInt("slot",a.selected);
-        n.putInt("mapSlots",Arena.SLOTS);
         n.putBoolean("op",p.hasPermissions(2));
         if(movement(p)) n.putBoolean("csMovement",MatchMovement.enabled(p));
         n.putBoolean("active",RoundDemo.running());
         RoundDemo.describeSurrender(p,n);
         if(!showSpawns) {
-            n.put("maps",a.playable());
-            Rooms.describe(p,n);
+            Rooms.describe(p,n,a);
         }
         if(!RoundDemo.participant(p)) MusicKit.selected(p).write(n);
         n.putString("msg",msg);
@@ -212,6 +210,7 @@ public final class ArenaPackets {
         }
         if(n.getBoolean("op") && !n.getBoolean("active")) {
             if(!showSpawns && !showProfiles) {
+                n.putInt("freeSlot",a.freeSlot());
                 n.put("mapDrafts",a.drafts());
                 if(a.selected>0 && Arrays.stream(Arena.KEYS).noneMatch(n::contains) && legacyZones(p)!=null)
                     n.putBoolean("canImport",true);
@@ -253,10 +252,9 @@ public final class ArenaPackets {
             return;
         }
         if(m.action.equals("hostStart")) {
-            var room=Integer.toString(Rooms.roomId(p));
-            boolean casual=m.value.equals(room+":casual");
-            boolean ok=(casual || m.value.equals(room+":competitive"))
-                    && Rooms.action(p,casual?"startCasual":"startCompetitive",m.slot);
+            String prefix=Rooms.roomId(p)+":";
+            boolean ok=m.value.startsWith(prefix)
+                    && Rooms.action(p,"start:"+m.value.substring(prefix.length()),m.slot);
             open(p,ok?"":"refresh");
             return;
         }
@@ -385,7 +383,7 @@ public final class ArenaPackets {
             }
             case "selectMap" -> { open(p,a.selectPlayable(m.value)?"":"refresh"); return; }
             case "prev","next" -> {
-                a.editSlot(Math.floorMod(a.selected+(m.action.equals("next")?1:-1),Arena.SLOTS+1));
+                a.editSlot(a.adjacent(m.action.equals("next")));
                 open(p,""); return;
             }
             case "start","practice" -> {

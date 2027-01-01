@@ -18,19 +18,21 @@ import static io.github.scsowo.pixelstrike.demo.RoomFlow.Phase.*;
 
 /** Room 1 is the public F6 room. Additional rooms own separate seats and match state. */
 public final class Rooms {
-    static final int LIMIT=4;
+    private static final java.util.regex.Pattern INSTANCE_NAME=java.util.regex.Pattern.compile("match_[1-9][0-9]*");
+    private static final RoomMode DEFAULT_MODE=DefusalMode.INSTANCE;
     private static final String RETURN="pixelstrike:room_return";
+    private static int nextRoomId=2;
     private static final Map<Integer,Rooms> rooms=new LinkedHashMap<>();
     private static final Map<UUID,Rooms> members=new HashMap<>();
     private static final Set<UUID> watching=new HashSet<>();
     private static final Set<UUID> transferring=new HashSet<>();
-    private static final Rooms lobby=new Rooms(1,RoomScope.LOBBY);
+    private static final Rooms lobby=new Rooms(1,RoomScope.LOBBY,DEFAULT_MODE);
     static {rooms.put(1,lobby);}
 
     final int id;
     final RoomScope scope;
     final RoomFlow flow=new RoomFlow();
-    private final RoomFlow.Mode mode=RoomFlow.Mode.DEFUSAL;
+    private final RoomMode mode;
     private final Set<UUID> users=new LinkedHashSet<>();
     private UUID owner;
     private ArenaCopy job;
@@ -42,15 +44,27 @@ public final class Rooms {
     private boolean practice;
     private UUID initiator;
 
-    private Rooms(int id,RoomScope scope) {this.id=id;this.scope=scope;}
+    private Rooms(int id,RoomScope scope,RoomMode mode) {
+        this.id=id;
+        this.scope=scope;
+        this.mode=mode;
+    }
 
     static ResourceKey<Level> key(int id) {
         return ResourceKey.create(Registries.DIMENSION,ResourceLocation.fromNamespaceAndPath("pixelstrike","match_"+id));
     }
     static boolean instance(ServerLevel level) {return reserved(level.dimension());}
     public static boolean reserved(ResourceKey<Level> dimension) {
-        for(int i=1;i<=LIMIT;i++) if(dimension==key(i)) return true;
-        return false;
+        var name=dimension.location();
+        return name.getNamespace().equals("pixelstrike") && INSTANCE_NAME.matcher(name.getPath()).matches();
+    }
+    // A lease lasts from the host confirmation until release, even while the world is empty.
+    private static ServerLevel available(MinecraftServer server) {
+        for(var world:server.getAllLevels()) {
+            if(!instance(world) || !world.players().isEmpty()) continue;
+            if(rooms.values().stream().noneMatch(room->room.target==world)) return world;
+        }
+        return null;
     }
     static Rooms of(ServerPlayer p) {return members.getOrDefault(p.getUUID(),lobby);}
     static Rooms current() {
@@ -168,23 +182,16 @@ public final class Rooms {
             if(Guards.isBot(uid)) continue;
             var player=server.getPlayerList().getPlayer(uid);
             if(player==null || !player.isAlive() || player.isPassenger() || persisted(player).contains(RETURN) || player.serverLevel()!=server.overworld() || of(player)!=this)
-                return new RoomFlow.Roster(Map.of(),Set.of(),rules());
+                return new RoomFlow.Roster(Map.of(),Set.of(),rules(Map.of()));
             humans.add(uid);
         }
-        return new RoomFlow.Roster(seats,humans,rules());
+        return new RoomFlow.Roster(seats,humans,rules(seats));
     }
-    private RoomFlow.Rules rules() {
-        return new RoomFlow.Rules(mode,RoundDemo.casual(),RoundDemo.limit(true),RoundDemo.limit(false));
+    private RoomFlow.Rules rules(Map<Integer,UUID> seats) {
+        return new RoomFlow.Rules(mode.id(),mode.currentPreset(),RoundDemo.limit(true),RoundDemo.limit(false),mode.options(seats));
     }
-    private List<Integer> choices(Arena maps) {
-        List<Integer> candidates=new ArrayList<>();
-        for(int i=1;i<=Arena.SLOTS;i++) {
-            var n=maps.slots.getCompound(Integer.toString(i));
-            if(n.contains("bounds") && switch(mode) {
-                case DEFUSAL -> Arena.ready(n);
-            }) candidates.add(i);
-        }
-        return candidates;
+    private boolean playable(CompoundTag map) {
+        return Arena.valid(map.getIntArray("bounds"),true) && mode.acceptsMap(map);
     }
 
     private void tell(MinecraftServer server,String text) {
@@ -208,9 +215,9 @@ public final class Rooms {
 
     private boolean prepare(MinecraftServer server,int slot,UUID player,boolean solo) {
         var map=Arena.get(server.overworld()).slots.getCompound(Integer.toString(slot));
-        var world=server.getLevel(key(id));
-        if(world==null || !world.players().isEmpty() || !map.contains("bounds") || !Arena.ready(map)
-                || DemoC4.isActive() || ExplosionEngine.isBreaking() || BlockSnapshot.size()!=0) return false;
+        var world=available(server);
+        if(world==null || !world.players().isEmpty() || !playable(map)
+                || mode.busy() || ExplosionEngine.isBreaking() || BlockSnapshot.size()!=0) return false;
         target=world;
         initiator=player;
         practice=solo;
@@ -230,7 +237,7 @@ public final class Rooms {
         if(!p.hasPermissions(2) || p.isPassenger()) return "failed";
         int slot=Arena.get(p.serverLevel()).selected;
         // Slot zero is the explicit in-place developer sandbox only.
-        if(slot==0) return room==lobby?RoundDemo.launch(p,p.serverLevel()):"missing";
+        if(slot==0) return room==lobby?room.mode.launch(p,p.serverLevel()):"missing";
         return room.prepare(p.serverLevel().getServer(),slot,p.getUUID(),true)?"close":"missing";
     }
     boolean ready(ServerPlayer p,boolean value) {
@@ -254,13 +261,13 @@ public final class Rooms {
                 && flow.phase()==SELECTING && !RoundDemo.running();
     }
 
-    private boolean start(ServerPlayer p,int slot,boolean casual) {
+    private boolean start(ServerPlayer p,int slot,String preset) {
         if(practice || RoundDemo.running() || flow.locked()) return false;
         var server=p.serverLevel().getServer();
         sync(server);
-        if(!hostCanStart(p) || !choices(Arena.get(server.overworld())).contains(slot)
-                || !flow.begin(slot,casual)) return false;
-        return true;
+        if(!hostCanStart(p) || slot<1 || !flow.allowed(preset)) return false;
+        if(!prepare(server,slot,flow.players().iterator().next(),false)) return false;
+        return flow.begin(slot,preset);
     }
 
     public static boolean locked() {var r=current();return r.practice || r.flow.locked();}
@@ -273,10 +280,6 @@ public final class Rooms {
             sync(server);
             if(!flow.locked() && target!=null) {release();return;}
             flow.tick(now);
-            if(flow.phase()==COPYING && target==null &&
-                    !prepare(server,flow.selected(),flow.players().iterator().next(),false)) {
-                abort(server,"map unavailable");return;
-            }
         }
         if(target==null) return;
         var p=server.getPlayerList().getPlayer(initiator);
@@ -293,17 +296,10 @@ public final class Rooms {
             abort(server,"map changed");return;
         }
         // Commit the preset after the last roster check. Resizing before then would revoke readiness.
-        if(!practice) {
-            if(!RoundDemo.teamSize(flow.casual()?MatchSeats.CASUAL:MatchSeats.COMPETITIVE)) {
-                abort(server,"need");return;
-            }
-            RoundDemo.selectMode(flow.casual());
-        }
+        if(!practice && !mode.configure(flow.preset())) {abort(server,"need");return;}
         lineup=RoundDemo.state().seats.clone();
         tLimit=RoundDemo.limit(true);ctLimit=RoundDemo.limit(false);casual=RoundDemo.casual();
-        var result=switch(mode) {
-            case DEFUSAL -> RoundDemo.launch(p,target);
-        };
+        var result=mode.launch(p,target);
         if(!result.equals("close")) {abort(server,result);return;}
         for(var uid:flow.players()) {
             var member=server.getPlayerList().getPlayer(uid);
@@ -366,24 +362,20 @@ public final class Rooms {
                     r.abort(server,"failed");
                 }
             }
-            DemoC4.tick(server);
-            BehaviorLog.check();
-            RoundDemo.tick();
-            MatchMovement.tick(server);
-            ObjectiveAction.tick();
-            RoundLoot.tick();
+            r.mode.tick(server);
         }
     }
     public static void shutdown() {
         for(var r:List.copyOf(rooms.values())) try(var binding=new Binding(r.scope)) {
             if(RoundDemo.running()) RoundDemo.stop();
-            ObjectiveAction.clear();
-            MatchMovement.clear();
+            r.mode.clear();
             r.release();
         }
     }
     public static void reset() {
         members.clear();watching.clear();transferring.clear();rooms.clear();rooms.put(1,lobby);
+        nextRoomId=2;
+        lobby.owner=null;
         lobby.users.clear();lobby.release();lobby.scope.clear();
         RoomScope.enter(lobby.scope);
     }
@@ -391,21 +383,26 @@ public final class Rooms {
     private String phase() {
         return RoundDemo.running()?PLAYING.name():practice?COPYING.name():flow.phase().name();
     }
-    public static void describe(ServerPlayer p,CompoundTag n) {
+    public static void describe(ServerPlayer p,CompoundTag n,Arena maps) {
         var r=of(p);
         var f=r.flow;
         if(!RoundDemo.running() && !r.practice) r.sync(p.serverLevel().getServer());
         n.putInt("roomId",r.id);
-        n.putString("modeId",r.mode.id);
+        n.putString("modeId",r.mode.id());
         var directory=new net.minecraft.nbt.ListTag();
         for(var other:rooms.values()) try(var binding=new Binding(other.scope)) {
             var row=new CompoundTag();
             row.putInt("id",other.id);
-            row.putString("modeId",other.mode.id);
+            row.putString("modeId",other.mode.id());
             row.putString("phase",other.phase());
             row.putInt("count",RoundDemo.count(true)+RoundDemo.count(false));
-            row.putInt("capacity",RoundDemo.limit(true)+RoundDemo.limit(false));
-            row.putBoolean("casual",RoundDemo.casual());
+            String selected=other.flow.preset();
+            row.putString("preset",selected==null?other.mode.currentPreset():selected);
+            row.putBoolean("casual","casual".equals(row.getString("preset")));
+            int capacity=RoundDemo.limit(true)+RoundDemo.limit(false);
+            if(selected!=null) for(var preset:other.mode.presets())
+                if(preset.id().equals(selected)) capacity=preset.t()+preset.ct();
+            row.putInt("capacity",capacity);
             row.putInt("map",other.flow.selected());
             directory.add(row);
         }
@@ -420,10 +417,21 @@ public final class Rooms {
         n.putBoolean("canStart",r.hostCanStart(p));
         if(r.owner!=null) n.putUUID("ownerId",r.owner);
         n.putInt("matchMap",f.selected());
-        if(f.selected()>0) n.putBoolean("casual",f.casual());
+        String preset=f.preset()==null?r.mode.currentPreset():f.preset();
+        n.putString("preset",preset);
+        n.putBoolean("casual","casual".equals(preset)); // Legacy menu field.
+        n.put("maps",maps.playable(n.getBoolean("canStart")?r::playable:r.mode::acceptsMap));
         if(n.getBoolean("canStart")) {
-            var allowed=r.choices(Arena.get(p.serverLevel()));
-            n.getList("maps",10).removeIf(tag->!allowed.contains(((CompoundTag)tag).getInt("slot")));
+            var options=new net.minecraft.nbt.ListTag();
+            for(var option:r.mode.presets()) {
+                var row=new CompoundTag();
+                row.putString("id",option.id());
+                row.putInt("t",option.t());
+                row.putInt("ct",option.ct());
+                row.putBoolean("enabled",f.allowed(option.id()));
+                options.add(row);
+            }
+            n.put("presets",options);
         }
     }
 
@@ -431,7 +439,7 @@ public final class Rooms {
         if(dest==null || dest==this || p.serverLevel()!=p.serverLevel().getServer().overworld()
                 || (RoundDemo.running() || locked()) && (this!=lobby || !"-".equals(RoundDemo.team(p)) || RoundDemo.participant(p))
                 || dest.practice || dest.flow.locked()
-                || dest.target!=null || dest.users.size()>=20) return false;
+                || dest.target!=null || dest.users.size()>=dest.mode.capacity()) return false;
         try(var binding=new Binding(dest.scope)) {if(RoundDemo.running()) return false;}
         RoundDemo.withdraw(p);
         MatchMovement.disconnect(p);
@@ -459,13 +467,13 @@ public final class Rooms {
                 }
                 case "watch" -> {return r.watch(p,rooms.get(value));}
                 case "create" -> {
-                    for(int i=2;i<=LIMIT;i++) if(!rooms.containsKey(i)) {
-                        var dest=new Rooms(i,new RoomScope());
-                        if(!r.switchRoom(p,dest)) return false;
-                        rooms.put(i,dest);
-                        return true;
-                    }
-                    return false;
+                    if(nextRoomId<2) return false;
+                    int i=nextRoomId;
+                    var dest=new Rooms(i,new RoomScope(),DEFAULT_MODE);
+                    if(!r.switchRoom(p,dest)) return false;
+                    rooms.put(i,dest);
+                    nextRoomId++;
+                    return true;
                 }
                 case "join" -> {return r.switchRoom(p,rooms.get(value));}
                 case "leave" -> {
@@ -480,9 +488,7 @@ public final class Rooms {
                     return true;
                 }
                 case "ready","unready" -> {return r.ready(p,action.equals("ready"));}
-                case "start","startCompetitive","startCasual" -> {
-                    return r.start(p,value,action.equals("startCasual") || action.equals("start") && RoundDemo.casual());
-                }
+                case "start" -> {return r.start(p,value,r.mode.currentPreset());}
                 case "stop" -> {
                     if(!p.hasPermissions(2)) return false;
                     var dest=rooms.get(value);
@@ -494,14 +500,13 @@ public final class Rooms {
                     return true;
                 }
             }
+            if(action.startsWith("start:")) return r.start(p,value,action.substring(6));
             if(locked() || RoundDemo.running() || p.serverLevel()!=p.serverLevel().getServer().overworld()) return false;
             if(action.equals("t") || action.equals("ct")) return RoundDemo.assign(p,action.equals("t"))==1;
             r.sync(p.serverLevel().getServer());
             if(!p.getUUID().equals(r.owner) && !p.hasPermissions(2)) return false;
-            if(action.equals("competitive") || action.equals("casual")) {
-                boolean casual=action.equals("casual");
-                if(!RoundDemo.teamSize(casual?10:5)) return false;
-                RoundDemo.selectMode(casual);
+            if(r.mode.presets().stream().anyMatch(option->option.id().equals(action))) {
+                if(!r.mode.configure(action)) return false;
             } else if(action.equals("bot") || action.equals("remove")) {
                 int slot=value-1;
                 if(!MatchSeats.allowed(slot,RoundDemo.limit(true),RoundDemo.limit(false))) return false;
@@ -513,6 +518,10 @@ public final class Rooms {
             r.flow.reset();
             return true;
         }
+    }
+
+    public static List<String> presets() {
+        return DEFAULT_MODE.presets().stream().map(RoomMode.Preset::id).toList();
     }
 
     public static int command(ServerPlayer p,String action,int value) {

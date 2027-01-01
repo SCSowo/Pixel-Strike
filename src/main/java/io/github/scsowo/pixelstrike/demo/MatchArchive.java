@@ -112,7 +112,7 @@ public final class MatchArchive {
                 if(name.length()!=2 || name.charAt(0)!='#' || name.charAt(1)<'0' || name.charAt(1)>'8') continue;
                 id=name.charAt(1)-'0';
             }
-            if(id<0 || id>Arena.SLOTS) continue;
+            if(id<0) continue;
             game.putInt("slot",id);
             game.putString("map",id==0?"":maps.slots.getCompound(Integer.toString(id)).getString("name"));
         }

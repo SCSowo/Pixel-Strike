@@ -117,6 +117,19 @@ public final class MapAdminListTest {
         browse();
         refresh();
         legacy();
+        var maps=new ListTag();
+        maps.add(row(Integer.MAX_VALUE,"Far"));
+        var data=menu(0,maps,new ListTag());
+        data.putInt("freeSlot",1);
+        var sparse=new MapAdminList();
+        sparse.accept(data);
+        assert sparse.capacity()==2 && sparse.ready()==1 && sparse.preview().slot()==Integer.MAX_VALUE;
+        sparse.filter(FREE,"");
+        assert sparse.size()==1 && sparse.preview().slot()==1;
+        sparse.reveal(Integer.MAX_VALUE);
+        assert sparse.filter()==SAVED && sparse.preview().slot()==Integer.MAX_VALUE;
+        sparse.reveal(2);
+        assert sparse.preview().slot()==Integer.MAX_VALUE;
         System.out.println("Map administration filters, paging, editor return and legacy slots passed");
     }
 }

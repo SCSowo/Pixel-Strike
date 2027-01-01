@@ -9,7 +9,6 @@ import net.minecraft.world.phys.Vec3;
 import java.util.*;
 
 public final class Arena extends SavedData {
-    public static final int SLOTS=32;
     public static final String[] KEYS={"t","ct","a","b","bounds"};
     public int selected;
     // Transient operator input. A half-finished box is never part of a saved map.
@@ -39,13 +38,36 @@ public final class Arena extends SavedData {
         for(int i=0;i<value.length();i++) {
             char c=value.charAt(i);
             if(c<'0' || c>'9') return -1;
-            slot=slot*10+(c-'0');
-            if(slot>SLOTS) return -1;
+            int digit=c-'0';
+            if(slot>(Integer.MAX_VALUE-digit)/10) return -1;
+            slot=slot*10+digit;
         }
         return slot;
     }
+    // Sparse numeric keys preserve existing saves. Never allocate by the largest ID.
+    private NavigableSet<Integer> ids() {
+        var ids=new TreeSet<Integer>();
+        for(String key:slots.getAllKeys()) {
+            int id=parseSlot(key);
+            if(id>0 && !slots.getCompound(key).isEmpty()) ids.add(id);
+        }
+        return ids;
+    }
+    private static int free(Set<Integer> ids) {
+        int id=1;
+        while(ids.contains(id)) id++;
+        return id;
+    }
+    public int freeSlot() {return free(ids());}
+    public int adjacent(boolean next) {
+        var ids=ids();
+        ids.add(0);
+        ids.add(free(ids));
+        Integer id=next?ids.higher(selected):ids.lower(selected);
+        return id!=null?id:next?ids.first():ids.last();
+    }
     public void editSlot(int slot) {
-        if(slot==selected || slot<0 || slot>SLOTS) return;
+        if(slot==selected || slot<0) return;
         clearCorners();
         selected=slot;
         setDirty();
@@ -59,7 +81,7 @@ public final class Arena extends SavedData {
     static Arena load(CompoundTag n) {
         Arena a=new Arena();
         int selected=n.getInt("selected");
-        if(selected>=0 && selected<=SLOTS) a.selected=selected;
+        if(selected>=0) a.selected=selected;
         a.completed.addAll(n.getList("completed",10));
         a.slots.merge(n.getCompound("slots"));
         return a;
@@ -104,11 +126,12 @@ public final class Arena extends SavedData {
         for(String zone:KEYS) key=31*key+Arrays.hashCode(slot.getIntArray(zone));
         return key;
     }
-    public ListTag playable() {
+    public ListTag playable() {return playable(Arena::ready);}
+    ListTag playable(java.util.function.Predicate<CompoundTag> eligible) {
         var maps=new ListTag();
-        for(int i=1;i<=SLOTS;i++) {
+        for(int i:ids()) {
             var slot=slots.getCompound(Integer.toString(i));
-            if(!ready(slot)) continue;
+            if(!eligible.test(slot)) continue;
             var row=new CompoundTag();
             row.putInt("slot",i);
             row.putString("name",slot.getString("name"));
@@ -122,7 +145,7 @@ public final class Arena extends SavedData {
     /** Operators can find unfinished slots without selecting them or sending world positions. */
     public ListTag drafts() {
         var drafts=new ListTag();
-        for(int i=1;i<=SLOTS;i++) {
+        for(int i:ids()) {
             var slot=slots.getCompound(Integer.toString(i));
             if(slot.isEmpty() || ready(slot)) continue;
             int mask=0;
@@ -144,6 +167,7 @@ public final class Arena extends SavedData {
         double[] x=new double[4],z=new double[4];
         for(int i=0;i<4;i++) {
             int[] q=slot.getIntArray(KEYS[i]);
+            if(q.length!=6) return new int[8];
             x[i]=((double)q[0]+q[1])/2;
             z[i]=((double)q[4]+q[5])/2;
         }

@@ -19,7 +19,7 @@ public final class RadarPreviews {
         CompoundTag map() { return Arena.get(level).slots.getCompound(Integer.toString(slot)); }
     }
     private record Cached(long until,CompoundTag image) {}
-    private static final Map<ServerLevel,Cached[]> cache=new WeakHashMap<>();
+    private static final Map<ServerLevel,LinkedHashMap<Integer,Cached>> cache=new WeakHashMap<>();
     private static final Map<ServerPlayer,Target> pending=new LinkedHashMap<>();
     private static final Map<ServerPlayer,Integer> last=new WeakHashMap<>();
     private static Scan scan;
@@ -27,14 +27,14 @@ public final class RadarPreviews {
     private RadarPreviews() {}
 
     public static void request(ServerPlayer player,int slot,String value) {
-        if(slot<1 || slot>Arena.SLOTS || player.tickCount-last.getOrDefault(player,-10)<3) return;
+        if(slot<1 || player.tickCount-last.getOrDefault(player,-10)<3) return;
         var world=player.serverLevel();
         var map=Arena.get(world).slots.getCompound(Integer.toString(slot));
         int key=Arena.radarKey(map);
         if(!Integer.toString(key).equals(value) || !Arena.ready(map)) return;
         last.put(player,player.tickCount);
         pending.remove(player);
-        var item=cache.computeIfAbsent(world,w->new Cached[Arena.SLOTS+1])[slot];
+        var item=cache.computeIfAbsent(world,w->new LinkedHashMap<>(16,0.75f,true)).get(slot);
         if(item!=null && item.until>world.getGameTime() && item.image.getInt("radar")==key) {
             ArenaPackets.send(player,new ArenaPackets.Menu(item.image));
             return;
@@ -72,7 +72,9 @@ public final class RadarPreviews {
         }
         if(image==null) return;
         if(Arena.radarKey(target.map())==target.key) {
-            cache.get(target.level)[target.slot]=new Cached(target.level.getGameTime()+1200,image);
+            var previews=cache.get(target.level);
+            previews.put(target.slot,new Cached(target.level.getGameTime()+1200,image));
+            if(previews.size()>32) previews.remove(previews.keySet().iterator().next());
             for(var entry:pending.entrySet()) if(target.equals(entry.getValue()))
                 ArenaPackets.send(entry.getKey(),new ArenaPackets.Menu(image));
         }

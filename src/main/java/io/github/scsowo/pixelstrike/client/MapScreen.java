@@ -30,14 +30,25 @@ final class MapScreen extends MenuPage {
         refresh(menu);
     }
 
-    private boolean draftCasual;
+    private String draft="";
+    private ListTag presets=new ListTag();
+    private int optionCount() {return hosting()?presets.size():2;}
+    private String optionId(int i) {
+        return hosting()?presets.getCompound(i).getString("id"):i==1?"casual":"competitive";
+    }
+    private String selectedId() {return hosting()?draft:casual()?"casual":"competitive";}
+    private int capacity(int side) {
+        if(hosting()) for(int i=0;i<presets.size();i++)
+            if(optionId(i).equals(draft)) return presets.getCompound(i).getInt(side==0?"t":"ct");
+        return parent.limit(side);
+    }
     private boolean hosting() {return menu.getBoolean("canStart");}
     private boolean editable() {
         return !hosting() && menu.getInt("nt")+menu.getInt("nc")==0
                 && parent instanceof ManagementScreen && parent.edit();
     }
     private boolean switching() {return age<pendingUntil;}
-    private boolean casual() {return hosting()?draftCasual:menu.contains("casual")?menu.getBoolean("casual"):menu.getInt("teamSize")==MatchSeats.CASUAL;}
+    private boolean casual() {return menu.contains("casual")?menu.getBoolean("casual"):menu.getInt("teamSize")==MatchSeats.CASUAL;}
     private int slot(int index) {return maps.getCompound(index).getInt("slot");}
 
     boolean refresh(CompoundTag next) {
@@ -45,8 +56,17 @@ final class MapScreen extends MenuPage {
                 || (menu!=null && !menu.getBoolean("active") && next.getBoolean("active") && ShopScreen.enrolled())) return false;
         if(menu!=null && (menu.getInt("roomId")!=next.getInt("roomId")
                 || hosting() && !next.getBoolean("canStart"))) return false;
-        if(next.getBoolean("canStart") && (menu==null || !hosting()))
-            draftCasual=next.getBoolean("casual") || Math.max(next.getInt("nt"),next.getInt("nc"))>MatchSeats.COMPETITIVE;
+        if(next.getBoolean("canStart")) {
+            presets=next.getList("presets",Tag.TAG_COMPOUND);
+            if(menu==null || !hosting()) draft=next.getString("preset");
+            String fallback="";
+            for(int i=0;i<presets.size();i++) {
+                var option=presets.getCompound(i);
+                if(!option.getBoolean("enabled")) continue;
+                if(fallback.isEmpty() || option.getString("id").equals(draft)) fallback=option.getString("id");
+            }
+            draft=fallback;
+        }
         var rows=next.getList("maps",Tag.TAG_COMPOUND);
         if(switching() && (next.getInt("slot")!=menu.getInt("slot") || "refresh".equals(next.getString("msg"))))
             pendingUntil=0;
@@ -99,7 +119,7 @@ final class MapScreen extends MenuPage {
         for(int side=0;side<2;side++) {
             EditBox field=limit[side];
             if(field==null || field.isFocused()) continue;
-            String value=Integer.toString(hosting()?(draftCasual?MatchSeats.CASUAL:MatchSeats.COMPETITIVE):parent.limit(side));
+            String value=Integer.toString(capacity(side));
             if(!field.getValue().equals(value)) field.setValue(value);
         }
     }
@@ -137,13 +157,16 @@ final class MapScreen extends MenuPage {
             parent.request("selectMap",Integer.toString(picked));
         }
     }
-    private boolean permitted(boolean next) {
-        return !hosting() && menu.contains("casual") || next || Math.max(min(0),min(1))<=MatchSeats.COMPETITIVE;
+    private boolean permitted(int i) {
+        if(hosting()) return presets.getCompound(i).getBoolean("enabled");
+        return menu.contains("casual") || i==1 || Math.max(min(0),min(1))<=MatchSeats.COMPETITIVE;
     }
-    private void mode(boolean next) {
+    private void mode(int i) {
         dropdown=false;
-        if(next==casual() || !permitted(next)) return;
-        if(hosting()) {draftCasual=next;return;}
+        if(i<0 || i>=optionCount() || !permitted(i)) return;
+        if(hosting()) {draft=optionId(i);return;}
+        boolean next=i==1;
+        if(next==casual()) return;
         if(menu.contains("casual")) parent.request("mode",next?"casual":"competitive");
         else parent.request("teamSize",next?"10":"5");
     }
@@ -158,7 +181,7 @@ final class MapScreen extends MenuPage {
         }
         if(switching()) return true;
         if(dropdown) {
-            if(x>=LEFT && x<MODE_END && y>=FIELD_BOTTOM && y<FIELD_BOTTOM+40) mode(y>=FIELD_BOTTOM+20);
+            if(x>=LEFT && x<MODE_END && y>=FIELD_BOTTOM && y<FIELD_BOTTOM+20*optionCount()) mode((y-FIELD_BOTTOM)/20);
             dropdown=false;
             return true;
         }
@@ -176,9 +199,9 @@ final class MapScreen extends MenuPage {
         if(!drawn) return true;
         int index=grid.at(x,y,scroll);
         if(index>=0) choose(index);
-        else if(hosting() && picked>0 && x>=LEFT && x<RIGHT && y>=FOOT && y<H-10) {
+        else if(hosting() && !draft.isEmpty() && picked>0 && x>=LEFT && x<RIGHT && y>=FOOT && y<H-10) {
             pendingUntil=age+40;
-            PersonalScreen.request("hostStart",picked,menu.getInt("roomId")+(draftCasual?":casual":":competitive"));
+            PersonalScreen.request("hostStart",picked,menu.getInt("roomId")+":"+draft);
         }
         return true;
     }
@@ -205,7 +228,12 @@ final class MapScreen extends MenuPage {
         if(switching() && key!=GLFW_KEY_ESCAPE) return true;
         boolean enter=key==GLFW_KEY_ENTER || key==GLFW_KEY_KP_ENTER;
         if(dropdown) {
-            if(key==GLFW_KEY_UP || key==GLFW_KEY_DOWN) mode(key==GLFW_KEY_DOWN);
+            if(key==GLFW_KEY_UP || key==GLFW_KEY_DOWN) {
+                for(int i=0;i<optionCount();i++) if(optionId(i).equals(selectedId())) {
+                    mode(Math.floorMod(i+(key==GLFW_KEY_DOWN?1:-1),optionCount()));
+                    break;
+                }
+            }
             else if(enter || key==GLFW_KEY_ESCAPE) dropdown=false;
             return true;
         }
@@ -267,7 +295,7 @@ final class MapScreen extends MenuPage {
         g.fill(EDGE+1,36,W,37,0xff313146);
         if(editable() || hosting()) drawRules(g,mx,my,partial);
         else {
-            g.drawString(font,tr(casual()?"casual":"competitive"),LEFT,48,ACCENT,false);
+            g.drawString(font,tr(selectedId()),LEFT,48,ACCENT,false);
             String sizes=parent.limit(0)+" v "+parent.limit(1);
             g.drawString(font,sizes,RIGHT-font.width(sizes),48,ACCENT,false);
         }
@@ -293,12 +321,12 @@ final class MapScreen extends MenuPage {
         }
         if(switching()) g.fill(LEFT,FIELD_TOP,RIGHT,H-10,0x60131425);
         if(dropdown) {
-            for(int i=0;i<2;i++) {
+            for(int i=0;i<optionCount();i++) {
                 int y=FIELD_BOTTOM+i*20;
                 boolean over=mx>=LEFT && mx<MODE_END && my>=y && my<y+20;
                 g.fill(LEFT,y,MODE_END,y+20,over?HOVER:PANEL);
-                g.drawString(font,tr(i==1?"casual":"competitive"),LEFT+6,y+6,
-                        !permitted(i==1)?MUTED:(i==1)==casual()?ACCENT:WHITE,false);
+                g.drawString(font,tr(optionId(i)),LEFT+6,y+6,
+                        !permitted(i)?MUTED:optionId(i).equals(selectedId())?ACCENT:WHITE,false);
             }
         }
         g.pose().popPose();
@@ -310,7 +338,7 @@ final class MapScreen extends MenuPage {
         g.drawString(font,tr("capacity"),fieldX(0),42,INK,false);
         boolean over=my>=FIELD_TOP && my<FIELD_BOTTOM;
         g.fill(LEFT,FIELD_TOP,MODE_END,FIELD_BOTTOM,dropdown || over && mx>=LEFT && mx<MODE_END?HOVER:PANEL);
-        g.drawString(font,shorten(font,tr(casual()?"casual":"competitive").getString(),MODE_END-LEFT-20),LEFT+6,62,WHITE,false);
+        g.drawString(font,shorten(font,tr(selectedId()).getString(),MODE_END-LEFT-20),LEFT+6,62,WHITE,false);
         RoomChrome.icon(g,RoomChrome.DOWN,MODE_END-14,61,9,ACCENT);
         for(int side=0;side<2;side++) {
             int x=fieldX(side);
@@ -320,7 +348,7 @@ final class MapScreen extends MenuPage {
             g.fill(x,FIELD_TOP,x+FIELD,FIELD_BOTTOM,active?0xff33354e:PANEL);
             g.drawString(font,side==0?"A":"B",x+7,62,side==0?T:CT,false);
             if(field==null) {
-                g.drawString(font,Integer.toString(hosting()?(draftCasual?MatchSeats.CASUAL:MatchSeats.COMPETITIVE):parent.limit(side)),x+22,62,WHITE,false);
+                g.drawString(font,Integer.toString(capacity(side)),x+22,62,WHITE,false);
                 continue;
             }
             if(active) g.renderOutline(x,FIELD_TOP,FIELD,FIELD_BOTTOM-FIELD_TOP,invalid?WARNING:ACCENT);

@@ -96,8 +96,8 @@ public final class RoomInstanceGameTest {
             var spot=key.equals("ct")?pos.east():pos.west();
             map.putIntArray(key,Arena.zone(spot,spot));
         }
-        var previous=maps.slots.get("31");
-        maps.slots.put("31",map);
+        var previous=maps.slots.get("9001");
+        maps.slots.put("9001",map);
         var field=PlayerList.class.getDeclaredField("playersByUUID");
         field.setAccessible(true);
         var players=(Map<UUID,ServerPlayer>)field.get(server.getPlayerList());
@@ -111,7 +111,7 @@ public final class RoomInstanceGameTest {
                 players.remove(p.getUUID());
                 p.serverLevel().players().remove(p);
             }
-            if(previous==null) maps.slots.remove("31");else maps.slots.put("31",previous);
+            if(previous==null) maps.slots.remove("9001");else maps.slots.put("9001",previous);
         };
         try {
             var first=guests.get(0);
@@ -120,32 +120,34 @@ public final class RoomInstanceGameTest {
             h.assertTrue(Rooms.action(second,"ready",0) && Rooms.action(first,"ready",0),"public ready");
             try(var binding=Rooms.bind(first)) {
                 var menu=new CompoundTag();
-                menu.put("maps",maps.playable());
-                Rooms.describe(first,menu);
-                h.assertTrue(menu.getBoolean("canStart") && menu.getUUID("ownerId").equals(first.getUUID())
-                        && menu.getList("maps",10).stream().anyMatch(t->((CompoundTag)t).getInt("slot")==31),"public host menu");
+                Rooms.describe(first,menu,maps);
+                h.assertTrue(menu.getBoolean("canStart") && menu.getList("presets",10).size()==2 && menu.getUUID("ownerId").equals(first.getUUID())
+                        && menu.getList("maps",10).stream().anyMatch(t->((CompoundTag)t).getInt("slot")==9001),"public host menu");
                 h.assertTrue(Rooms.action(first,"leave",0),"public host leave");
                 var next=new CompoundTag();
-                Rooms.describe(second,next);
+                Rooms.describe(second,next,maps);
                 h.assertTrue(next.getBoolean("roomOwner") && !next.getBoolean("ready") && !next.getBoolean("canStart"),"public handover");
                 h.assertTrue(Rooms.action(second,"leave",0),"public cleanup");
             }
             for(int i=0;i<4;i++) {
                 var p=guests.get(i);
-                h.assertTrue(Rooms.action(p,i%2==0?"create":"join",2+i/2),"join "+i);
+                if(i==2) h.assertTrue(Rooms.action(p,"create",0) && Rooms.action(p,"create",0),"waiting rooms");
+                h.assertTrue(Rooms.action(p,i%2==0?"create":"join",Rooms.roomId(guests.get(i/2*2))),"join "+i);
+                if(i==2) h.assertTrue(Rooms.roomId(p)>4,"logical room capped at dimension count");
                 h.assertTrue(Rooms.action(p,i%2==0?"t":"ct",0),"seat "+i);
             }
             var host=guests.get(0);
-            h.assertFalse(Rooms.action(host,"start",31),"started before ready");
+            h.assertFalse(Rooms.action(host,"start",9001),"started before ready");
             for(var p:guests) h.assertTrue(Rooms.action(p,"ready",0),"ready");
-            h.assertFalse(Rooms.action(guests.get(1),"startCasual",31),"guest started");
-            h.assertFalse(Rooms.action(host,"startCompetitive",0),"sandbox slot accepted");
+            h.assertFalse(Rooms.action(guests.get(1),"start:casual",9001),"guest started");
+            h.assertFalse(Rooms.action(host,"start:competitive",0),"sandbox slot accepted");
             h.assertTrue(Rooms.action(guests.get(1),"unready",0),"unready");
-            h.assertFalse(Rooms.action(host,"startCompetitive",31),"stale host menu");
+            h.assertFalse(Rooms.action(host,"start:competitive",9001),"stale host menu");
             h.assertTrue(Rooms.action(guests.get(1),"ready",0),"ready again");
-            h.assertTrue(Rooms.action(host,"startCasual",31),"host start casual");
-            h.assertFalse(Rooms.action(host,"startCompetitive",31),"double start");
-            h.assertTrue(Rooms.action(guests.get(2),"startCompetitive",31),"host start competitive");
+            h.assertFalse(Rooms.action(host,"start:unknown",9001),"unknown preset");
+            h.assertTrue(Rooms.action(host,"start:casual",9001),"host start casual");
+            h.assertFalse(Rooms.action(host,"start:competitive",9001),"double start");
+            h.assertTrue(Rooms.action(guests.get(2),"start:competitive",9001),"host start competitive");
         } catch(Throwable e) {cleanup.run();throw e;}
         h.runAfterDelay(125,()->{
             try {
@@ -153,14 +155,15 @@ public final class RoomInstanceGameTest {
                     var p=guests.get(i);
                     try(var binding=Rooms.bind(p)) {
                         h.assertTrue(RoundDemo.casual()==(i<2) && RoundDemo.limit(true)==(i<2?10:5),"preset leaked");
-                        h.assertTrue(p.serverLevel()==server.getLevel(Rooms.key(i/2+2))
+                        h.assertTrue(Rooms.instance(p.serverLevel()) && p.serverLevel()==guests.get(i/2*2).serverLevel()
                             && RoundDemo.participant(p),"missing participant "+i+" "+Rooms.current().flow.phase());
                     }
                 }
+                h.assertTrue(guests.get(0).serverLevel()!=guests.get(2).serverLevel(),"shared lease");
                 var viewer=new Guest(w,"Observer");
                 w.players().add(viewer);
                 try {
-                    h.assertTrue(Rooms.action(viewer,"watch",2) && viewer.isSpectator()
+                    h.assertTrue(Rooms.action(viewer,"watch",Rooms.roomId(guests.get(0))) && viewer.isSpectator()
                             && viewer.serverLevel()==guests.get(0).serverLevel(),"watch wrong instance");
                     h.assertTrue(Rooms.action(viewer,"leave",0) && viewer.serverLevel()==w
                             && !viewer.isSpectator(),"watch return");

@@ -1,6 +1,6 @@
 package io.github.scsowo.pixelstrike.client;
 
-import io.github.scsowo.pixelstrike.demo.Arena;
+import java.util.TreeMap;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -55,8 +55,8 @@ final class MapAdminList {
 
     /** Returning from an edit can move a slot out of the current tab or rename it. */
     void reveal(int slot) {
-        if(slot<1 || slot>capacity()) return;
-        var entry=all.get(slot-1);
+        var entry=all.stream().filter(e->e.slot()==slot).findFirst().orElse(null);
+        if(entry==null) return;
         if(!included(entry)) filter=entry.kind()==Filter.FREE?Filter.FREE:Filter.SAVED;
         if(!entry.matches(normalize(query))) query="";
         rebuild(slot);
@@ -81,29 +81,33 @@ final class MapAdminList {
     void accept(CompoundTag data) {
         int keep=preview()==null?0:preview().slot();
         int active=data.getInt("slot");
+        boolean sparse=data.contains("freeSlot",Tag.TAG_INT);
         int count=data.getInt("mapSlots");
-        count=count>0?Math.min(count,Arena.SLOTS):8;
+        int max=sparse?Integer.MAX_VALUE:count>0?Math.min(count,32):8;
         detailed=data.contains("mapDrafts",Tag.TAG_LIST);
-        var entries=new Entry[count+1];
+        var entries=new TreeMap<Integer,Entry>();
+        if(sparse) {
+            int free=data.getInt("freeSlot");
+            if(free>0) entries.put(free,new Entry(free,"",Filter.FREE,0,null));
+            if(active>0) entries.put(active,new Entry(active,data.getString("name"),Filter.FREE,0,null));
+        } else {
+            // Older servers list a fixed range and may omit all unfinished maps.
+            for(int i=1;i<=max;i++) entries.put(i,new Entry(i,i==active?data.getString("name"):"",
+                    detailed?Filter.FREE:Filter.SAVED,0,null));
+        }
         for(var tag:data.getList("mapDrafts",Tag.TAG_COMPOUND)) {
             var row=(CompoundTag)tag;
             int i=row.getInt("slot");
-            if(i>=1 && i<=count) entries[i]=new Entry(i,row.getString("name"),Filter.DRAFT,row.getInt("mask"),null);
+            if(i>=1 && i<=max) entries.put(i,new Entry(i,row.getString("name"),Filter.DRAFT,row.getInt("mask"),null));
         }
         for(var tag:data.getList("maps",Tag.TAG_COMPOUND)) {
             var row=(CompoundTag)tag;
             int i=row.getInt("slot");
-            if(i>=1 && i<=count) entries[i]=new Entry(i,row.getString("name"),Filter.READY,15,row);
+            if(i>=1 && i<=max) entries.put(i,new Entry(i,row.getString("name"),Filter.READY,15,row));
         }
         all.clear();
-        ready=0;
-        for(int i=1;i<=count;i++) {
-            var e=entries[i];
-            // Old servers omit unfinished maps. Never label an unknown slot as empty.
-            if(e==null) e=new Entry(i,i==active?data.getString("name"):"",detailed?Filter.FREE:Filter.SAVED,0,null);
-            if(e.kind()==Filter.READY) ready++;
-            all.add(e);
-        }
+        all.addAll(entries.values());
+        ready=(int)all.stream().filter(e->e.kind()==Filter.READY).count();
         if(filter==null || !detailed && (filter==Filter.FREE || filter==Filter.DRAFT)) {
             filter=all.stream().anyMatch(e->e.kind()!=Filter.FREE)?Filter.SAVED:Filter.FREE;
             keep=active;
