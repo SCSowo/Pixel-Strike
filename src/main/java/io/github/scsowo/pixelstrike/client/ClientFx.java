@@ -11,7 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 客户端爆炸球壳状态。渲染在 {@link ClientFxEvents}。
+ * 客户端爆炸状态。光效由 {@link BlastRenderer} 绘制。
  */
 public final class ClientFx {
 
@@ -94,7 +94,7 @@ public final class ClientFx {
             long age=world.getGameTime()-fx.start;
             fx.particles.tick(age,camera,(spark,x,y,z,vx,vy,vz)->world.addParticle(
                     spark?net.minecraft.core.particles.ParticleTypes.ELECTRIC_SPARK:
-                            net.minecraft.core.particles.ParticleTypes.END_ROD,x,y,z,vx,vy,vz));
+                            net.minecraft.core.particles.ParticleTypes.SMALL_FLAME,x,y,z,vx,vy,vz));
             if(age>=BlastParticles.TICKS) fx.particles=null;
         }
     }

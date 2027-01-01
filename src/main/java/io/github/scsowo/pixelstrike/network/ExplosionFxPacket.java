@@ -9,10 +9,10 @@ import net.minecraftforge.network.NetworkEvent;
 import java.util.function.Supplier;
 
 /**
- * 服务端 → 客户端：在某处播放一次扩散球壳。
+ * 服务端 → 客户端：在某处播放一次爆炸冲击波。
  *
- * @param damageRadius 伤害半径，用于贴地环带
- * @param visualRadius 视觉球壳半径，可以远大于伤害半径
+ * @param damageRadius 沿用旧字段名，C4 传入方块破坏半径，用于爆心特效
+ * @param visualRadius 冲击波的最大传播半径，与玻璃破碎计时一致
  */
 public record ExplosionFxPacket(double x, double y, double z,
                                 float damageRadius, float visualRadius, int lifeTicks, boolean sparks) {

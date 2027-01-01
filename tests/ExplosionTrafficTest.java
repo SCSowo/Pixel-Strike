@@ -22,26 +22,27 @@ public class ExplosionTrafficTest {
         assert legacy==34 && local==legacy+1;
         assert encode(new ExplosionFxPacket(8,64,8,0,220,0))==33;
         var origin=new Vec3(-50,70,1);
-        var ball=new BlastParticles(origin,8);
+        var burst=new BlastParticles(origin,8);
         var distant=new BlastParticles(origin,8);
         int total=0,peak=0;
-        for(int t=0;t<=16;t++) {
-            double r=t==0?1.5:t/2d;
+        for(int t=0;t<=BlastParticles.TICKS;t++) {
             int[] counts={0,0};
             BlastParticles.Sink out=(spark,x,y,z,vx,vy,vz)->{
-                assert Math.abs(origin.distanceTo(new Vec3(x,y,z))-r)<1e-8;
-                assert Double.isFinite(vx+vy+vz);
+                double dx=x-origin.x,dz=z-origin.z;
+                assert Math.hypot(dx,dz)<=8 && y>=origin.y && y<=origin.y+(spark?1.25:.45);
+                assert dx*vx+dz*vz>0 && vy>0 && Double.isFinite(vx+vy+vz);
                 counts[spark?1:0]++;
             };
-            ball.tick(t,origin,out);
-            ball.tick(t,origin,out);
-            distant.tick(t,origin.add(50,0,0),out);
-            assert counts[0]==Math.max(40,(int)(r*r*3)) && counts[1]==Math.max(20,counts[0]/4);
+            burst.tick(t,origin,out);
+            BlastParticles.Sink none=(spark,x,y,z,vx,vy,vz)->{throw new AssertionError("unexpected particles");};
+            burst.tick(t,origin,none);
+            distant.tick(t,origin.add(50,0,0),none);
+            assert counts[0]>0 && (counts[1]>0)==(t<10);
             total+=counts[0]+counts[1];
             peak=Math.max(peak,counts[0]+counts[1]);
         }
-        ball.tick(17,origin,(spark,x,y,z,vx,vy,vz)->{throw new AssertionError("extra shell");});
-        assert total==1760 && peak==240;
-        System.out.printf("C4 shell samples=%d peak=%d/tick explosion payload=%d B legacy=%d B%n",total,peak,local,legacy);
+        burst.tick(17,origin,(spark,x,y,z,vx,vy,vz)->{throw new AssertionError("extra burst");});
+        assert total==239 && peak==80;
+        System.out.printf("C4 burst samples=%d peak=%d/tick explosion payload=%d B legacy=%d B%n",total,peak,local,legacy);
     }
 }
