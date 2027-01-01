@@ -28,7 +28,8 @@ public final class RadarFloor {
         int size=Math.max(24,Math.max(q[1]-q[0],q[5]-q[4])+1);
         int left=q[0]-(size-(q[1]-q[0]+1))/2;
         int top=q[4]-(size-(q[5]-q[4]+1))/2;
-        int base=n.contains("t") ? Math.min(n.getIntArray("t")[2],n.getIntArray("ct")[2])+1 : p.getY();
+        int[] t=n.getIntArray("t"),ct=n.getIntArray("ct");
+        int base=t.length==6 && ct.length==6 ? Math.min(t[2],ct[2])+1 : q[2];
         return new Area(left,top,size,base);
     }
 
@@ -50,13 +51,52 @@ public final class RadarFloor {
     }
     public void rebuild(CompoundTag map,Area area,BlockPos pos) {
         reset();
+        boolean zones=false;
         for(String key:List.of("t","ct","a","b")) {
             int[] q=map.getIntArray(key);
-            if(q.length==6) seed(Math.floorDiv(q[0]+q[1],2)-area.left,
+            if(q.length!=6) continue;
+            zones=true;
+            seed(Math.floorDiv(q[0]+q[1],2)-area.left,
                     Math.floorDiv(q[4]+q[5],2)-area.top,(q[2]+q[3])/2-area.base+6);
         }
         if(pos!=null) seed(pos.getX()-area.left,pos.getZ()-area.top,pos.getY()-area.base+6);
+        if(!zones && head==tail) {
+            int[] bounds=map.getIntArray("bounds");
+            if(bounds.length==6) {solveBounds(area,bounds);return;}
+        }
         solve();
+    }
+
+    // Without objectives or a nearby viewer, choose a common walkable layer near the
+    // selected feet height. The centre alone may be a wall or a hole in the map.
+    private void solveBounds(Area area,int[] q) {
+        int left=Math.max(0,q[0]-area.left),right=Math.min(n-1,q[1]-area.left);
+        int top=Math.max(0,q[4]-area.top),bottom=Math.min(n-1,q[5]-area.top);
+        int[] counts=new int[Integer.SIZE];
+        for(int z=top;z<=bottom;z++) for(int x=left;x<=right;x++) {
+            int i=z*n+x;
+            for(int b=floors[i];b!=0;b&=b-1)
+                counts[Integer.numberOfTrailingZeros(b)]+=(Integer.lowestOneBit(b)&grass[i]&mask)==0?2:1;
+        }
+        int layer=0;
+        double best=0;
+        for(int h=0;h<counts.length;h++) {
+            int dy=h-6;
+            double score=(double)counts[h]/(1+dy*dy);
+            if(score>best) {best=score;layer=1<<h;}
+        }
+        if(layer==0) return;
+        mask&=~layer;
+        for(int z=top;z<=bottom;z++) for(int x=left;x<=right;x++) add(z*n+x,layer);
+        solve();
+        // The square texture may include unrelated land along the shorter axis.
+        for(int z=0;z<n;z++) {
+            if(z<top || z>bottom) Arrays.fill(paths,z*n,(z+1)*n,0);
+            else {
+                Arrays.fill(paths,z*n,z*n+left,0);
+                Arrays.fill(paths,z*n+right+1,(z+1)*n,0);
+            }
+        }
     }
 
     final int n;

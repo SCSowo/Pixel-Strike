@@ -11,10 +11,17 @@ public final class GunCatalog extends SavedData {
     public static final int MAX_PRICE=16000, MAX_RESERVE=9999, MAX_REWARD=16000, MAX_KEY=128;
     static final int MAX_GUNS=96;
     private final Map<String,Entry> changes=new LinkedHashMap<>();
-    // Built-in and data pack entries would otherwise reappear on the next catalog rebuild.
+    // Also consulted when FFA discovers guns directly from the public TaCZ index.
     private final Set<String> removedGuns=new LinkedHashSet<>();
 
-    record Entry(String key,String team,int price,int reserve,int reward) {
+    record Entry(String key,String team,int price,int reserve,int reward,CompoundTag build) {
+        Entry {
+            build=build.copy();
+        }
+        @Override public CompoundTag build() {return build.copy();}
+        Entry(String key,String team,int price,int reserve,int reward) {
+            this(key,team,price,reserve,reward,new CompoundTag());
+        }
         Entry(String key,String team,int price,int reserve) {
             this(key,team,price,reserve,Wallet.reward(Shop.gunId(key)));
         }
@@ -149,6 +156,8 @@ public final class GunCatalog extends SavedData {
 
     Collection<Entry> entries() { return Collections.unmodifiableCollection(changes.values()); }
 
+    Entry entry(String key) {return changes.get(key);}
+
     boolean removed(String key) {return removedGuns.contains(key);}
 
     private void forgetChoice(Pool pool,String key) {
@@ -192,7 +201,7 @@ public final class GunCatalog extends SavedData {
             if(!n.contains("team",Tag.TAG_STRING) || !n.contains("reserve",Tag.TAG_INT)) continue;
             String key=CompetitiveGuns.migrate(n.getString("key"));
             int reward=n.contains("reward",Tag.TAG_INT)?n.getInt("reward"):Wallet.reward(Shop.gunId(key));
-            saved.put(new Entry(key,n.getString("team"),n.getInt("price"),n.getInt("reserve"),reward));
+            saved.put(new Entry(key,n.getString("team"),n.getInt("price"),n.getInt("reserve"),reward,n.getCompound("build")));
         }
         for(var pool:Pool.values()) for(var key:tag.getCompound("starters").getList(pool.name(),Tag.TAG_STRING))
             saved.starter(pool,CompetitiveGuns.migrate(key.getAsString()),true);
@@ -228,6 +237,7 @@ public final class GunCatalog extends SavedData {
             n.putInt("price",e.price);
             n.putInt("reserve",e.reserve);
             n.putInt("reward",e.reward);
+            if(!e.build.isEmpty()) n.put("build",e.build());
             list.add(n);
         }
         tag.put("guns",list);

@@ -74,7 +74,7 @@ final class MapRadar {
         int n=image.data.getInt("size");
         var view=RadarWindow.view(0,0,n,width,true,0,0);
         g.blit(image.texture,x,y,width,width,0f,0f,n,n,n,n);
-        RadarView.drawZones(g,image.data,view,x,y,true,0,0);
+        if(!row.getBoolean("ffaOnly")) RadarView.drawZones(g,image.data,view,x,y,true,0,0);
         return true;
     }
     private boolean cached(CompoundTag row) {return image(row)!=null;}
@@ -96,6 +96,10 @@ final class MapRadar {
         for(int i=step;i<size;i+=step) {
             g.fill(i,0,i+1,size,0xff222336);
             g.fill(0,i,size,i+1,0xff222336);
+        }
+        if(row.getBoolean("ffaOnly")) {
+            g.drawCenteredString(Minecraft.getInstance().font,"FFA",size/2,size/2-4,UiStyle.ACCENT);
+            return;
         }
         var layout=row.getIntArray("layout");
         if(layout.length!=8) return;

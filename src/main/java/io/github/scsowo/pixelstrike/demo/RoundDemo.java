@@ -816,7 +816,7 @@ public final class RoundDemo {
         if (rules==null && !roomState.solo && (!roomState.teams.containsValue(true) || !roomState.teams.containsValue(false))) return "failed";
         var maps=Arena.get(world);
         roomState.arena=maps.current().copy();
-        if (maps.selected!=0 && !Arena.ready(roomState.arena)) return "failed";
+        if (maps.selected!=0 && !(rules==null?Arena.ready(roomState.arena):Arena.ffaReady(roomState.arena))) return "failed";
         roomState.spawnPoints=roomState.arena.getCompound(SpawnPoints.KEY);
         roomState.arena.remove(SpawnPoints.KEY);
         boolean fixed=rules!=null || SpawnPoints.configured(roomState.spawnPoints);

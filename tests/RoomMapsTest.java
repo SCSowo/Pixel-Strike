@@ -19,12 +19,48 @@ public class RoomMapsTest {
         assert RoomMaps.index(rows,menu,6)==2;
         rows.remove(2);
         assert RoomMaps.index(rows,menu,4)==0;
+        verifyModeFilter();
         verifyGrid(new RoomMaps.Grid(32,110,263));
         for(int count:new int[]{0,1,2,3,4,5,6,7,8,9,10,12,13,17,28,32,65}) {
             verifyGrid(new RoomMaps.Grid(count,110,294));
             verifyGrid(new RoomMaps.Grid(count,81,263));
         }
         System.out.println("Host selection, rule drawer grid and scroll hit tests passed");
+    }
+
+    private static void verifyModeFilter() {
+        var options=new ListTag();
+        for(String id:new String[]{"competitive","casual","ffa"}) {
+            var option=new CompoundTag();
+            option.putString("id",id);
+            option.putBoolean("enabled",true);
+            options.add(option);
+        }
+        var rows=new ListTag();
+        var bounds=new CompoundTag();
+        bounds.putInt("slot",7);
+        bounds.putBoolean("ffaOnly",true);
+        rows.add(bounds);
+        assert RoomMaps.visible(rows,"casual").isEmpty();
+        assert !RoomMaps.permitted(options.getCompound(0),rows);
+        assert RoomMaps.preset(options,rows,"competitive").equals("ffa");
+        options.getCompound(2).putBoolean("enabled",false);
+        assert RoomMaps.preset(options,rows,"ffa").isEmpty();
+        options.getCompound(2).putBoolean("enabled",true);
+
+        var full=new CompoundTag();
+        full.putInt("slot",28);
+        rows.add(full);
+        var filtered=RoomMaps.visible(rows,"competitive");
+        assert filtered.size()==1 && filtered.getCompound(0).getInt("slot")==28;
+        assert RoomMaps.visible(rows,"casual").equals(filtered);
+        assert RoomMaps.preset(options,rows,"casual").equals("casual");
+        assert RoomMaps.preset(options,rows,"ffa").equals("ffa");
+        var ffa=RoomMaps.visible(rows,"ffa");
+        assert ffa.size()==2 && ffa.getCompound(0).equals(bounds);
+        assert RoomMaps.index(ffa,new CompoundTag(),28)==1;
+        assert RoomMaps.index(filtered,new CompoundTag(),28)==0;
+        assert !full.contains("ffaOnly");
     }
 
     private static void verifyGrid(RoomMaps.Grid grid) {

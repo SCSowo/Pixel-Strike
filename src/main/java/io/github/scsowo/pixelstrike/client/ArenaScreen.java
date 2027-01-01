@@ -29,6 +29,10 @@ public class ArenaScreen extends MenuPage {
     public static void open(CompoundTag n) {
         var mc=Minecraft.getInstance();
         if(mc.screen instanceof MatchTerminatedScreen) return;
+        if("ffaKit".equals(n.getString("msg"))) {
+            if(mc.screen instanceof FfaLoadoutScreen loadout) loadout.accept(n);
+            return;
+        }
         if(n.getBoolean("terminated")) {
             if(mc.level!=null && mc.player!=null) mc.setScreen(new MatchTerminatedScreen());
             return;
@@ -124,6 +128,11 @@ public class ArenaScreen extends MenuPage {
             SpawnPanel.poll(n);
             boolean lost=manager!=null && !n.getBoolean("op");
             boolean playing=n.getBoolean("participant") || n.getBoolean("active") && ShopScreen.enrolled();
+            if(mc.screen instanceof FfaLoadoutScreen loadout) {
+                if(playing) mc.setScreen(null);
+                else loadout.poll(n);
+                return;
+            }
             if(mc.screen instanceof ArenaScreen a && a.homePending() && a.finishHomeAction(n)) return;
             if(mc.screen instanceof MapScreen picker && !picker.refresh(n)) {
                 if(playing) mc.setScreen(null);
@@ -165,7 +174,8 @@ public class ArenaScreen extends MenuPage {
             return;
         }
         if ("close".equals(n.getString("msg"))) {
-            if(mc.screen instanceof ArenaScreen || mc.screen instanceof MapScreen || mc.screen instanceof ShopScreen || manager!=null) mc.setScreen(null);
+            if(mc.screen instanceof ArenaScreen || mc.screen instanceof MapScreen || mc.screen instanceof FfaLoadoutScreen
+                    || mc.screen instanceof ShopScreen || manager!=null) mc.setScreen(null);
         } else if(mc.level!=null) {
             if(mc.screen instanceof MapScreen picker) {
                 if(!picker.refresh(n)) returnFromMap(n,picker.parent);

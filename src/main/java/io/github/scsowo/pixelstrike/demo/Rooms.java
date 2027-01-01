@@ -32,6 +32,7 @@ public final class Rooms {
     final int id;
     final RoomScope scope;
     final RoomFlow flow=new RoomFlow();
+    final FfaLoadouts loadouts=new FfaLoadouts();
     private RoomMode mode;
     private int minutes=5,killLimit=30;
     private static final List<RoomMode.Preset> OPTIONS=java.util.stream.Stream.of(DEFAULT_MODE,FfaMode.INSTANCE)
@@ -205,9 +206,6 @@ public final class Rooms {
         options.addAll(FfaMode.INSTANCE.options(seats));
         return new RoomFlow.Rules(mode.id(),mode.currentPreset(),RoundDemo.limit(true),RoundDemo.limit(false),options);
     }
-    private boolean playable(CompoundTag map) {
-        return Arena.valid(map.getIntArray("bounds"),true) && mode.acceptsMap(map);
-    }
 
     private void tell(MinecraftServer server,String text) {
         for(var id:flow.players()) {
@@ -228,11 +226,11 @@ public final class Rooms {
         flow.reset();
     }
 
-    private boolean prepare(MinecraftServer server,int slot,UUID player,boolean solo) {
+    private boolean prepare(MinecraftServer server,int slot,UUID player,boolean solo,RoomMode requested) {
         var map=Arena.get(server.overworld()).slots.getCompound(Integer.toString(slot));
         var world=available(server);
-        if(world==null || !world.players().isEmpty() || !playable(map)
-                || mode.busy() || ExplosionEngine.isBreaking() || BlockSnapshot.size()!=0) return false;
+        if(world==null || !world.players().isEmpty() || !Arena.ffaReady(map) || !requested.acceptsMap(map)
+                || requested.busy() || ExplosionEngine.isBreaking() || BlockSnapshot.size()!=0) return false;
         target=world;
         initiator=player;
         practice=solo;
@@ -253,7 +251,7 @@ public final class Rooms {
         int slot=Arena.get(p.serverLevel()).selected;
         // Slot zero is the explicit in-place developer sandbox only.
         if(slot==0) return room==lobby?DEFAULT_MODE.launch(p,p.serverLevel()):"missing";
-        return room.prepare(p.serverLevel().getServer(),slot,p.getUUID(),true)?"close":"missing";
+        return room.prepare(p.serverLevel().getServer(),slot,p.getUUID(),true,DEFAULT_MODE)?"close":"missing";
     }
     boolean ready(ServerPlayer p,boolean value) {
         if(practice || RoundDemo.running()) return false;
@@ -268,6 +266,7 @@ public final class Rooms {
         if(this==lobby && (owner==null || !current.humans().contains(owner)))
             owner=RoundDemo.state().teams.keySet().stream().filter(current.humans()::contains).findFirst().orElse(null);
         flow.sync(current);
+        loadouts.retain(current.humans());
     }
 
     private boolean hostCanStart(ServerPlayer p) {
@@ -281,7 +280,8 @@ public final class Rooms {
         var server=p.serverLevel().getServer();
         sync(server);
         if(!hostCanStart(p) || slot<1 || !flow.allowed(preset)) return false;
-        if(!prepare(server,slot,flow.players().iterator().next(),false)) return false;
+        if(!prepare(server,slot,flow.players().iterator().next(),false,
+                "ffa".equals(preset)?FfaMode.INSTANCE:DEFAULT_MODE)) return false;
         return flow.begin(slot,preset);
     }
 
@@ -354,6 +354,7 @@ public final class Rooms {
     }
 
     private void remove(UUID uid) {
+        loadouts.remove(uid);
         users.remove(uid);
         members.remove(uid,this);
         if(uid.equals(owner)) owner=users.stream().findFirst().orElse(null);
@@ -393,12 +394,31 @@ public final class Rooms {
         lobby.owner=null;
         lobby.mode=DEFAULT_MODE; lobby.minutes=5; lobby.killLimit=30;
         lobby.users.clear();lobby.release();lobby.scope.clear();
+        lobby.loadouts.clear();
         RoomScope.enter(lobby.scope);
     }
 
     private String phase() {
         return RoundDemo.running()?PLAYING.name():practice?COPYING.name():flow.phase().name();
     }
+    private boolean canEquip(ServerPlayer p) {
+        return !RoundDemo.running() && !practice && !flow.locked() && flow.players().contains(p.getUUID())
+                && p.isAlive() && p.serverLevel()==p.serverLevel().getServer().overworld();
+    }
+    public static void ffaKit(ServerPlayer p,int roomId,String request) {
+        var room=current();
+        if(room!=of(p) || room.id!=roomId || RoundDemo.running() || locked()) return;
+        room.sync(p.serverLevel().getServer());
+        if(!room.canEquip(p)) return;
+        int split=request.indexOf(':');
+        if(split<1 || split==request.length()-1) return;
+        var data=room.loadouts.request(p,request.substring(0,split),request.substring(split+1));
+        if(data==null) return;
+        data.putInt("roomId",roomId);
+        data.putString("msg","ffaKit");
+        ArenaPackets.send(p,new ArenaPackets.Menu(data));
+    }
+
     public static void describe(ServerPlayer p,CompoundTag n,Arena maps) {
         var r=of(p);
         var f=r.flow;
@@ -408,6 +428,10 @@ public final class Rooms {
         n.putBoolean("watching",watching(p));
         n.putBoolean("participant",RoundDemo.participant(p));
         n.putBoolean("roomActions",true);
+        if(r.canEquip(p)) {
+            n.putBoolean("ffaKit",true);
+            n.putBoolean("ffaEquipped",r.loadouts.equipped(p.getUUID()));
+        }
         var directory=new net.minecraft.nbt.ListTag();
         for(var other:rooms.values()) try(var binding=new Binding(other.scope)) {
             var row=new CompoundTag();
@@ -447,7 +471,9 @@ public final class Rooms {
         n.putInt("ffaMinutes",r.minutes);
         n.putInt("ffaLimit",r.killLimit);
         n.putBoolean("casual","casual".equals(preset)); // Legacy menu field.
-        n.put("maps",maps.playable(n.getBoolean("canStart")?r::playable:r.mode::acceptsMap));
+        // The host can still change the preset. Validate the selected mode again before copying.
+        n.put("maps",maps.playable(n.getBoolean("canStart")?Arena::ffaReady:r.mode::acceptsMap));
+        if(p.hasPermissions(2)) n.put("ffaMaps",maps.playable(Arena::ffaReady));
         if(n.getBoolean("canStart")) {
             var options=new net.minecraft.nbt.ListTag();
             for(var option:OPTIONS) {

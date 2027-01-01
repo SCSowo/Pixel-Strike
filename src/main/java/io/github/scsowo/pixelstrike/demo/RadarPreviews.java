@@ -31,7 +31,7 @@ public final class RadarPreviews {
         var world=player.serverLevel();
         var map=Arena.get(world).slots.getCompound(Integer.toString(slot));
         int key=Arena.radarKey(map);
-        if(!Integer.toString(key).equals(value) || !Arena.ready(map)) return;
+        if(!Integer.toString(key).equals(value) || !(Arena.ready(map) || Arena.ffaReady(map))) return;
         last.put(player,player.tickCount);
         pending.remove(player);
         var item=cache.computeIfAbsent(world,w->new LinkedHashMap<>(16,0.75f,true)).get(slot);
@@ -56,7 +56,7 @@ public final class RadarPreviews {
         if(scan==null) {
             var next=pending.values().iterator().next();
             var map=next.map();
-            if(!Arena.ready(map) || Arena.radarKey(map)!=next.key) {
+            if(!(Arena.ready(map) || Arena.ffaReady(map)) || Arena.radarKey(map)!=next.key) {
                 pending.values().removeIf(next::equals);
                 return;
             }
@@ -162,6 +162,7 @@ public final class RadarPreviews {
             data.putByteArray("floor",shades);
             for(String key:List.of("t","ct","a","b")) {
                 int[] q=map.getIntArray(key);
+                if(q.length!=6) continue;
                 data.putIntArray(key,new int[]{q[0]-area.left(),q[1]-area.left(),0,0,
                         q[4]-area.top(),q[5]-area.top()});
             }

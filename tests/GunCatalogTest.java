@@ -32,6 +32,7 @@ public class GunCatalogTest {
         for(String kind:new String[]{"sniper","rifle","dmr"}) assert GunCatalog.group(kind).equals("rifles");
         assert GunCatalog.group("pistol").equals("pistols");
         archivedRifles();
+        fittedRifles();
         rewardsAndBotPools();
         removeFromPools("ump45",true);
         removeFromPools("addon:ump45",false);
@@ -66,6 +67,39 @@ public class GunCatalogTest {
             }
         }
         System.out.println("Gun catalog and reserve tests passed");
+    }
+
+    private static void fittedRifles() {
+        var catalog=new GunCatalog();
+        var build=new CompoundTag();
+        build.putString("GunId","tacz:m4a1");
+        var mag=new CompoundTag();
+        mag.putString("AttachmentId","tacz:extended_mag_1");
+        build.put("EXTENDED_MAG",mag);
+        var entry=new GunCatalog.Entry("m4a1","CT",2900,90,300,build);
+        assert catalog.put(entry);
+        mag.remove("AttachmentId");
+        entry.build().remove("EXTENDED_MAG");
+        var saved=catalog.save(new CompoundTag());
+        var loaded=GunCatalog.load(saved);
+        saved.getList("guns",Tag.TAG_COMPOUND).getCompound(0).getCompound("build").remove("EXTENDED_MAG");
+        assert loaded.entry("m4a1").equals(entry);
+        assert entry.build().getCompound("EXTENDED_MAG").getString("AttachmentId").equals("tacz:extended_mag_1");
+        int revision=loaded.botRevision();
+        assert loaded.put(new GunCatalog.Entry("m4a1","CT",2900,90,300));
+        assert loaded.botRevision()!=revision && loaded.entry("m4a1").build().isEmpty();
+        var bare=loaded.save(new CompoundTag());
+        assert !bare.getList("guns",Tag.TAG_COMPOUND).getCompound(0).contains("build");
+        assert GunCatalog.load(bare).entry("m4a1").build().isEmpty();
+
+        var ammo=new CompoundTag();
+        ammo.putString("GunId","tacz:m4a1");
+        ammo.putInt(MatchSupply.MAGAZINE,40);
+        assert MatchSupply.supply(ammo).equals(new KitRules.Supply(40,120));
+        ammo.putInt(MatchSupply.CONFIGURED_RESERVE,77);
+        assert MatchSupply.supply(ammo).equals(new KitRules.Supply(40,77));
+        ammo.putInt(MatchSupply.MAGAZINE,501);
+        assert MatchSupply.supply(ammo)==null;
     }
 
     private static void archivedRifles() {

@@ -6,6 +6,7 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -131,9 +132,11 @@ final class ManagementScreen extends ArenaScreen {
         if(!pending && canImport) button(12,231,221,tr("import"),()->request("import",""));
         else if(!pending && border) button(12,231,221,tr("unbound"),()->request("unbound",""));
         int ink=ZoneMap.color(zone);
+        var walk=Component.translatableWithFallback("pixelstrike.zone.walk","实地圈选").append("  ").append(tr(Arena.KEYS[zone]));
+        if(zone==4 && !pending && n.contains("ffaMaps",Tag.TAG_LIST))
+            walk.append("   ·   ").append(RoomChrome.text("ffaBounds","FFA 只需圈选边界的两个对角"));
         action(12,267,zone==4 && !pending?526:348,27,new ItemStack(Items.STICK),
-                Component.translatableWithFallback("pixelstrike.zone.walk","实地圈选").append("  ").append(tr(Arena.KEYS[zone])),
-                ink,()->ZonePreview.walk(this));
+                walk,ink,()->ZonePreview.walk(this));
         quick=null;
         if(pending) action(368,267,170,27,new ItemStack(Items.BARRIER),tr("botReset"),0,
                 ()->request("cancelCorner",""));
@@ -166,6 +169,9 @@ final class ManagementScreen extends ArenaScreen {
                 if(box.length==6) {
                     String dims=ZoneMap.dims(box);
                     g.drawString(font,dims,right-23-font.width(dims),mid-4,draft?tint:chosen?WHITE:MUTED,false);
+                } else if(index==4 && n.contains("ffaMaps",Tag.TAG_LIST)) {
+                    var hint=RoomChrome.text("ffaBoundsHint","FFA 仅需此项");
+                    g.drawString(font,hint,right-23-font.width(hint),mid-4,ink,false);
                 }
                 if(!draft && box.length==6) g.fill(right-15,mid-3,right-8,mid+4,ink);
                 else g.renderOutline(right-15,mid-3,7,7,draft?tint:MUTED);
@@ -246,9 +252,11 @@ final class ManagementScreen extends ArenaScreen {
             g.drawString(font,MapScreen.shorten(font,RoomLobby.mapName(n),205),148,15,WHITE,false);
             int done=0;
             for(int i=0;i<4;i++) if(Arena.valid(n.getIntArray(Arena.KEYS[i]),false)) done++;
-            var status=Arena.ready(n)?RoomChrome.text("readyMap","可用"):done==4?
-                    RoomChrome.text("checkBounds","检查边界"):RoomChrome.text("zoneProgress","区域 %s / 4",done);
-            g.drawString(font,status,440-font.width(status),15,Arena.ready(n)?0xff88e3c6:0xffffcf82,false);
+            boolean defusal=Arena.ready(n),ffa=n.contains("ffaMaps",Tag.TAG_LIST) && Arena.ffaReady(n);
+            var status=ffa?(defusal?RoomChrome.text("bothModes","爆破 / FFA 可用"):RoomChrome.text("ffaOnly","仅 FFA"))
+                    :defusal?RoomChrome.text("readyMap","可用"):done==4?RoomChrome.text("checkBounds","检查边界")
+                    :RoomChrome.text("zoneProgress","区域 %s / 4",done);
+            g.drawString(font,status,440-font.width(status),15,defusal || ffa?0xff88e3c6:0xffffcf82,false);
             drawMap(g,mx,my);
         }
         super.renderPage(g,mx,my,partial);

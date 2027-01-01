@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 
 /** Browsing a slot is local. Only the editor can commit a different active map. */
@@ -20,13 +21,15 @@ final class MapAdminList {
     }
 
     private final List<Entry> all=new ArrayList<>(),shown=new ArrayList<>();
+    private final ListTag readyMaps=new ListTag();
     private Filter filter;
     private String query="";
-    private int selected,ready;
+    private int selected;
     private boolean detailed;
 
     int capacity() {return all.size();}
-    int ready() {return ready;}
+    int ready() {return readyMaps.size();}
+    ListTag readyMaps() {return readyMaps;}
     boolean detailed() {return detailed;}
     Filter filter() {return filter;}
     String query() {return query;}
@@ -100,14 +103,21 @@ final class MapAdminList {
             int i=row.getInt("slot");
             if(i>=1 && i<=max) entries.put(i,new Entry(i,row.getString("name"),Filter.DRAFT,row.getInt("mask"),null));
         }
-        for(var tag:data.getList("maps",Tag.TAG_COMPOUND)) {
-            var row=(CompoundTag)tag;
-            int i=row.getInt("slot");
-            if(i>=1 && i<=max) entries.put(i,new Entry(i,row.getString("name"),Filter.READY,15,row));
+        // A bounds-only map can also be listed as a defusal draft. Count the slot just once.
+        for(String key:List.of("ffaMaps","maps")) {
+            for(var tag:data.getList(key,Tag.TAG_COMPOUND)) {
+                var row=(CompoundTag)tag;
+                int i=row.getInt("slot");
+                if(i<1 || i>max) continue;
+                var previous=entries.get(i);
+                int mask=row.getBoolean("ffaOnly")?16 | (previous==null?0:previous.mask()):15;
+                entries.put(i,new Entry(i,row.getString("name"),Filter.READY,mask,row));
+            }
         }
         all.clear();
         all.addAll(entries.values());
-        ready=(int)all.stream().filter(e->e.kind()==Filter.READY).count();
+        readyMaps.clear();
+        for(var e:all) if(e.map()!=null) readyMaps.add(e.map());
         if(filter==null || !detailed && (filter==Filter.FREE || filter==Filter.DRAFT)) {
             filter=all.stream().anyMatch(e->e.kind()!=Filter.FREE)?Filter.SAVED:Filter.FREE;
             keep=active;

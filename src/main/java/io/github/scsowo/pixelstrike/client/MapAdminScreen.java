@@ -4,7 +4,6 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import static io.github.scsowo.pixelstrike.client.ArenaScreen.tr;
@@ -54,7 +53,7 @@ final class MapAdminScreen extends MenuPage {
         list.accept(n);
         update();
     }
-    void radar(CompoundTag n) {radar.accept(n,parent.n.getList("maps",Tag.TAG_COMPOUND));}
+    void radar(CompoundTag n) {radar.accept(n,list.readyMaps());}
     @Override public void removed() {radar.clear();}
     @Override public void tick() {
         search.tick();
@@ -77,6 +76,9 @@ final class MapAdminScreen extends MenuPage {
             case DRAFT -> text("mapDraft","待完善");
             case FREE -> text("emptyMap","空位");
         };
+    }
+    private Component status(Entry e) {
+        return e.map()!=null && e.map().getBoolean("ffaOnly")?text("ffaOnly","仅 FFA"):label(e.kind());
     }
     private int color(Entry e) {
         return switch(e.kind()) {
@@ -194,7 +196,7 @@ final class MapAdminScreen extends MenuPage {
         if(e.kind()==Filter.FREE || e.kind()==Filter.SAVED) return;
         int ink=color(e);
         g.fill(477,y+6,529,y+22,0x22000000|(ink&0xffffff));
-        center(g,label(e.kind()).getString(),503,y+10,48,ink);
+        center(g,status(e).getString(),503,y+10,48,ink);
     }
     private void preview(GuiGraphics g) {
         var entry=list.preview();
@@ -217,7 +219,7 @@ final class MapAdminScreen extends MenuPage {
         }
         center(g,name(entry),95,224,150,WHITE);
         var detail=switch(entry.kind()) {
-            case READY -> label(Filter.READY);
+            case READY -> status(entry);
             case DRAFT -> (entry.mask()&15)==15?text("checkBounds","检查边界"):
                     text("zoneProgress","区域 %s / 4",Integer.bitCount(entry.mask()&15));
             case FREE -> tr("slot",entry.slot());

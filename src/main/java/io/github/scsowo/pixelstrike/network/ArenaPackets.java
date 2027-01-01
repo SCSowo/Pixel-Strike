@@ -250,6 +250,7 @@ public final class ArenaPackets {
     }
     private static void handle(ServerPlayer p,Request m) {
         if (p.isRemoved()) return;
+        if(m.action.equals("ffaKit")) {Rooms.ffaKit(p,m.slot,m.value);return;}
         if(Set.of("ready","unready","create","join","roomLeave","roomWatch").contains(m.action)) {
             boolean ok=Rooms.action(p,m.action.equals("roomLeave")?"leave":m.action.equals("roomWatch")?"watch":m.action,m.slot);
             // Joining or watching can change the scope. Reply from the destination, never the old room.

@@ -1,7 +1,44 @@
 package io.github.scsowo.pixelstrike.demo;
 
 public class RadarFloorTest {
+    private static void boundsOnly() {
+        var map=new net.minecraft.nbt.CompoundTag();
+        map.putIntArray("bounds",new int[]{8,15,-40,-40,0,23});
+        var area=RadarFloor.area(map,net.minecraft.core.BlockPos.ZERO);
+        assert area.equals(new RadarFloor.Area(0,0,24,-40));
+        var floor=new RadarFloor(area.size());
+        floor.rebuild(map,area,null);
+        assert java.util.Arrays.stream(floor.paths).allMatch(bits->bits==0);
+        // Two separate courtyards under a common roof. The middle is inaccessible,
+        // and the square preview also samples unrelated terrain outside the bounds.
+        for(int z=0;z<24;z++) for(int x=0;x<24;x++) {
+            int i=z*24+x;
+            if(x<6) floor.floors[i]=1<<6;
+            if(x<8 || x>15) continue;
+            floor.floors[i]=1<<18;
+            if(z<6 || z>=18) floor.floors[i]|=1<<6;
+        }
+        floor.floors[6*24+10]|=1<<7;
+        floor.rebuild(map,area,null);
+        assert floor.paths[0]==0 && floor.paths[12*24+12]==0;
+        assert floor.paths[10]==1<<6 && floor.paths[22*24+10]==1<<6;
+        assert floor.paths[6*24+10]==1<<7;
+        floor.rebuild(map,area,new net.minecraft.core.BlockPos(12,100,12));
+        assert floor.paths[10]==1<<6;
+        var lawn=new RadarFloor(area.size());
+        for(int i=0;i<lawn.paths.length;i++) lawn.grass[i]=lawn.floors[i]=1<<6;
+        lawn.rebuild(map,area,null);
+        assert lawn.paths[7]==0 && lawn.paths[8]==1<<6 && lawn.paths[15]==1<<6 && lawn.paths[16]==0;
+
+        // Preserve seeded defusal behaviour, including disconnected, unmarked rooms.
+        for(String key:java.util.List.of("t","ct","a","b"))
+            map.putIntArray(key,new int[]{9,11,-40,-40,1,3});
+        floor.rebuild(map,area,null);
+        assert floor.paths[10]==1<<6 && floor.paths[22*24+10]==0;
+    }
+
     public static void main(String[] args) {
+        boundsOnly();
         var f=new RadarFloor(12);
         for(int i=0;i<144;i++) f.grass[i]=f.floors[i]=1;
         for(int x=1;x<11;x++) f.floors[60+x]|=1<<7;

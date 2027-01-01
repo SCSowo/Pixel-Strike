@@ -111,6 +111,10 @@ public final class Arena extends SavedData {
         return q.length==6 && q[0]<=q[1] && q[2]<=q[3] && q[4]<=q[5]
                 && (long)q[1]-q[0]<=limit && (long)q[5]-q[4]<=limit && (border || (long)q[3]-q[2]<=24);
     }
+    public static boolean ffaReady(CompoundTag n) {
+        int[] q=n.getIntArray("bounds");
+        return valid(q,true) && q[0]>=-29999984 && q[1]<29999984 && q[4]>=-29999984 && q[5]<29999984;
+    }
     public static boolean ready(CompoundTag n) {
         int[] border=n.getIntArray("bounds");
         if (n.contains("bounds") && !valid(border,true)) return false;
@@ -137,6 +141,7 @@ public final class Arena extends SavedData {
             row.putString("name",slot.getString("name"));
             row.putIntArray("layout",layout(slot));
             row.putInt("radar",radarKey(slot));
+            if(!ready(slot)) row.putBoolean("ffaOnly",true);
             maps.add(row);
         }
         return maps;

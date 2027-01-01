@@ -137,6 +137,94 @@ public final class GunRemovalGameTest {
     }
 
     @GameTest(template="rollback",timeoutTicks=60)
+    public static void savedAttachments(GameTestHelper h) {
+        if(!net.minecraftforge.fml.ModList.get().isLoaded("tacz")) {h.succeed();return;}
+        var level=h.getLevel();
+        var player=new FakePlayer(level,new GameProfile(UUID.randomUUID(),"BuildEditor")) {
+            @Override public boolean hasPermissions(int level) {return level<=2;}
+        };
+        var capture=new Capture();
+        new ServerGamePacketListenerImpl(level.getServer(),capture,player);
+        var store=level.getServer().overworld().getDataStorage();
+        var previous=GunCatalog.get(level);
+        var scope=RoomScope.enter(new RoomScope());
+        try {
+            var catalog=new GunCatalog();
+            store.set("pixelstrike_guns",catalog);
+            var bare=Shop.cleanGun(level,"tacz:m4a1");
+            var fitted=bare.copy();
+            var build=new CompoundTag();
+            build.putString("GunId","tacz:m4a1");
+            var mag=new CompoundTag();
+            mag.putString("AttachmentId","tacz:extended_mag_1");
+            build.put("EXTENDED_MAG",mag);
+            h.assertTrue(GunBuild.apply(fitted,build) && GunBuild.capacity(fitted)==40,"missing extended M4A1");
+            fitted.getOrCreateTag().putString("private","do not export");
+            fitted.getOrCreateTag().putInt("GunCurrentAmmoCount",4);
+            player.getInventory().setItem(0,fitted);
+            Shop.gunAdmin(player,"");
+            var preview=ItemStack.of(capture.menu.getCompound("heldGun").getCompound("stack"));
+            h.assertTrue(GunBuild.capacity(preview)==40 && !preview.getOrCreateTag().contains("private"),
+                    "held preview did not rebuild a clean fitted model");
+            var add=new ArenaPackets.GunEdit(GUN_ADMIN_CODE,true,KEY,"CT",2900,120,300);
+            Shop.editGun(player,add);
+            var saved=catalog.entry(KEY).build();
+            h.assertTrue(saved.contains("EXTENDED_MAG") && !saved.contains("private"),"missing or unsafe saved build");
+            h.assertTrue(fitted.getTag().getInt("GunCurrentAmmoCount")==4,"registration changed main hand");
+            // Changing prices must not capture a bare gun now in the editor's hand.
+            player.getInventory().setItem(0,bare.copy());
+            Shop.editGun(player,new ArenaPackets.GunEdit(GUN_ADMIN_CODE,false,KEY,"CT",3000,77,350));
+            h.assertTrue(saved.equals(catalog.entry(KEY).build()),"price edit cleared attachments");
+            catalog=GunCatalog.load(catalog.save(new CompoundTag()));
+            store.set("pixelstrike_guns",catalog);
+            Shop.roomStock(player,"roomStock",0,"");
+            var model=ItemStack.of(capture.rifle().getCompound("stack"));
+            h.assertTrue(GunBuild.capacity(model)==40 && !model.getOrCreateTag().contains("private")
+                    && capture.rifle().getInt("reserve")==77,"inventory preview lost build");
+            catalog.botAll(false);
+            catalog.botSelect(GunCatalog.Pool.CT_PRIMARY,KEY,true);
+            catalog.starter(GunCatalog.Pool.CT_PRIMARY,KEY,true);
+            var ct=UUID.randomUUID();
+            Shop.beginHalf(level,java.util.Set.of(ct,player.getUUID()),true);
+            var bot=Shop.equipBot(ct,false).primary();
+            player.getInventory().setItem(0,ItemStack.EMPTY);
+            Shop.prepare(player);
+            var starter=player.getInventory().items.stream().filter(RoundLoot::gun)
+                    .filter(g->"tacz:m4a1".equals(g.getOrCreateTag().getString("GunId"))).findFirst().orElseThrow();
+            for(var gun:java.util.List.of(bot,starter)) {
+                MatchSupply.tick(gun);
+                // CapacityMixin excludes the chamber on an issued, tracked gun.
+                h.assertTrue(saved.equals(GunBuild.capture(gun)) && MatchSupply.capacity(gun)==39
+                        && gun.getOrCreateTag().getInt("GunCurrentAmmoCount")==39
+                        && gun.getTag().getBoolean("HasBulletInBarrel") && gun.getTag().getInt("DummyAmmo")==77,
+                        (gun==bot?"bot":"starter")+" received incorrect magazine or reserve");
+            }
+            var clean=Shop.cleanGun(level,"tacz:m4a1");
+            h.assertTrue(GunBuild.capacity(clean)==30 && !clean.getOrCreateTag().contains(MatchSupply.CONFIGURED_RESERVE),
+                    "defusal build leaked into FFA");
+            h.assertTrue(GunBuild.apply(clean,build),"FFA attachment");
+            clean.getOrCreateTag().putInt(MatchSupply.MAGAZINE,40);
+            var issued=Shop.issueFfa(clean);
+            h.assertTrue(!Shop.issued(clean) && Shop.issued(issued) && MatchSupply.capacity(issued)==39
+                    && issued.getOrCreateTag().getInt("DummyAmmo")==120,"FFA issue altered the template or lost capacity");
+            player.getInventory().setItem(0,bare);
+            h.assertTrue(Shop.addHeld(player,"CT",3000,77,350)==1 && catalog.entry(KEY).build().isEmpty(),
+                    "re-registering a bare gun kept the old attachments");
+            player.getInventory().setItem(0,fitted);
+            Shop.editGun(player,new ArenaPackets.GunEdit(GUN_ADMIN_CODE,true,KEY,"CT",3000,77,350));
+            h.assertTrue(catalog.entry(KEY).build().equals(saved),"same-price re-registration ignored the build");
+            Shop.removeGun(player,GUN_ADMIN_CODE,KEY);
+            h.assertTrue(catalog.entry(KEY)==null && Shop.cleanGun(level,"tacz:m4a1").isEmpty(),"removed gun still available");
+            Shop.editGun(player,add);
+            h.assertTrue(catalog.entry(KEY).build().equals(saved),"preset restoration discarded the new build");
+        } finally {
+            store.set("pixelstrike_guns",previous);
+            RoomScope.enter(scope);
+        }
+        h.succeed();
+    }
+
+    @GameTest(template="rollback",timeoutTicks=60)
     public static void removeAndRestorePreset(GameTestHelper h) throws ReflectiveOperationException {
         if(!net.minecraftforge.fml.ModList.get().isLoaded("tacz")) {h.succeed();return;}
         var level=h.getLevel();

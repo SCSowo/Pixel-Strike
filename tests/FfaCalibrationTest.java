@@ -1,0 +1,65 @@
+package io.github.scsowo.pixelstrike.demo;
+
+import java.util.ArrayList;
+import java.util.List;
+import io.github.scsowo.pixelstrike.demo.FfaCalibration.Band;
+
+public final class FfaCalibrationTest {
+    public static void main(String[] args) {
+        var curve=new ArrayList<>(List.of(new Band(20,28),new Band(40,27),new Band(80,10)));
+        var rifle=new FfaCalibration("rifle",600,1,1.5f,curve);
+        curve.clear();
+        assert rifle.type().equals("rifle") && rifle.rpm()==600 && rifle.pellets()==1;
+        assert rifle.body(10)==28 && rifle.head(10)==42;
+        assert rifle.raw(19.999)==28 && rifle.raw(20)==27 && rifle.body(25)==27;
+        assert rifle.raw(40)==10 && rifle.body(45)>10;
+        assert rifle.raw(80)==0 && rifle.body(80)==0 && rifle.head(80)==0;
+        assert rifle.body(-1)==0 && rifle.body(Double.NaN)==0 && rifle.head(Double.POSITIVE_INFINITY)==0;
+        check(rifle,4,4,5);
+        check(gun("smg",900,15),5,6,9);
+        check(gun("heavy",450,135),3,3,4);
+        check(gun("sniper",60,250),2,2,2);
+        assert gun("sniper",60,250).head(10)==100;
+        var shot=new FfaCalibration("shotgun",180,9,1.33f,List.of(new Band(100,180)));
+        assert shot.pellets()==9 && shot.raw(10)==180 && shot.body(10)<100;
+        check(shot,2,2,3);
+
+        // Extremely weak and strong packs must still agree on the number of complete hits to kill.
+        for(int rpm=1;rpm<=1200;rpm++) {
+            var weak=gun("rifle",rpm,.01f);
+            var strong=gun("rifle",rpm,10000);
+            for(double d:new double[]{0,10,18,25,35,45,100}) {
+                float low=weak.body(d),high=strong.body(d);
+                assert 0<low && low<=high && high<100;
+                assert strong.head(d)<=Math.min(100,high*2);
+                int n=(int)Math.ceil(100/low);
+                assert high*(n-1)<100 && low*n>100;
+                assert Math.ceil(100/(Math.round(high*10)/10d))==n;
+                assert Math.ceil(100/(Math.round(low*10)/10d))==n;
+            }
+        }
+        invalid("rpg",100,1,1);
+        invalid("rifle",0,1,10);
+        invalid("rifle",1201,1,10);
+        invalid("rifle",600,0,10);
+        invalid("rifle",600,1,Float.NaN);
+        invalid("rifle",600,1,Float.POSITIVE_INFINITY);
+    }
+
+    private static FfaCalibration gun(String type,int rpm,float damage) {
+        return new FfaCalibration(type,rpm,1,10,List.of(new Band(200,damage)));
+    }
+
+    private static void check(FfaCalibration gun,int near,int mid,int far) {
+        assert Math.ceil(100/gun.body(10))==near;
+        assert Math.ceil(100/gun.body(25))==mid;
+        assert Math.ceil(100/gun.body(45))==far;
+    }
+
+    private static void invalid(String type,int rpm,int pellets,float damage) {
+        try {
+            new FfaCalibration(type,rpm,pellets,1,List.of(new Band(100,damage)));
+            throw new AssertionError("Invalid gun accepted");
+        } catch(IllegalArgumentException expected) {}
+    }
+}

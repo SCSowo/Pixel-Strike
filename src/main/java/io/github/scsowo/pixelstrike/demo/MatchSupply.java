@@ -10,7 +10,7 @@ public final class MatchSupply {
             LAST="pixelstrike:reserve",COUNT="GunCurrentAmmoCount",POOL="DummyAmmo",
             LIMIT="MaxDummyAmmo",EXTRA="HasBulletInBarrel";
     private static final String[] FIELDS={COUNT,POOL,LIMIT,EXTRA};
-    static final String CONFIGURED_RESERVE="pixelstrike:reserve_limit";
+    static final String CONFIGURED_RESERVE="pixelstrike:reserve_limit", MAGAZINE="pixelstrike:mag";
 
     public static boolean tracked(ItemStack s) {
         return s.hasTag() && s.getTag().hasUUID(SESSION);
@@ -19,13 +19,16 @@ public final class MatchSupply {
         String id=n.getString("GunId");
         if(CompetitiveGuns.isBuiltInRifle(id)) return null;
         var base=KitRules.supply(id);
-        int size=base!=null?base.size():n.getInt("pixelstrike:mag");
+        // The server stamps the resolved capacity on fitted templates. Keep the gun's
+        // default reserve separate from the magazine, including for stock TaCZ IDs.
+        int size=base!=null && !n.contains(MAGAZINE,net.minecraft.nbt.Tag.TAG_INT)?base.size():n.getInt(MAGAZINE);
         if(size<1 || size>500) return null;
         if(n.contains(CONFIGURED_RESERVE,net.minecraft.nbt.Tag.TAG_INT)) {
             int reserve=n.getInt(CONFIGURED_RESERVE);
             if(reserve>=0 && reserve<=GunCatalog.MAX_RESERVE) return new KitRules.Supply(size,reserve);
         }
-        return base!=null?base:new KitRules.Supply(size,size*3);
+        if(base==null) return new KitRules.Supply(size,size*3);
+        return size==base.size()?base:new KitRules.Supply(size,base.reserve());
     }
     public static int capacity(ItemStack s) {
         if(!tracked(s)) return 0;

@@ -123,7 +123,8 @@ public final class Shop {
             while(!keys.isEmpty()) {
                 if(next>=keys.size()) next=0;
                 var key=keys.get(next);
-                var product=findGun(key);
+                // Defusal overrides (including the attachment build) belong to that mode only.
+                var product=state().presets.get(key);
                 if(product==null) product=resolve(null,key,1,"");
                 if(product!=null && !product.item.isEmpty() && MatchSupply.supply(product.item.getTag())!=null) {
                     current=product;
@@ -143,11 +144,17 @@ public final class Shop {
         boolean armed() {return current!=null;}
     }
 
-    private static ItemStack issue(Product product) {
-        var item=product.item.copy();
+    private static ItemStack issue(Product product) {return issue(product.item);}
+    private static ItemStack issue(ItemStack template) {
+        var item=template.copy();
         item.getOrCreateTag().putUUID(MARK,state().half);
         MatchSupply.refill(item,state().half);
         return item;
+    }
+    static ItemStack issueFfa(ItemStack template) {
+        if(state().half==null || !RoundLoot.gun(template) || !template.hasTag()
+                || MatchSupply.supply(template.getTag())==null) return ItemStack.EMPTY;
+        return issue(template);
     }
     private static void give(ServerPlayer p,Product product,int slot) {
         p.getInventory().setItem(slot,issue(product));
@@ -244,6 +251,16 @@ public final class Shop {
         return (Optional<?>)api.getMethod("getCommonGunIndex",ResourceLocation.class).invoke(null,id);
     }
 
+    /** Unconfigured template for FFA, including guns outside the defusal catalog. */
+    static ItemStack cleanGun(ServerLevel level,String id) {
+        if(id==null || !ModList.get().isLoaded("tacz")) return ItemStack.EMPTY;
+        String key=id.startsWith("tacz:")?id.substring(5):id;
+        if(!GunCatalog.validKey(key) || !id.equals(gunId(key)) || GunCatalog.get(level).removed(key))
+            return ItemStack.EMPTY;
+        var product=resolve(null,key,1,"");
+        return product==null?ItemStack.EMPTY:product.item;
+    }
+
     // Resolve the model from the installed pack. Never copy a player's stack into the catalog.
     private static Product resolve(String group,String key,int price,String team) {
         if(CompetitiveGuns.isBuiltInRifle(key) || !key.equals(CompetitiveGuns.migrate(key))) return null;
@@ -265,7 +282,7 @@ public final class Shop {
             if (item.isEmpty() || count<1 || count>500 || !RoundLoot.gun(item)
                     || sidearm(item)!=group.equals("pistols") || !item.hasTag()
                     || !id.toString().equals(item.getTag().getString("GunId"))) return null;
-            if(KitRules.supply(id.toString())==null) item.getOrCreateTag().putInt("pixelstrike:mag",count);
+            if(KitRules.supply(id.toString())==null) item.getOrCreateTag().putInt(MatchSupply.MAGAZINE,count);
             var gun=Class.forName("com.tacz.guns.api.item.IGun");
             gun.getMethod("setDummyAmmoAmount",ItemStack.class,int.class).invoke(item.getItem(),item,
                     MatchSupply.supply(item.getTag()).reserve());
@@ -276,24 +293,47 @@ public final class Shop {
         }
     }
 
-    private static Product heldGun(ServerPlayer p) {
+    // Start from a fresh template even on re-registration, so removing a part really removes it.
+    private static Product fitted(Product base,CompoundTag build) {
+        if(build.isEmpty()) return base;
+        var item=base.item.copy();
+        if(!GunBuild.apply(item,build)) return null;
+        int capacity=GunBuild.capacity(item);
+        if(capacity<1 || capacity>500) return null;
+        item.getOrCreateTag().putInt(MatchSupply.MAGAZINE,capacity);
+        item.getOrCreateTag().putInt("GunCurrentAmmoCount",capacity);
+        return new Product(base.group,base.key,base.price,base.team,item);
+    }
+
+    private record HeldGun(Product product,CompoundTag build) {}
+    private static HeldGun heldGun(ServerPlayer p) {
         var held=p.getMainHandItem();
         if(!RoundLoot.gun(held) || !held.hasTag() || !ModList.get().isLoaded("tacz")) return null;
         String id=held.getTag().getString("GunId");
         String key=id.startsWith("tacz:")?id.substring(5):id;
         if(!GunCatalog.validKey(key) || !id.equals(gunId(key))) return null;
-        var product=findGun(key);
-        if(product==null) product=state().presets.get(key);
-        if(product==null && state().catalogData.entries().size()<GunCatalog.MAX_GUNS) product=resolve(null,key,1000,"");
-        return product!=null && held.is(product.item.getItem())?product:null;
+        var catalog=state().catalogData;
+        var existing=catalog.entry(key);
+        var base=state().presets.get(key);
+        if(base==null && (existing!=null || catalog.entries().size()<GunCatalog.MAX_GUNS))
+            base=resolve(null,key,1000,"");
+        if(base==null || !held.is(base.item.getItem())) return null;
+        var build=GunBuild.capture(held);
+        if(build==null) return null;
+        var preview=fitted(base,build);
+        if(preview==null) return null;
+        return new HeldGun(existing==null?preview:priced(existing,preview),build);
     }
 
-    private static void apply(GunCatalog.Entry e,Product base) {
+    private static Product priced(GunCatalog.Entry e,Product base) {
         var item=base.item.copy();
         item.getOrCreateTag().putInt(MatchSupply.CONFIGURED_RESERVE,e.reserve());
         item.getOrCreateTag().putInt("DummyAmmo",e.reserve());
-        var v=new Product(base.group,e.key(),e.price(),e.team(),item);
-        int index=state().products.indexOf(base);
+        return new Product(base.group,e.key(),e.price(),e.team(),item);
+    }
+    private static void apply(GunCatalog.Entry e,Product base) {
+        var v=priced(e,base);
+        int index=state().products.indexOf(findGun(e.key()));
         if(index>=0) state().products.set(index,v);
         else state().products.add(v);
     }
@@ -374,7 +414,11 @@ public final class Shop {
             for(var e:roomState.catalogData.entries()) {
                 var base=findGun(e.key());
                 if(base==null) base=resolve(null,e.key(),e.price(),e.team());
-                if(base!=null) apply(e,base);
+                if(base==null) continue;
+                var gun=fitted(base,e.build());
+                // Keep the saved parts for a later pack reload. Never distribute a partial build.
+                if(gun==null) PixelStrike.LOGGER.warn("Unavailable attachments for {}, using the stock model",e.key());
+                apply(e,gun==null?base:gun);
             }
             if(!roomState.products.isEmpty()) roomState.catalogData.migrateBotTeam(pool->roomState.products.stream()
                     .filter(v->pool.accepts(v.team,v.group)).map(Product::key).toList());
@@ -878,8 +922,8 @@ public final class Shop {
         tag.putBoolean("editGuns",true);
         var held=heldGun(p);
         if(held!=null) {
-            var candidate=details(held);
-            candidate.putBoolean("new",findGun(held.key)==null);
+            var candidate=details(held.product);
+            candidate.putBoolean("new",findGun(held.product.key)==null);
             tag.put("heldGun",candidate);
         }
     }
@@ -937,7 +981,7 @@ public final class Shop {
                 || code<0 || code>ArenaPackets.GUN_ADMIN_CODE || code%10>=5 || !GunCatalog.validKey(key)) return;
         ensureCatalog(p.serverLevel());
         var gun=findGun(key);
-        if(gun!=null && onGunPage(gun,code) && roomState.catalogData.remove(key,roomState.presets.containsKey(key))) {
+        if(gun!=null && onGunPage(gun,code) && roomState.catalogData.remove(key,true)) {
             roomState.products.remove(gun);
             roomState.equipped.clear();
             roomState.productRevision=roomState.catalogData.productRevision();
@@ -951,11 +995,15 @@ public final class Shop {
         var roomState=state();
         if(!p.hasPermissions(2) || RoundDemo.running() || p.isRemoved()) return null;
         ensureCatalog(p.serverLevel());
-        var gun=adding?heldGun(p):findGun(expected);
+        var held=adding?heldGun(p):null;
+        if(adding && held==null) return null;
+        var gun=adding?held.product:findGun(expected);
         if(gun==null || expected!=null && !gun.key.equals(expected)) return null;
-        var entry=new GunCatalog.Entry(gun.key,team,price,reserve,reward==null?killReward(gunId(gun.key)):reward);
+        var prior=roomState.catalogData.entry(gun.key);
+        var build=adding?held.build:prior==null?new CompoundTag():prior.build();
+        var entry=new GunCatalog.Entry(gun.key,team,price,reserve,reward==null?killReward(gunId(gun.key)):reward,build);
         boolean restoring=roomState.catalogData.removed(gun.key);
-        if(restoring && roomState.presets.containsKey(gun.key) && gun.team.equals(team) && gun.price==price
+        if(restoring && build.isEmpty() && roomState.presets.containsKey(gun.key) && gun.team.equals(team) && gun.price==price
                 && MatchSupply.supply(gun.item.getTag()).reserve()==reserve && entry.reward()==killReward(gunId(gun.key))) {
             roomState.catalogData.restorePreset(gun.key);
         } else if(!roomState.catalogData.put(entry)) return null;

@@ -15,7 +15,7 @@ enum FfaMode implements RoomMode {
         return seats.size()>=2 && seats.size()<=capacity()
                 && seats.keySet().stream().allMatch(i->i>=0 && i<capacity());
     }
-    public boolean acceptsMap(CompoundTag map) {return Arena.ready(map);}
+    public boolean acceptsMap(CompoundTag map) {return Arena.ffaReady(map);}
     public boolean apply(Preset preset) {
         if(!RoundDemo.limits(preset.t(),preset.ct())) return false;
         RoundDemo.selectMode(true);

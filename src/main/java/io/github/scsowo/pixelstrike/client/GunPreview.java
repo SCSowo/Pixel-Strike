@@ -18,13 +18,17 @@ import org.joml.Vector3f;
 
 /** An isolated inventory view of the actual stack, including the pack's attachments and finish. */
 final class GunPreview {
-    private static final int X=48,Y=78,W=454,H=180;
+    private final int X,Y,W,H;
     private static final Vector3f KEY=new Vector3f(-.4f,.8f,.6f).normalize(),FILL=new Vector3f(.5f,.2f,.8f).normalize();
     private final ItemStack stack;
     private float centerX,centerY,centerZ,fit,yaw,pitch,zoom,panX,panY;
     private boolean dragging;
 
     GunPreview(ItemStack stack) {
+        this(stack,48,78,454,180);
+    }
+    GunPreview(ItemStack stack,int left,int top,int width,int height) {
+        X=left;Y=top;W=width;H=height;
         this.stack=stack.copy();
         // A scope may activate Forge's stencil buffer. Resizing the main target while
         // drawing an attachment would wipe the menu, so let Forge do it on open.
@@ -57,7 +61,7 @@ final class GunPreview {
     }
     void zoom(double steps){zoom(steps,X+W*.5,Y+H*.5);}
     int percent(){return Math.round(zoom*100);}
-    private static boolean inside(double x,double y) {return x>=X && x<X+W && y>=Y && y<Y+H;}
+    boolean inside(double x,double y) {return x>=X && x<X+W && y>=Y && y<Y+H;}
     boolean press(double x,double y,int button) {
         if(!inside(x,y)) return false;
         if(button==2) reset();

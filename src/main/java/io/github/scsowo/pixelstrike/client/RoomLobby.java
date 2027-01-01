@@ -320,12 +320,21 @@ final class RoomLobby {
         if(room.edit() && n.getInt("nt")+n.getInt("nc")==0) {
             control(g,205,140,tr("practice"),ACCENT,()->room.request("practice",""));
         } else if(seated || host) {
+            boolean kit=seated && n.getBoolean("ffaKit");
+            int x=275-((seated?1:0)+(host?1:0)+(kit?1:0))*79+9;
+            if(kit) {
+                var label=text("ffaKit","FFA 配枪").copy();
+                if(n.getBoolean("ffaEquipped")) label.append(" ✓");
+                control(g,x,140,label,CT,()->mc.setScreen(new FfaLoadoutScreen(room)));
+                x+=158;
+            }
             if(seated) {
                 boolean ready=n.getBoolean("ready");
-                control(g,host?126:205,140,ready?text("unready","✕"):text("ready","✓"),
+                control(g,x,140,ready?text("unready","✕"):text("ready","✓"),
                         ready?WARNING:ACCENT,()->room.request(ready?"unready":"ready",""));
+                x+=158;
             }
-            if(host) control(g,seated?284:205,140,maps().isEmpty()?tr("noMaps"):tr("maps").copy().append(" / ").append(tr("start")),
+            if(host) control(g,x,140,maps().isEmpty()?tr("noMaps"):tr("maps").copy().append(" / ").append(tr("start")),
                     ACCENT,maps().isEmpty()?null:()->mc.setScreen(new MapScreen(n,room)));
         } else {
             var label="-".equals(n.getString("team"))?tr("title"):n.getInt("nt")==0 || n.getInt("nc")==0?

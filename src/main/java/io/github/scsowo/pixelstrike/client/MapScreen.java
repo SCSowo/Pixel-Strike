@@ -56,6 +56,7 @@ final class MapScreen extends MenuPage {
                 || (menu!=null && !menu.getBoolean("active") && next.getBoolean("active") && ShopScreen.enrolled())) return false;
         if(menu!=null && (menu.getInt("roomId")!=next.getInt("roomId")
                 || hosting() && !next.getBoolean("canStart"))) return false;
+        boolean changed=menu==null || next.getInt("slot")!=menu.getInt("slot");
         if(next.getBoolean("canStart")) {
             presets=next.getList("presets",Tag.TAG_COMPOUND);
             if(menu==null || !hosting()) {
@@ -63,35 +64,41 @@ final class MapScreen extends MenuPage {
                 minutes=next.getInt("ffaMinutes");
                 kills=next.getInt("ffaLimit");
             }
-            String fallback="";
-            for(int i=0;i<presets.size();i++) {
-                var option=presets.getCompound(i);
-                if(!option.getBoolean("enabled")) continue;
-                if(fallback.isEmpty() || option.getString("id").equals(draft)) fallback=option.getString("id");
+            String mode=RoomMaps.preset(presets,next.getList("maps",Tag.TAG_COMPOUND),draft);
+            if(menu!=null && hosting() && !mode.equals(draft)) {
+                // A poll changed the available modes. Don't start a different mode on a stale click.
+                picked=0;
+                changed=true;
             }
-            draft=fallback;
+            draft=mode;
         }
-        var rows=next.getList("maps",Tag.TAG_COMPOUND);
         if(switching() && (next.getInt("slot")!=menu.getInt("slot") || "refresh".equals(next.getString("msg"))))
             pendingUntil=0;
-        boolean changed=menu==null || !rows.equals(maps) || next.getInt("slot")!=menu.getInt("slot");
         boolean controls=menu!=null && editable();
         if(menu!=null) parent.update(next);
         menu=next;
-        maps=rows;
         if(!editable() && !hosting()) dropdown=false;
+        rebuildMaps(changed);
+        if(controls!=editable() && minecraft!=null) rebuildWidgets();
+        syncLimits();
+        return true;
+    }
+
+    private void rebuildMaps(boolean changed) {
+        var rows=RoomMaps.visible(menu.getList("maps",Tag.TAG_COMPOUND),selectedId());
         var layout=new RoomMaps.Grid(rows.size(),editable() || hosting()?110:81,hosting()?FOOT-8:H-12);
-        if(changed || !layout.equals(grid)) {
+        if(changed || !rows.equals(maps) || !layout.equals(grid)) {
+            boolean first=maps==null;
+            maps=rows;
             grid=layout;
             drawn=false;
             keyboard=false;
             focus=RoomMaps.index(rows,menu,editable()?menu.getInt("slot"):picked);
-            picked=maps.isEmpty()?0:slot(focus);
+            int candidate=maps.isEmpty()?0:slot(focus);
+            // The fallback is a preview only if the host's choice has disappeared.
+            picked=first || !hosting() || picked==candidate?candidate:0;
             scroll=grid.reveal(focus,scroll);
         }
-        if(controls!=editable() && minecraft!=null) rebuildWidgets();
-        syncLimits();
-        return true;
     }
 
     @Override protected void init() {
@@ -162,13 +169,17 @@ final class MapScreen extends MenuPage {
         }
     }
     private boolean permitted(int i) {
-        if(hosting()) return presets.getCompound(i).getBoolean("enabled");
+        if(hosting()) return RoomMaps.permitted(presets.getCompound(i),menu.getList("maps",Tag.TAG_COMPOUND));
         return menu.contains("casual") || i==1 || Math.max(min(0),min(1))<=MatchSeats.COMPETITIVE;
     }
     private void mode(int i) {
         dropdown=false;
         if(i<0 || i>=optionCount() || !permitted(i)) return;
-        if(hosting()) {draft=optionId(i);return;}
+        if(hosting()) {
+            draft=optionId(i);
+            rebuildMaps(true);
+            return;
+        }
         boolean next=i==1;
         if(next==casual()) return;
         if(menu.contains("casual")) parent.request("mode",next?"casual":"competitive");
@@ -355,7 +366,8 @@ final class MapScreen extends MenuPage {
         } else g.drawString(font,tr("capacity"),fieldX(0),42,INK,false);
         boolean over=my>=FIELD_TOP && my<FIELD_BOTTOM;
         g.fill(LEFT,FIELD_TOP,MODE_END,FIELD_BOTTOM,dropdown || over && mx>=LEFT && mx<MODE_END?HOVER:PANEL);
-        g.drawString(font,shorten(font,tr(selectedId()).getString(),MODE_END-LEFT-20),LEFT+6,62,WHITE,false);
+        String mode=selectedId();
+        g.drawString(font,shorten(font,tr(mode.isEmpty()?"noMaps":mode).getString(),MODE_END-LEFT-20),LEFT+6,62,WHITE,false);
         VanillaIcons.DOWN.draw(g,MODE_END-14,61,9,ACCENT);
         for(int side=0;side<2;side++) {
             int x=fieldX(side);
@@ -388,6 +400,11 @@ final class MapScreen extends MenuPage {
     }
 
     private void drawStart(GuiGraphics g,int mx,int my) {
+        if(picked==0) {
+            g.fill(LEFT,FOOT,RIGHT,H-10,PANEL);
+            g.drawCenteredString(font,text("chooseMap","请选择地图"),(LEFT+RIGHT)/2,FOOT+8,INK);
+            return;
+        }
         boolean over=mx>=LEFT && mx<RIGHT && my>=FOOT && my<H-10;
         g.fill(LEFT,FOOT,RIGHT,H-10,over?WHITE:ACCENT);
         String chosen=name(maps.getCompound(RoomMaps.index(maps,menu,picked)));

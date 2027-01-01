@@ -8,6 +8,37 @@ import net.minecraft.nbt.ListTag;
 final class RoomMaps {
     private RoomMaps() {}
 
+    /** Keep the server directory intact so a local mode change can restore every slot. */
+    static ListTag visible(ListTag rows,String preset) {
+        if("ffa".equals(preset)) return rows;
+        var result=new ListTag();
+        if(preset.isEmpty()) return result;
+        for(int i=0;i<rows.size();i++) {
+            var row=rows.getCompound(i);
+            if(!row.getBoolean("ffaOnly")) result.add(row);
+        }
+        return result;
+    }
+
+    static boolean permitted(CompoundTag option,ListTag rows) {
+        if(!option.getBoolean("enabled")) return false;
+        if("ffa".equals(option.getString("id")) || rows.isEmpty()) return true;
+        for(int i=0;i<rows.size();i++) if(!rows.getCompound(i).getBoolean("ffaOnly")) return true;
+        return false;
+    }
+
+    static String preset(ListTag options,ListTag rows,String preferred) {
+        String fallback="";
+        for(int i=0;i<options.size();i++) {
+            var option=options.getCompound(i);
+            if(!permitted(option,rows)) continue;
+            String id=option.getString("id");
+            if(id.equals(preferred)) return id;
+            if(fallback.isEmpty()) fallback=id;
+        }
+        return fallback;
+    }
+
     static int index(ListTag rows,CompoundTag menu,int selected) {
         int fallback=0;
         int slot=menu.getInt("matchMap");

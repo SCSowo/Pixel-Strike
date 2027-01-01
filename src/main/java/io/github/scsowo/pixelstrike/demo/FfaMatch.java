@@ -1,57 +1,36 @@
 package io.github.scsowo.pixelstrike.demo;
 
 import java.util.*;
-import net.minecraft.core.BlockPos;
 import net.minecraft.network.protocol.game.ClientboundSetCarriedItemPacket;
 import net.minecraft.server.level.*;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.*;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.ClipContext;
-import net.minecraft.world.phys.*;
+import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.event.entity.living.*;
 import static io.github.scsowo.pixelstrike.demo.RoundDemo.state;
 import static io.github.scsowo.pixelstrike.demo.RoundClock.Phase.*;
-import io.github.scsowo.pixelstrike.demo.SpawnPoints.Spawn;
 
 /** Individual deathmatch. The room owns the roster and original inventories. */
 public final class FfaMatch {
     final FfaRules rules;
-    private final List<Spawn> spots=new ArrayList<>();
+    private FfaSpawns spawns;
     private final Map<UUID,Long> waiting=new HashMap<>();
     private Shop.FfaPool pool;
+    private Map<UUID,FfaLoadouts.Kit> fixed=Map.of();
+    private FfaCalibration rotation;
+    private String rotationGun="";
+    private final Map<Entity,Impact> impacts=new WeakHashMap<>();
+    private record Impact(int shooter,int target,long tick,float amount) {}
 
     FfaMatch(FfaRules rules) {this.rules=rules;}
 
-    private boolean free(Vec3 pos) {
-        return spots.stream().noneMatch(s->SpawnPoints.body(s.pos()).intersects(SpawnPoints.body(pos)));
-    }
     boolean prepare(ServerLevel world,Set<UUID> roster) {
         var s=state();
-        var taken=new HashSet<BlockPos>();
-        for(var side:List.of("t","ct")) for(var point:SpawnPoints.list(s.spawnPoints,side))
-            if(SpawnPoints.inZone(s.arena,side,point) && SpawnPoints.safe(world,point.pos()) && free(point.pos()))
-                spots.add(point);
-        // Sample once, not on every death. Sites spread players beyond the two team bases.
-        var zones=new ArrayList<>(List.of("t","ct","a","b"));
-        var bounds=s.arena.getIntArray("bounds");
-        for(int i=0;!zones.isEmpty() && spots.size()<Math.max(16,roster.size()*2);i++) {
-            var key=zones.get(i%zones.size());
-            var pos=Arena.spawn(world,s.arena.getIntArray(key),taken,v->free(v) && SpawnPoints.safe(world,v)
-                    && (bounds.length==0 || Arena.inside(bounds,BlockPos.containing(v),true)));
-            if(pos==null) zones.remove(key);
-            else spots.add(new Spawn(pos,s.arena.getFloat(key+"Yaw"),0));
-        }
-        if(spots.size()<roster.size()) return false;
-        Collections.shuffle(spots);
-        // Spread the opening lineup before anyone is teleported.
-        for(var id:roster) {
-            var best=spots.stream().max(Comparator.comparingDouble(point->s.spawns.values().stream()
-                    .mapToDouble(other->other.pos().distanceToSqr(point.pos())).min().orElse(0))).orElseThrow();
-            s.spawns.put(id,best);
-        }
-        return true;
+        if(!Arena.ffaReady(s.arena)) return false;
+        spawns=new FfaSpawns(world,s.arena,s.spawnPoints);
+        return spawns.opening(roster,s.spawns);
     }
 
     void start() {
@@ -61,6 +40,8 @@ public final class FfaMatch {
         s.out.clear();
         Shop.beginHalf(s.level,s.spawns.keySet());
         pool=new Shop.FfaPool();
+        fixed=Rooms.current().loadouts.snapshot(s.level,s.spawns.keySet());
+        readRotation();
         RoundLoot.start(s.level);
         Guards.map(s.level,s.arena,Arena.get(s.level).selected);
         Guards.assignRoles(s.teams);
@@ -80,6 +61,11 @@ public final class FfaMatch {
         RoundDemo.syncBoard();
     }
 
+    private void readRotation() {
+        var gun=pool.weapon();
+        rotation=FfaCalibration.analyze(gun);
+        rotationGun=rotation==null?"":gun.getTag().getString("GunId");
+    }
     Shop.BotLoadout loadout() {
         return new Shop.BotLoadout(pool.weapon(),ItemStack.EMPTY,false,EnumSet.noneOf(UtilityItem.Kind.class));
     }
@@ -90,9 +76,11 @@ public final class FfaMatch {
         if(Shop.issued(p.containerMenu.getCarried())) p.containerMenu.setCarried(ItemStack.EMPTY);
         for(int i=0;i<inv.getContainerSize();i++)
             if(Shop.issued(inv.getItem(i))) inv.removeItemNoUpdate(i);
-        if(inv.getItem(0).isEmpty()) inv.setItem(0,pool.weapon());
-        else inv.add(pool.weapon());
-        if(pool.armed()) {
+        var custom=fixed.get(p.getUUID());
+        var weapon=custom==null?pool.weapon():custom.issue();
+        if(inv.getItem(0).isEmpty()) inv.setItem(0,weapon);
+        else inv.add(weapon);
+        if(custom!=null || pool.armed()) {
             if(inv.getItem(2).isEmpty()) inv.setItem(2,pool.knife());
             else inv.add(pool.knife());
         }
@@ -134,6 +122,27 @@ public final class FfaMatch {
         if((state().spawns.containsKey(event.getEntity().getUUID()) || source!=null && state().spawns.containsKey(source.getUUID()))
                 && blocked(event.getEntity(),event.getSource())) event.setCanceled(true);
     }
+    // TaCZ publishes one pre-event per pellet and can split the result into two hurt calls.
+    // Remember a consumed hit until that projectile moves on to a different target.
+    void shot(Entity bullet,LivingEntity source,LivingEntity target,String gun,boolean head,float raw) {
+        if(bullet==null || !active(target) || !active(source)) return;
+        var choice=fixed.get(source.getUUID());
+        var profile=choice==null?rotation:choice.stats();
+        if(profile==null || !gun.equals(choice==null?rotationGun:choice.gun())) return;
+        double d=source.distanceTo(target);
+        float value=raw>0 && Float.isFinite(raw)?(head?profile.head(d):profile.body(d)):0;
+        impacts.put(bullet,new Impact(source.getId(),target.getId(),target.level().getGameTime(),
+                value*target.getMaxHealth()/(100*profile.pellets())));
+    }
+    float impact(Entity bullet,LivingEntity source,LivingEntity target,float amount) {
+        if(!(amount>0) || !Float.isFinite(amount)) return 0;
+        var hit=impacts.get(bullet);
+        if(hit==null || hit.shooter!=source.getId() || hit.target!=target.getId()
+                || hit.tick!=target.level().getGameTime())
+            return rules.gun(source.getUUID(),target.getUUID(),amount,target.getMaxHealth());
+        if(hit.amount>0) impacts.put(bullet,new Impact(hit.shooter,hit.target,hit.tick,0));
+        return hit.amount;
+    }
     public static boolean damage(LivingDamageEvent event) {
         var s=state();
         var target=event.getEntity();
@@ -146,8 +155,11 @@ public final class FfaMatch {
         if(damage.getEntity() instanceof LivingEntity source && source!=target) {
             if(!KnifeCombat.knifeDamage(damage) && (damage.getDirectEntity() instanceof Projectile
                     || RoundLoot.gun(source.getMainHandItem()) || damage.is(net.minecraft.tags.DamageTypeTags.IS_EXPLOSION)))
-                amount=rules.gun(source.getUUID(),id,amount,target.getMaxHealth());
-            s.stats.hit(source.getUUID(),id,100f*Math.min(amount,target.getHealth())/target.getMaxHealth());
+                amount=s.ffa.impact(damage.getDirectEntity(),source,target,amount);
+            if(amount>0 && Float.isFinite(amount)) {
+                s.stats.hit(source.getUUID(),id,100f*Math.min(amount,target.getHealth())/target.getMaxHealth());
+                HeadshotSound.confirm(target,damage,amount);
+            }
         }
         if(!(amount>0) || !Float.isFinite(amount)) {event.setCanceled(true);return true;}
         rules.hit(id);
@@ -187,30 +199,9 @@ public final class FfaMatch {
         state().out.add(p.getUUID());
         waiting.put(p.getUUID(),state().level.getGameTime()+1);
     }
-    private Spawn safest(List<LivingEntity> others) {
-        var world=state().level;
-        Spawn best=null;
-        double score=Double.NEGATIVE_INFINITY;
-        for(var spot:spots) {
-            var pos=spot.pos();
-            if(!SpawnPoints.safe(world,pos)) continue;
-            double nearest=64;
-            int visible=0;
-            for(var e:others) {
-                if(e.getBoundingBox().intersects(SpawnPoints.body(pos))) {nearest=-1;break;}
-                double distance=e.position().distanceTo(pos);
-                nearest=Math.min(nearest,distance);
-                if(distance<40 && world.clip(new ClipContext(e.getEyePosition(),pos.add(0,1.5,0),
-                        ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,e)).getType()==HitResult.Type.MISS) visible++;
-            }
-            double value=nearest-12*visible+world.random.nextDouble();
-            if(nearest>=0 && value>score) {score=value;best=spot;}
-        }
-        return best;
-    }
     private void respawn(UUID id,LivingEntity e) {
         var s=state();
-        var point=safest(fighters());
+        var point=spawns.respawn(fighters());
         if(point==null) {waiting.put(id,s.level.getGameTime()+10);return;}
         if(e instanceof ServerPlayer p) {
             p.setGameMode(s.playModes.get(id));
@@ -219,6 +210,8 @@ public final class FfaMatch {
         } else if(e instanceof Guards.Guard g) {
             g.getNavigation().stop();
             g.teleportTo(point.pos().x,point.pos().y,point.pos().z);
+            g.setYRot(point.yaw());
+            g.setYHeadRot(point.yaw());
             g.setDeltaMovement(Vec3.ZERO);
             g.fallDistance=0;
             g.setHealth(g.getMaxHealth());
@@ -249,7 +242,7 @@ public final class FfaMatch {
             s.clock.remaining=rules.remaining();
             if(rules.finished()) finish();
             else {
-                if(rotate) pool.rotate();
+                if(rotate) {pool.rotate();readRotation();}
                 for(var id:s.spawns.keySet()) {
                     var e=body(id);
                     if(e==null || e.level()!=level) continue;
@@ -271,7 +264,7 @@ public final class FfaMatch {
                         food.setFoodLevel(20);
                         food.setSaturation(0);
                         food.setExhaustion(0);
-                        if(rotate) kit(p);
+                        if(rotate && !fixed.containsKey(id)) kit(p);
                     } else if(rotate && e instanceof Guards.Guard g) {
                         g.loadout=loadout();
                         g.gun.equip(g.loadout.weapon());

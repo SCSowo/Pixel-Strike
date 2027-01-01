@@ -96,6 +96,41 @@ public final class MapAdminListTest {
         assert list.size()==17;
     }
 
+    private static void boundsOnly() {
+        var list=new MapAdminList();
+        var maps=new ListTag();
+        var drafts=new ListTag();
+        var data=menu(3,maps,drafts);
+        var ffa=new ListTag();
+        data.put("ffaMaps",ffa);
+        var draft=row(3,"Courtyard");
+        draft.putInt("mask",17);
+        drafts.add(draft);
+        var bounds=row(3,"Courtyard");
+        bounds.putBoolean("ffaOnly",true);
+        bounds.putInt("radar",42);
+        ffa.add(bounds);
+        maps.add(row(7,"Ice"));
+        ffa.add(row(7,"Ice"));
+        list.accept(data);
+        assert list.size()==2 && list.ready()==2;
+        assert list.preview().kind()==READY && list.preview().map().getBoolean("ffaOnly");
+        assert list.preview().mask()==17 && list.readyMaps().getCompound(0).getInt("radar")==42;
+        list.filter(DRAFT,"");
+        assert list.size()==0;
+        list.filter(READY,"#3");
+        assert list.size()==1;
+        maps.add(bounds); // Host packets can already include every FFA map.
+        list.accept(data);
+        assert list.ready()==2 && list.size()==1;
+        maps.remove(1);
+        ffa.clear();
+        list.accept(data);
+        assert list.size()==0 && list.ready()==1;
+        list.reveal(3);
+        assert list.preview().kind()==DRAFT && list.preview().map()==null;
+    }
+
     private static void legacy() {
         var list=new MapAdminList();
         list.accept(menu(0,new ListTag(),new ListTag()));
@@ -116,6 +151,7 @@ public final class MapAdminListTest {
     public static void main(String[] args) {
         browse();
         refresh();
+        boundsOnly();
         legacy();
         var maps=new ListTag();
         maps.add(row(Integer.MAX_VALUE,"Far"));

@@ -84,12 +84,23 @@ public final class RoomInstanceGameTest {
         }
     }
 
+    private static void checkFfaSpawns(GameTestHelper h,CompoundTag map,Guest first,Guest second) {
+        var level=first.serverLevel();
+        h.assertTrue(Rooms.instance(level) && second.serverLevel()==level && Arena.get(level).selected==9002
+                && RoundDemo.state().arena.equals(map),"wrong bounds-only FFA instance");
+        for(var player:List.of(first,second))
+            h.assertTrue(Arena.inside(map.getIntArray("bounds"),player.blockPosition(),true)
+                    && SpawnPoints.safe(level,player.position()),"unsafe FFA spawn "+player.position());
+        h.assertTrue(first.distanceToSqr(second)>=2.5*2.5,"FFA players spawned together");
+    }
+
     @GameTest(template="rollback",batch="room_session",timeoutTicks=340)
     @SuppressWarnings("unchecked")
     public static void twoMatches(GameTestHelper h) throws Exception {
         var server=h.getLevel().getServer();
         var w=server.overworld();
         var maps=Arena.get(w);
+        boolean tacz=net.minecraftforge.fml.ModList.get().isLoaded("tacz");
         var map=new CompoundTag();
         var pos=h.absolutePos(new BlockPos(3,3,3));
         for(var at:BlockPos.betweenClosed(pos.offset(-2,-1,-2),pos.offset(2,2,2)))
@@ -101,6 +112,10 @@ public final class RoomInstanceGameTest {
         }
         var previous=maps.slots.get("9001");
         maps.slots.put("9001",map);
+        var boundsOnly=new CompoundTag();
+        boundsOnly.putIntArray("bounds",Arena.zone(pos.offset(-2,0,-2),pos.offset(1,0,2)));
+        var previousFfa=maps.slots.get("9002");
+        maps.slots.put("9002",boundsOnly);
         var field=PlayerList.class.getDeclaredField("playersByUUID");
         field.setAccessible(true);
         var players=(Map<UUID,ServerPlayer>)field.get(server.getPlayerList());
@@ -116,6 +131,7 @@ public final class RoomInstanceGameTest {
                 p.serverLevel().players().remove(p);
             }
             if(previous==null) maps.slots.remove("9001");else maps.slots.put("9001",previous);
+            if(previousFfa==null) maps.slots.remove("9002");else maps.slots.put("9002",previousFfa);
         };
         try {
             var first=guests.get(0);
@@ -127,6 +143,10 @@ public final class RoomInstanceGameTest {
                 Rooms.describe(first,menu,maps);
                 h.assertTrue(menu.getBoolean("canStart") && menu.getList("presets",10).size()==3 && menu.getUUID("ownerId").equals(first.getUUID())
                         && menu.getList("maps",10).stream().anyMatch(t->((CompoundTag)t).getInt("slot")==9001),"public host menu");
+                h.assertTrue(menu.getList("maps",10).stream().anyMatch(t->((CompoundTag)t).getInt("slot")==9002
+                        && ((CompoundTag)t).getBoolean("ffaOnly")),"bounds-only map missing from host choices");
+                h.assertFalse(Rooms.action(first,"start:competitive",9002),"competitive accepted bounds-only map");
+                h.assertFalse(Rooms.action(first,"start:casual",9002),"casual accepted bounds-only map");
                 h.assertTrue(menu.getBoolean("roomActions") && !menu.getBoolean("participant") && !menu.getBoolean("watching")
                         && menu.getList("rooms",10).stream().anyMatch(t->((CompoundTag)t).getInt("id")==1
                         && "Ruby".equals(((CompoundTag)t).getString("ownerName"))),"directory host and lobby status");
@@ -158,11 +178,24 @@ public final class RoomInstanceGameTest {
             protection.setInt(rival,0);
             h.assertTrue(Rooms.action(solo,"create",0) && Rooms.action(rival,"join",Rooms.roomId(solo)),"FFA room");
             h.assertTrue(Rooms.action(solo,"t",0) && Rooms.action(rival,"t",0),"same side seats");
+            if(tacz) try(var binding=Rooms.bind(solo)) {
+                for(var user:List.of(solo,rival)) {
+                    var held=Shop.cleanGun(w,"tacz:m4a1");
+                    held.getOrCreateTag().putInt("GunCurrentAmmoCount",3);
+                    user.getInventory().setItem(0,held);
+                    int id=Rooms.roomId(user);
+                    Rooms.ffaKit(user,id,"preview:check");
+                    Rooms.ffaKit(user,id+1,"equip:check");
+                    h.assertFalse(Rooms.current().loadouts.equipped(user.getUUID()),"cross-room FFA request");
+                    Rooms.ffaKit(user,id,"equip:check");
+                    h.assertTrue(Rooms.current().loadouts.equipped(user.getUUID()),"FFA equip rejected");
+                }
+            }
             h.assertTrue(Rooms.action(solo,"ready",0) && Rooms.action(rival,"ready",0),"FFA ready");
             h.assertFalse(Rooms.action(rival,"start:ffa:2:1",9001),"guest changed FFA rules");
             h.assertFalse(Rooms.action(solo,"start:ffa:2:0",9001),"zero kill limit");
             h.assertFalse(Rooms.action(solo,"start:competitive",9001),"one sided defusal");
-            h.assertTrue(Rooms.action(solo,"start:ffa:2:2",9001),"host start FFA");
+            h.assertTrue(Rooms.action(solo,"start:ffa:2:2",9002),"host start bounds-only FFA");
             var botHost=guests.get(6);
             h.assertTrue(Rooms.action(botHost,"create",0) && Rooms.action(botHost,"t",0)
                     && Rooms.action(botHost,"bot",2) && Rooms.action(botHost,"ready",0)
@@ -200,6 +233,24 @@ public final class RoomInstanceGameTest {
                 try(var binding=Rooms.bind(solo)) {
                     var s=RoundDemo.state();
                     h.assertTrue(RoundDemo.ffa() && s.ffa.rules.duration==2400 && s.ffa.rules.limit==2,"FFA rules");
+                    checkFfaSpawns(h,boundsOnly,solo,rival);
+                    if(tacz) {
+                        var stack=solo.getMainHandItem();
+                        h.assertTrue(Shop.issued(stack) && "tacz:m4a1".equals(stack.getTag().getString("GunId")),"wrong fixed kit");
+                        var curve=FfaCalibration.analyze(stack);
+                        var arrow=new net.minecraft.world.entity.projectile.Arrow(solo.serverLevel(),solo);
+                        var damage=solo.damageSources().arrow(arrow,solo);
+                        FfaMatch.fire(rival);
+                        float full=rival.getMaxHealth();
+                        s.ffa.shot(arrow,solo,rival,"tacz:m4a1",false,2);
+                        rival.invulnerableTime=0;
+                        rival.hurt(damage,1);
+                        rival.invulnerableTime=0;
+                        rival.hurt(damage,1);
+                        rival.invulnerableTime=0;
+                        h.assertTrue(Math.abs(100*(full-rival.getHealth())/full-curve.body(10))<.001,
+                                "split damage did not match the preview");
+                    }
                     h.assertTrue(!RoundLoot.carries(solo) && !RoundDemo.shopAccess(solo).inZone(),"FFA equipment");
                     var hit=solo.damageSources().playerAttack(solo);
                     s.ffa.rules.spawn(rival.getUUID());
@@ -214,6 +265,8 @@ public final class RoomInstanceGameTest {
                     h.assertTrue(s.stats.row(solo.getUUID()).kills==1 && s.stats.row(rival.getUUID()).deaths==1,"same side score");
                     rival.hurt(hit,100);
                     h.assertTrue(s.stats.row(solo.getUUID()).kills==1,"duplicate death");
+                    // A real respawn must move the fake client off the opponent, even without team zones.
+                    rival.moveTo(solo.getX(),solo.getY(),solo.getZ(),0,0);
                 }
                 var botHost=guests.get(6);
                 try(var binding=Rooms.bind(botHost)) {
@@ -263,6 +316,9 @@ public final class RoomInstanceGameTest {
             var rival=guests.get(5);
             try(var binding=Rooms.bind(solo)) {
                 h.assertTrue(!RoundDemo.eliminated(rival) && rival.getHealth()==rival.getMaxHealth(),"FFA respawn");
+                checkFfaSpawns(h,boundsOnly,solo,rival);
+                if(tacz) h.assertTrue("tacz:m4a1".equals(rival.getMainHandItem().getOrCreateTag().getString("GunId")),
+                        "fixed kit changed on respawn");
                 FfaMatch.fire(rival);
                 rival.setHealth(1);
                 rival.hurt(solo.damageSources().playerAttack(solo),100);
@@ -273,6 +329,8 @@ public final class RoomInstanceGameTest {
             try {
                 for(var p:guests.subList(4,6))
                     h.assertTrue(p.serverLevel()==w && p.getInventory().getItem(7).getCount()==3,"FFA locker restore");
+                if(tacz) for(var p:guests.subList(4,6))
+                    h.assertTrue(p.getInventory().getItem(0).getOrCreateTag().getInt("GunCurrentAmmoCount")==3,"lost real gun");
                 try(var binding=Rooms.bind(guests.get(2))) {
                     h.assertTrue(RoundDemo.running() && !RoundDemo.ffa(),"FFA leaked to competitive");
                 }
