@@ -7,6 +7,8 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 
 import static io.github.scsowo.pixelstrike.client.LockerCatalog.*;
 import static io.github.scsowo.pixelstrike.client.LockerCatalog.Kind.*;
@@ -22,6 +24,10 @@ final class LockerPanel {
     private static final ResourceLocation[] PORTRAITS={
         ResourceLocation.fromNamespaceAndPath("pixelstrike","textures/gui/locker_t.png"),
         ResourceLocation.fromNamespaceAndPath("pixelstrike","textures/gui/locker_ct.png")};
+    private static final ResourceLocation[] HANDS={
+        ResourceLocation.fromNamespaceAndPath("pixelstrike","textures/gui/locker_t_hands.png"),
+        ResourceLocation.fromNamespaceAndPath("pixelstrike","textures/gui/locker_ct_hands.png")};
+    private final ItemStack shears=new ItemStack(Items.SHEARS),tnt=new ItemStack(Items.TNT);
     private enum Popup {NONE,KINDS,MODELS,OPTIONS,SWAP,INSPECT}
     private record Hit(int x,int y,int w,int h,Runnable run) {
         boolean inside(double mx,double my) {return mx>=x && mx<x+w && my>=y && my<y+h;}
@@ -170,6 +176,22 @@ final class LockerPanel {
         g.setColor(value,value,value,over || active?1:.53f);
         int sw=s==1?438:440;
         g.blit(PORTRAITS[s],cx-39,64,78,116,0f,0f,sw,654,sw,654);
+        // Vanilla GUI items add 150 to Z. Keep them between the portrait and fingers.
+        boolean ct=s==1;
+        var pose=g.pose();
+        pose.pushPose();
+        pose.translate(cx+(ct?25:-7),64+(ct?34:50),-100);
+        pose.mulPose(com.mojang.math.Axis.ZP.rotationDegrees(ct?-12f:-6f));
+        float scale=(ct?25f:35f)/16f;
+        pose.scale(scale,scale,1);
+        g.renderItem(ct?shears:tnt,-8,-8);
+        pose.popPose();
+        RenderSystem.enableBlend();
+        g.setColor(value,value,value,over || active?1:.53f);
+        pose.pushPose();
+        pose.translate(0,0,100);
+        g.blit(HANDS[s],cx-39,64,78,116,0f,0f,sw,654,sw,654);
+        pose.popPose();
         g.setColor(1,1,1,1);
         RenderSystem.disableBlend();
         int rail=s==1?4:517;

@@ -1,5 +1,6 @@
 from pathlib import Path
 import os,json
+from portrait import portrait
 from math import sin,cos
 from PIL import Image,ImageColor,ImageDraw
 # Run with Python 3 and Pillow. Keep generated previews outside the source tree.
@@ -92,36 +93,17 @@ def make(t):
  Path(name+'.svg').write_text('\n'.join(svg+['</svg>']))
  return mesh
 variants=[make(False),make(True)]
-def render(v,a,pose=False):
+def render(v,a):
  scale=38
  img=Image.new('RGBA',(960,1440))
  dr=ImageDraw.Draw(img)
  polys=[]
  for layer,face,k,points,part in variants[v]:
-  f=(-1,1)[v]
-  yaw=a
-  roll=pitch=0
-  ox=oy=0
-  if pose:
-   if part=='head':
-    yaw=a*.5
-    oy=-8
-    roll=.055*f
-   if part.startswith(('arm','leg')):
-    sign=1 if part.endswith('1') else -1
-    arm=part.startswith('arm')
-    ox=sign*(5.5 if arm else 2)
-    oy=-7 if arm else 4
-    roll=-sign*(.145 if arm else .018)
-    pitch=(.32 if f==sign else -.18) if arm else 0
-  tilt=.075 if pose else .12
+  tilt=.12
   poly=[];depth=0
   for x,y,z in points:
-   y-=oy;x-=ox
-   y,z=y*cos(pitch)-z*sin(pitch),z*cos(pitch)+y*sin(pitch)
-   x,y=x*cos(roll)-y*sin(roll)+ox,y*cos(roll)+x*sin(roll)+oy
-   X=x*cos(yaw)-z*sin(yaw)
-   Z=x*sin(yaw)+z*cos(yaw)
+   X=x*cos(a)-z*sin(a)
+   Z=x*sin(a)+z*cos(a)
    depth+=Z-tilt*y
    poly.append((round(480+scale*X),round(720+scale*(y+tilt*Z))))
   (x,y),(u,w),_,(r,b)=poly
@@ -139,7 +121,10 @@ preview=Image.new('RGBA',(1280,560),'#24283d')
 small=Image.new('RGBA',(180,116),'#24283d')
 for v,name in enumerate(['ct','t']):
  f=2*v-1
- pic=fit(render(v,f*.48,True),438+2*v,654)
+ body,hands=portrait(variants[v],v)
+ pic=fit(body,438+2*v,654)
+ grip=fit(hands,438+2*v,654)
+ grip.save('locker_'+name+'_hands.png')
  pic.save('locker_'+name+'.png')
  small.alpha_composite(pic.resize((78,116),Image.Resampling.NEAREST),(102*v,0))
  for j,img in enumerate([pic,render(v,3.14+f*.46)]):
