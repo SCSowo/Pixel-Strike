@@ -11,7 +11,7 @@ os.chdir(out)
 def make(t):
  # 0-5 gear, 6-9 team, a-g hair, h-l complexion, m-p eyes, q-t trim
  P=dict(zip('0123456789abcdefghijklmnopqrst',('#'+x for x in (
- ('201b32 32283f 48364e 67465e 977185 d6b6bd b33b66 eb648e ff9bbf ffd3d7 392339 532e46 784057 994e64 c7637b f8879b ffb5b6 e98283 f5af98 ffd2b6 ffe4cd fff0df 381932 a4422b f99432 ffe473 fff9e6 ffd16d ef6841 99374b' if t else
+ ('201b32 32283f 48364e 67465e 977185 d6b6bd b33b66 eb648e ff9bbf ffd3d7 c88698 df9da9 efb0b9 f9c2c6 ffd2d1 ffdfd9 fff1e9 e98283 f5af98 ffd2b6 ffe4cd fff0df 704254 a4422b f99432 ffe473 fff9e6 ffd16d ef6841 99374b' if t else
  '111931 202d49 344469 506890 849fbd bacee2 356bae 62ace6 9cddff d1f4ff 506197 748cc3 97b7e5 bbd7fa d9eafd eff8ff ffffff eb919e f6b59f ffd9c3 ffead5 fff4e3 222047 2e53a0 229edf 6ff9ff ffffff 62f1ee 2789ae 345481').split()))))
  P.update(dict(zip('ijkluvwxyz',('#'+c for c in 'ffcfca ffe5db fff1e7 fff8ed ffffff f3f7ff e1eafa c5d3ed 929fbe 525978'.split()))))
  im=Image.new('RGBA',(64,64))
@@ -48,14 +48,14 @@ def make(t):
  def rev(a):return [s[::-1] for s in a.split()]
 
  # Raised outer fur frames recessed inner ears on the base layer.
- P.update(A='#fff9f5',B='#ffe5e1' if t else '#eef6ff',
-          C='#f47c92' if t else '#ee92a4')
+ P.update(A='#fff9f5',B='#ffede9' if t else '#eef6ff',
+          C='#e78997' if t else '#ee92a4')
  side='cdddcdcb deeeedcc efggfedd ddfefddc cddedccb bcddcbba bbcccbba aabbcbba'
  face='AAcddcAA BCAeeACB BCccccCB ciiiiiic bmmijmmb cqnkknqc cqokkoqc chjkkjhc'
  bangs='.A....A. A.AeeA.A B.cedc.B .edfede. dc.ed.cd c......b b......c .b....c.'
  if t:
-  face='AAbccbAA BCAddACB BCbccbCB ciicciic bmmijmmb cqnkknqc cqokkoqc chjkkjhc'
-  bangs='.A....A. A.AddA.A B.bddb.B .d8geed. cb.7d.bc b......d a......c .b....b.'
+  face='AAbccbAA BCAddACB BCdccdCB ciicciic bmmijmmb cqnkknqc cqokkoqc chjkkjhc'
+  bangs='.A....A. A.AddA.A B.dffd.B .deffed. cb.8d.bc b......d a......c .b....b.'
   side='bccdcdcb cddedddc deefeedc cddeedcb bccddcba abcddcba abcccbab aabbcbba'
  ear='........ ........ ........ ........ ........ ........ .A....A. .A....A.'
  headset='........ ......eA ......dB .....7.. .c..r8.b .b...6.b ..bc...a ...a..b.'
