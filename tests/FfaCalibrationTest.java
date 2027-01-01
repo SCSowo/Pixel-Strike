@@ -23,6 +23,7 @@ public final class FfaCalibrationTest {
         var shot=new FfaCalibration("shotgun",180,9,1.33f,List.of(new Band(100,180)));
         assert shot.pellets()==9 && shot.raw(10)==180 && shot.body(10)<100;
         check(shot,2,2,3);
+        attachmentRates();
 
         // Extremely weak and strong packs must still agree on the number of complete hits to kill.
         for(int rpm=1;rpm<=1200;rpm++) {
@@ -44,6 +45,31 @@ public final class FfaCalibrationTest {
         invalid("rifle",600,0,10);
         invalid("rifle",600,1,Float.NaN);
         invalid("rifle",600,1,Float.POSITIVE_INFINITY);
+    }
+
+    private static void attachmentRates() {
+        // Same 120 ms shot interval, even without a shared base rate.
+        assert gun("rifle",499,50).body(10)==gun("rifle",500,50).body(10);
+        var bands=List.of(new Band(200,50));
+        var boost=new FfaCalibration("rifle",500,520,1,1.5f,bands);
+        var normal=new FfaCalibration("rifle",520,1,1.5f,bands);
+        assert boost.rpm()==520 && Math.ceil(100/boost.body(10))==3;
+        assert Math.ceil(100/normal.body(10))==4 && !boost.sameProfile(normal);
+        for(int rate=10;rate<=1200;rate+=10) {
+            var base=new FfaCalibration("rifle",rate,1,1.5f,bands);
+            for(int fitted:new int[]{rate-rate/10,rate,Math.min(1200,rate+rate/10)}) {
+                var attachment=new FfaCalibration("rifle",rate,fitted,1,1.5f,bands);
+                assert attachment.rpm()==fitted;
+                for(int d:new int[]{0,10,18,25,35,45,100}) {
+                    assert attachment.body(d)==base.body(d);
+                    assert attachment.head(d)==base.head(d);
+                }
+            }
+        }
+        // Large modifiers must use the actual rate, even when the gun starts out very slow.
+        for(int fitted:new int[]{100,480,720,1200})
+            assert new FfaCalibration("rifle",600,fitted,1,1.5f,bands)
+                    .sameProfile(new FfaCalibration("rifle",fitted,1,1.5f,bands));
     }
 
     private static FfaCalibration gun(String type,int rpm,float damage) {

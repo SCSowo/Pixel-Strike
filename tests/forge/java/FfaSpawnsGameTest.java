@@ -18,6 +18,73 @@ import net.minecraftforge.gametest.PrefixGameTestTemplate;
 @PrefixGameTestTemplate(false)
 public final class FfaSpawnsGameTest {
     @GameTest(template="rollback",timeoutTicks=60)
+    public static void checkCapacityAndFloors(GameTestHelper h) {
+        var level=h.getLevel();
+        var corner=h.absolutePos(new BlockPos(1,2,1));
+        for(var p:BlockPos.betweenClosed(corner.below(),corner.offset(3,5,4)))
+            level.setBlockAndUpdate(p,(p.getY()<corner.getY()?Blocks.STONE:Blocks.AIR).defaultBlockState());
+        var map=new CompoundTag();
+        var players=Set.of(UUID.randomUUID(),UUID.randomUUID());
+        var opening=new HashMap<UUID,SpawnPoints.Spawn>();
+        map.putIntArray("bounds",Arena.zone(corner,corner.offset(3,0,3)));
+        var tiny=new FfaSpawns(level,map,new CompoundTag());
+        h.assertTrue(tiny.capacity()==1 && !tiny.opening(players,opening),
+                "one player at the center could deny every spawn on a 4x4 floor");
+
+        map.putIntArray("bounds",Arena.zone(corner,corner.offset(3,0,4)));
+        var compact=new FfaSpawns(level,map,new CompoundTag());
+        h.assertTrue(compact.capacity()==2 && compact.opening(players,opening),"4x5 corners exactly 5 apart");
+        var enemy=new Zombie(level);
+        enemy.setPos(corner.getX()+2,corner.getY(),corner.getZ()+2.5);
+        var spot=compact.respawn(List.of(enemy));
+        h.assertTrue(spot!=null && enemy.distanceToSqr(spot.pos())>=6.25,"4x5 center prevented respawn");
+
+        for(var p:BlockPos.betweenClosed(corner.above(2),corner.offset(3,2,3)))
+            level.setBlockAndUpdate(p,Blocks.STONE.defaultBlockState());
+        map.putIntArray("bounds",Arena.zone(corner,corner.offset(3,3,3)));
+        var stacked=new FfaSpawns(level,map,new CompoundTag());
+        h.assertTrue(stacked.opening(players,opening),"two stacked floors were reduced to one");
+        h.assertTrue(opening.values().stream().map(s->s.pos().y).distinct().count()==2,"one floor unused");
+        for(int dy:new int[]{0,3}) {
+            enemy.setPos(corner.getX()+2,corner.getY()+dy,corner.getZ()+2);
+            var other=stacked.respawn(List.of(enemy));
+            h.assertTrue(other!=null && Math.abs(other.pos().y-enemy.getY())==3,"wrong floor for respawn");
+        }
+        h.succeed();
+    }
+
+    @GameTest(template="rollback",timeoutTicks=60)
+    public static void avoidRecentFightsAndFindNewExits(GameTestHelper h) {
+        var level=h.getLevel();
+        var left=h.absolutePos(new BlockPos(1,2,1));
+        var right=left.offset(5,0,5);
+        var map=new CompoundTag();
+        map.putIntArray("bounds",Arena.zone(left,right.above()));
+        for(var p:BlockPos.betweenClosed(left.below(),right.above(2)))
+            level.setBlockAndUpdate(p,(p.getY()<left.getY()?Blocks.MAGMA_BLOCK:Blocks.AIR).defaultBlockState());
+        for(var p:List.of(left,left.east())) level.setBlockAndUpdate(p.below(),Blocks.STONE.defaultBlockState());
+        var limited=new FfaSpawns(level,map,new CompoundTag());
+        for(var p:List.of(right,right.west())) level.setBlockAndUpdate(p.below(),Blocks.STONE.defaultBlockState());
+        var enemy=new Zombie(level);
+        enemy.setPos(Vec3.atBottomCenterOf(left));
+        var found=limited.respawn(List.of(enemy));
+        h.assertTrue(found!=null && found.pos().z==right.getZ()+.5,"failed to rescan a newly opened exit");
+
+        // Only two pairs are safe and the gap exceeds the hotspot radius.
+        var spawns=new FfaSpawns(level,map,new CompoundTag());
+        var first=spawns.respawn(List.of());
+        var second=spawns.respawn(List.of());
+        h.assertTrue(first!=null && second!=null && first.pos().z!=second.pos().z,"repeated a recent spawn");
+        spawns.death(second.pos());
+        var third=spawns.respawn(List.of());
+        h.assertTrue(third!=null && third.pos().z==first.pos().z,"respawned at a recent death");
+        enemy.setPos(third.pos());
+        var last=spawns.respawn(List.of(enemy));
+        h.assertTrue(last!=null && last.pos().z==second.pos().z,"history overrode minimum separation");
+        h.succeed();
+    }
+
+    @GameTest(template="rollback",timeoutTicks=60)
     public static void safeDeathmatchSpawns(GameTestHelper h) {
         var level=h.getLevel();
         var left=h.absolutePos(new BlockPos(1,3,3));

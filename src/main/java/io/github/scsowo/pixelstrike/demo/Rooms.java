@@ -147,6 +147,7 @@ public final class Rooms {
             var pos=world.getSharedSpawnPos();
             teleport(p,world,pos.getX()+.5,pos.getY()+1,pos.getZ()+.5,0,0);
         }
+        if(p.serverLevel()==world) RoundLoot.returnOverflow(p);
     }
 
     private static boolean homeMode(ServerPlayer p,CompoundTag data) {
@@ -266,7 +267,14 @@ public final class Rooms {
         if(this==lobby && (owner==null || !current.humans().contains(owner)))
             owner=RoundDemo.state().teams.keySet().stream().filter(current.humans()::contains).findFirst().orElse(null);
         flow.sync(current);
-        loadouts.retain(current.humans());
+        // The launch roster is deliberately empty if *any* seat is temporarily invalid
+        // (e.g. a passenger). Loadouts have the lifetime of a seat, not a ready check.
+        var seated=new HashSet<UUID>();
+        for(int i=0;i<RoundDemo.teamSize()*2;i++) {
+            var id=RoundDemo.seat(i);
+            if(id!=null) seated.add(id);
+        }
+        loadouts.retain(seated);
     }
 
     private boolean hostCanStart(ServerPlayer p) {

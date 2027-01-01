@@ -383,6 +383,7 @@ public final class RoundLoot {
         data.put(Player.PERSISTED_NBT_TAG,persist);
     }
     private static final String LOCKER="pixelstrike:locker";
+    private static final String OVERFLOW="pixelstrike:locker_overflow";
 
     static void stash(ServerPlayer p) {
         var root=p.getPersistentData();
@@ -413,13 +414,21 @@ public final class RoundLoot {
             returnStored(p,data,RIFLES);
             p.inventoryMenu.broadcastChanges();
         }
-        if(!data.contains(LOCKER)) return;
+        if(!data.contains(LOCKER)) {
+            returnOverflow(p);
+            return;
+        }
         var locker=data.getCompound(LOCKER);
         var inv=p.getInventory();
         p.stopUsingItem();
-        p.closeContainer();
         purge(p);
         var extra=new ArrayList<ItemStack>();
+        // Closing a menu with a full inventory may drop its cursor or crafting grid in the instance.
+        extra.add(p.containerMenu.getCarried());
+        p.containerMenu.setCarried(ItemStack.EMPTY);
+        for(int i=0;i<inv.getContainerSize();i++) if(!inv.getItem(i).isEmpty()) extra.add(inv.removeItemNoUpdate(i));
+        p.closeContainer();
+        purge(p);
         for(int i=0;i<inv.getContainerSize();i++) if(!inv.getItem(i).isEmpty()) extra.add(inv.getItem(i));
         for(var n:locker.getList("extra",Tag.TAG_COMPOUND)) extra.add(ItemStack.of((CompoundTag)n));
         extra.add(ItemStack.of(locker.getCompound("cursor")));
@@ -427,7 +436,47 @@ public final class RoundLoot {
         inv.selected=locker.getInt("selected");
         if(locker.contains("foodLevel")) p.getFoodData().readAdditionalSaveData(locker);
         data.remove(LOCKER);
-        for(var s:extra) if(!s.isEmpty() && !inv.add(s) && !s.isEmpty()) p.drop(s,false);
+        for(var s:extra) giveOrDefer(p,s);
+        returnOverflow(p);
+        p.inventoryMenu.broadcastChanges();
+    }
+
+    // Inventory.add silently consumes the remainder for creative players. Offer only what fits.
+    private static void insert(ServerPlayer p,ItemStack stack) {
+        var inv=p.getInventory();
+        while(!stack.isEmpty()) {
+            int slot=inv.getSlotWithRemainingSpace(stack);
+            if(slot<0) slot=inv.getFreeSlot();
+            if(slot<0) return;
+            int room=Math.min(stack.getMaxStackSize(),inv.getMaxStackSize())-inv.getItem(slot).getCount();
+            if(room<=0) return;
+            inv.add(slot,stack.split(room));
+        }
+    }
+
+    private static void giveOrDefer(ServerPlayer p,ItemStack stack) {
+        insert(p,stack);
+        if(!stack.isEmpty()) store(p,-1,stack,OVERFLOW);
+    }
+
+    // Rooms.finished discards all remaining item entities in the instance. Deliver the excess
+    // after the return teleport, or on a later login if the teleport or item spawn failed.
+    static void returnOverflow(ServerPlayer p) {
+        var level=p.serverLevel();
+        if(!p.isAlive() || Rooms.instance(level)) return;
+        var data=p.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG);
+        if(data.contains(LOCKER) || !data.contains(OVERFLOW)) return;
+        var pending=data.getList(OVERFLOW,Tag.TAG_COMPOUND);
+        data.remove(OVERFLOW);
+        for(var n:pending) {
+            var stack=ItemStack.of((CompoundTag)n);
+            insert(p,stack);
+            if(stack.isEmpty()) continue;
+            var drop=new ItemEntity(level,p.getX(),p.getY()+.25,p.getZ(),stack.copy(),0,0,0);
+            drop.setTarget(p.getUUID());
+            drop.setNoPickUpDelay();
+            if(!level.addFreshEntity(drop)) store(p,-1,stack,OVERFLOW);
+        }
         p.inventoryMenu.broadcastChanges();
     }
 
@@ -441,7 +490,9 @@ public final class RoundLoot {
             if(s.isEmpty()) continue;
             if(index>=0 && index<p.getInventory().getContainerSize() && p.getInventory().getItem(index).isEmpty())
                 p.getInventory().setItem(index,s);
-            else if(!p.getInventory().add(s)) p.drop(s,false);
+            else if(temporary(s) || Shop.issued(s)) {
+                if(!p.getInventory().add(s)) p.drop(s,false);
+            } else giveOrDefer(p,s);
         }
     }
 

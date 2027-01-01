@@ -331,6 +331,8 @@ public final class RoundUtility {
 
     @SubscribeEvent public static void projectile(EntityJoinLevelEvent event) {
         try(var roomBinding=Rooms.bind(event.getEntity())) {
+            if(event.getLevel() instanceof ServerLevel && RoundDemo.ffa() && event.getEntity() instanceof Projectile bullet)
+                RoundDemo.state().ffa.launched(bullet);
             if(event.getLevel().isClientSide || state().smoke.isEmpty() || !RoundDemo.botCombat()
                     || !(event.getEntity() instanceof Projectile shot) || state().shots.size()>=128) return;
             if(shot instanceof AbstractArrow || BuiltInRegistries.ENTITY_TYPE.getKey(shot.getType()).getNamespace().equals("tacz")) {

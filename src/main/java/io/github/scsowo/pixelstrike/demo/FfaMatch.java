@@ -1,6 +1,8 @@
 package io.github.scsowo.pixelstrike.demo;
 
 import java.util.*;
+import net.minecraft.network.chat.Component;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.protocol.game.ClientboundSetCarriedItemPacket;
 import net.minecraft.server.level.*;
 import net.minecraft.world.damagesource.DamageSource;
@@ -16,15 +18,46 @@ import static io.github.scsowo.pixelstrike.demo.RoundClock.Phase.*;
 public final class FfaMatch {
     final FfaRules rules;
     private FfaSpawns spawns;
-    private final Map<UUID,Long> waiting=new HashMap<>();
+    private static final int RETRY=10, MAX_WAIT=20*10;
+    private record Waiting(long due,int retries) {}
+    private final Map<UUID,Waiting> waiting=new HashMap<>();
+    private record Resume(float health,ItemStack gun,int slot,int rotation) {}
+    private final Map<UUID,Resume> returning=new HashMap<>();
+    private int rotations;
     private Shop.FfaPool pool;
     private Map<UUID,FfaLoadouts.Kit> fixed=Map.of();
     private FfaCalibration rotation;
     private String rotationGun="";
     private final Map<Entity,Impact> impacts=new WeakHashMap<>();
     private record Impact(int shooter,int target,long tick,float amount) {}
+    private record Launch(UUID owner,int generation,String gun,FfaCalibration profile) {}
+    private final Map<Entity,Launch> launches=new WeakHashMap<>();
 
     FfaMatch(FfaRules rules) {this.rules=rules;}
+    int capacity() {return spawns==null?0:spawns.capacity();}
+
+    void board(CompoundTag data,ServerPlayer viewer) {
+        data.putInt("ffaLimit",rules.limit);
+        if(rules.finished()) return;
+        var s=state();
+        var id=viewer.getUUID();
+        if(s.spawns.containsKey(id) && !s.out.contains(id)) {
+            data.putInt("ffaShield",rules.shield(id));
+            data.putInt("ffaShieldTotal",rules.shieldLength(id));
+            int ticks=rules.untilRotation();
+            if(!fixed.containsKey(id) && ticks<=100 && ticks<rules.remaining() && !pool.upcoming().isEmpty()) {
+                data.putInt("ffaRotate",ticks);
+                data.putString("ffaNext",BehaviorLog.item(pool.upcoming()));
+            }
+        }
+        var shields=new CompoundTag();
+        for(var other:s.spawns.keySet()) {
+            int left=rules.shield(other);
+            if(left>0 && !s.out.contains(other) && !id.equals(other))
+                shields.putByte(other.toString(),(byte)left);
+        }
+        if(!shields.isEmpty()) data.put("ffaShields",shields);
+    }
 
     boolean prepare(ServerLevel world,Set<UUID> roster) {
         var s=state();
@@ -51,6 +84,7 @@ public final class FfaMatch {
                 var p=s.level.getPlayerByUUID(id);
                 if(p instanceof ServerPlayer player) {
                     RoundDemo.spawnPlayer(player,s.spawns.get(id));
+                    clearLoginShield(player);
                     kit(player);
                 }
             }
@@ -64,12 +98,15 @@ public final class FfaMatch {
     private void readRotation() {
         var gun=pool.weapon();
         rotation=FfaCalibration.analyze(gun);
-        rotationGun=rotation==null?"":gun.getTag().getString("GunId");
+        rotationGun=RoundLoot.gun(gun)?BehaviorLog.item(gun):"";
     }
     Shop.BotLoadout loadout() {
         return new Shop.BotLoadout(pool.weapon(),ItemStack.EMPTY,false,EnumSet.noneOf(UtilityItem.Kind.class));
     }
     private void kit(ServerPlayer p) {
+        kit(p,null);
+    }
+    private void kit(ServerPlayer p,Resume resume) {
         p.stopUsingItem();
         p.closeContainer();
         var inv=p.getInventory();
@@ -77,15 +114,16 @@ public final class FfaMatch {
         for(int i=0;i<inv.getContainerSize();i++)
             if(Shop.issued(inv.getItem(i))) inv.removeItemNoUpdate(i);
         var custom=fixed.get(p.getUUID());
-        var weapon=custom==null?pool.weapon():custom.issue();
+        boolean same=resume!=null && (custom!=null || resume.rotation==rotations);
+        var weapon=same && !resume.gun.isEmpty()?resume.gun:custom==null?pool.weapon():custom.issue();
         if(inv.getItem(0).isEmpty()) inv.setItem(0,weapon);
         else inv.add(weapon);
         if(custom!=null || pool.armed()) {
             if(inv.getItem(2).isEmpty()) inv.setItem(2,pool.knife());
             else inv.add(pool.knife());
         }
-        inv.selected=0;
-        p.connection.send(new ClientboundSetCarriedItemPacket(0));
+        inv.selected=same && resume.slot==2 && !inv.getItem(2).isEmpty()?2:0;
+        p.connection.send(new ClientboundSetCarriedItemPacket(inv.selected));
         p.inventoryMenu.broadcastChanges();
     }
     private static LivingEntity body(UUID id) {
@@ -103,8 +141,23 @@ public final class FfaMatch {
         var rules=state().ffa.rules;
         if(rules.shield(actor.getUUID())>0) {
             rules.fire(actor.getUUID());
-            if(actor instanceof ServerPlayer) state().changed=true;
+            state().changed=true;
         }
+    }
+    // Snapshot at launch: switching to the knife or rotating the pool in flight must
+    // not change calibration. A projectile from a previous life cannot spend a new shield.
+    void launched(Projectile bullet) {
+        if(!(bullet.getOwner() instanceof LivingEntity actor) || !active(actor)) return;
+        var id=actor.getUUID();
+        var kit=fixed.get(id);
+        launches.put(bullet,new Launch(id,rules.generation(id),kit==null?rotationGun:kit.gun(),
+                kit==null?rotation:kit.stats()));
+        fire(actor);
+    }
+    private boolean expired(Entity bullet,LivingEntity shooter) {
+        var launch=launches.get(bullet);
+        return launch!=null && (!launch.owner.equals(shooter.getUUID()) ||
+                rules.generation(launch.owner)!=launch.generation);
     }
     private static boolean blocked(LivingEntity target,DamageSource damage) {
         var s=state();
@@ -112,7 +165,8 @@ public final class FfaMatch {
         if(!s.spawns.containsKey(target.getUUID()) || s.ffa.rules.finished() || !active(target)) return true;
         if(attacker instanceof LivingEntity source && source!=target) {
             if(!active(source)) return true;
-            fire(source);
+            if(s.ffa.expired(damage.getDirectEntity(),source)) return true;
+            if(damage.getDirectEntity()==source) fire(source);
             return s.ffa.rules.shield(target.getUUID())>0;
         }
         return false;
@@ -125,17 +179,18 @@ public final class FfaMatch {
     // TaCZ publishes one pre-event per pellet and can split the result into two hurt calls.
     // Remember a consumed hit until that projectile moves on to a different target.
     void shot(Entity bullet,LivingEntity source,LivingEntity target,String gun,boolean head,float raw) {
-        if(bullet==null || !active(target) || !active(source)) return;
+        if(bullet==null || !active(target) || !active(source) || expired(bullet,source)) return;
         var choice=fixed.get(source.getUUID());
-        var profile=choice==null?rotation:choice.stats();
-        if(profile==null || !gun.equals(choice==null?rotationGun:choice.gun())) return;
+        var launch=launches.get(bullet);
+        var profile=launch!=null?launch.profile:choice==null?rotation:choice.stats();
+        if(profile==null || !gun.equals(launch!=null?launch.gun:choice==null?rotationGun:choice.gun())) return;
         double d=source.distanceTo(target);
         float value=raw>0 && Float.isFinite(raw)?(head?profile.head(d):profile.body(d)):0;
         impacts.put(bullet,new Impact(source.getId(),target.getId(),target.level().getGameTime(),
                 value*target.getMaxHealth()/(100*profile.pellets())));
     }
     float impact(Entity bullet,LivingEntity source,LivingEntity target,float amount) {
-        if(!(amount>0) || !Float.isFinite(amount)) return 0;
+        if(!(amount>0) || !Float.isFinite(amount) || expired(bullet,source)) return 0;
         var hit=impacts.get(bullet);
         if(hit==null || hit.shooter!=source.getId() || hit.target!=target.getId()
                 || hit.tick!=target.level().getGameTime())
@@ -180,33 +235,83 @@ public final class FfaMatch {
         var s=state();
         var id=target.getUUID();
         if(rules.finished() || !s.out.add(id)) return;
+        spawns.death(target.position());
         target.setHealth(1);
         target.clearFire();
         target.stopUsingItem();
         var source=damage.getEntity();
         UUID killer=source!=null && source!=target && s.spawns.containsKey(source.getUUID())?source.getUUID():null;
+        int ended=rules.streak(id);
+        boolean revenge=killer!=null && rules.revenge(killer,id);
         boolean bonus=rules.death(s.stats,id,killer);
         if(killer!=null && source instanceof LivingEntity actor) {
-            if(bonus && active(actor)) actor.heal(actor.getMaxHealth()*.25f);
-            RoundDemo.sendFrag(killer,id,BehaviorLog.item(actor.getMainHandItem()));
+            if(bonus && active(actor)) heal(actor,.25f);
+            var shot=launches.get(damage.getDirectEntity());
+            String weapon=shot!=null && !shot.gun.isEmpty()?shot.gun:
+                    KnifeCombat.knifeDamage(damage)?"knife":BehaviorLog.item(actor.getMainHandItem());
+            RoundDemo.sendFrag(killer,id,weapon,revenge,ended);
         }
-        waiting.put(id,s.level.getGameTime()+15);
+        waiting.put(id,new Waiting(s.level.getGameTime()+15,0));
         s.changed=true;
         if(rules.finished()) finish();
     }
 
-    void rejoin(ServerPlayer p) {
-        state().out.add(p.getUUID());
-        waiting.put(p.getUUID(),state().level.getGameTime()+1);
+    // LivingHealEvent is deliberately blocked for participants. Apply only these
+    // two match awards directly, leaving vanilla regeneration and potions blocked.
+    private static void heal(LivingEntity actor,float part) {
+        float max=actor.getMaxHealth();
+        if(actor.getHealth()>=max) return;
+        actor.setHealth(Math.min(max,actor.getHealth()+max*part));
+        if(actor.getHealth()>=max) state().stats.recovered(actor.getUUID());
     }
-    private void respawn(UUID id,LivingEntity e) {
+
+    private static void clearLoginShield(ServerPlayer p) {
+        // Vanilla's login immunity is independent of hurt cooldown and FFA's shield.
+        net.minecraftforge.fml.util.ObfuscationReflectionHelper.setPrivateValue(ServerPlayer.class,p,0,
+                net.minecraftforge.fml.loading.FMLEnvironment.production?"f_8921_":"spawnInvulnerableTime");
+    }
+    void disconnect(ServerPlayer p) {
+        var id=p.getUUID();
+        if(rules.finished() || state().out.contains(id)) return;
+        // RoundLoot.restore discards match items on login. Retain only the server-issued
+        // weapon so an interrupted reload cannot turn into a fresh magazine.
+        var gun=ItemStack.EMPTY;
+        var inv=p.getInventory();
+        for(int i=0;i<=inv.getContainerSize();i++) {
+            var item=i==inv.getContainerSize()?p.containerMenu.getCarried():inv.getItem(i);
+            if(Shop.issued(item) && RoundLoot.gun(item)) {gun=item.copy();break;}
+        }
+        returning.put(id,new Resume(p.getHealth(),gun,inv.selected,rotations));
+    }
+    void rejoin(ServerPlayer p) {
+        if(rules.finished()) return;
+        var id=p.getUUID();
+        if(!state().out.contains(id)) return;
+        waiting.putIfAbsent(id,new Waiting(state().level.getGameTime()+1,0));
+    }
+    /** False requests an immediate room stop, without declaring a winner. */
+    private boolean respawn(UUID id,LivingEntity e) {
         var s=state();
         var point=spawns.respawn(fighters());
-        if(point==null) {waiting.put(id,s.level.getGameTime()+10);return;}
+        if(point==null) {
+            int attempts=waiting.get(id).retries+1;
+            if(attempts*RETRY>=MAX_WAIT) {
+                for(var p:s.level.players()) if(RoundDemo.participant(p))
+                    p.sendSystemMessage(Component.translatableWithFallback("pixelstrike.ffa.blocked","地图没有安全重生点，对局已中止"));
+                return false;
+            }
+            if(e instanceof ServerPlayer p && attempts%2==1)
+                p.displayClientMessage(Component.translatableWithFallback("pixelstrike.ffa.waiting","正在寻找安全重生点…"),true);
+            waiting.put(id,new Waiting(s.level.getGameTime()+RETRY,attempts));
+            return true;
+        }
+        var resume=returning.remove(id);
         if(e instanceof ServerPlayer p) {
             p.setGameMode(s.playModes.get(id));
             RoundDemo.spawnPlayer(p,point);
-            kit(p);
+            clearLoginShield(p);
+            if(resume!=null) p.setHealth(resume.health);
+            kit(p,resume);
         } else if(e instanceof Guards.Guard g) {
             g.getNavigation().stop();
             g.teleportTo(point.pos().x,point.pos().y,point.pos().z);
@@ -221,10 +326,11 @@ public final class FfaMatch {
         s.previous.put(id,point.pos());
         e.invulnerableTime=0;
         e.clearFire();
-        rules.spawn(id);
+        if(resume==null) rules.spawn(id);
         waiting.remove(id);
         s.out.remove(id);
         s.changed=true;
+        return true;
     }
     private void finish() {
         state().clock.phase=RESULT;
@@ -242,12 +348,16 @@ public final class FfaMatch {
             s.clock.remaining=rules.remaining();
             if(rules.finished()) finish();
             else {
-                if(rotate) {pool.rotate();readRotation();}
+                if(rotate) {pool.rotate();rotations++;readRotation();}
                 for(var id:s.spawns.keySet()) {
                     var e=body(id);
                     if(e==null || e.level()!=level) continue;
                     if(s.out.contains(id)) {
-                        if(waiting.getOrDefault(id,Long.MAX_VALUE)<=level.getGameTime()) respawn(id,e);
+                        var wait=waiting.get(id);
+                        if(wait!=null && wait.due<=level.getGameTime() && !respawn(id,e)) {
+                            RoundDemo.stop();
+                            return;
+                        }
                         continue;
                     }
                     if(!Arena.inside(s.arena.getIntArray("bounds"),e.blockPosition(),true)) {
@@ -269,7 +379,7 @@ public final class FfaMatch {
                         g.loadout=loadout();
                         g.gun.equip(g.loadout.weapon());
                     }
-                    if(rules.recover(id)) e.heal(e.getMaxHealth()*.1f);
+                    if(rules.recover(id)) heal(e,.1f);
                 }
             }
         }

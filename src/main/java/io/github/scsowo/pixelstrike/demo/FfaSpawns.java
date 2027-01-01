@@ -14,10 +14,17 @@ import io.github.scsowo.pixelstrike.demo.SpawnPoints.Spawn;
 
 /** Room-local walkable samples. No need to enumerate every block in a 512 by 512 map. */
 final class FfaSpawns {
+    private static final double MIN_DISTANCE=2.5, ANCHOR_DISTANCE=MIN_DISTANCE*2;
+    private static final int MAX_FLOORS=3, HISTORY_TICKS=100;
     private final int[] bounds;
     private final List<Vec3> points=new ArrayList<>();
+    private final List<Vec3> anchors=new ArrayList<>(), refreshed=new ArrayList<>();
     private final ServerLevel level;
     private final int low,high;
+    private int nextCell;
+    private long refreshAfter;
+    private record Hotspot(Vec3 pos,long time,double weight) {}
+    private final Deque<Hotspot> recent=new ArrayDeque<>();
 
     FfaSpawns(ServerLevel level,CompoundTag map,CompoundTag recorded) {
         this.level=level;
@@ -26,24 +33,30 @@ final class FfaSpawns {
         int margin=bounds[2]==bounds[3]?4:0;
         low=(int)Math.max(level.getMinBuildHeight()+1L,Math.min(level.getMaxBuildHeight(),(long)bounds[2]-margin));
         high=(int)Math.min(level.getMaxBuildHeight()-2L,Math.max(level.getMinBuildHeight(),(long)bounds[3]+margin));
+        sample(points,400);
         for(String side:List.of("t","ct")) for(Spawn saved:SpawnPoints.list(recorded,side))
             if(saved.finite() && clear(saved.pos())) points.add(saved.pos());
-        sample();
+        findAnchors();
     }
 
-    private void sample() {
+    private void sample(List<Vec3> out,int budget) {
+        if(low>high) return;
         int width=bounds[1]-bounds[0]+1,depth=bounds[5]-bounds[4]+1;
         int nx=Math.min(width,20),nz=Math.min(depth,20);
-        // One random column per cell covers both narrow corridors and large open maps.
-        for(int i=0;i<nx;i++) for(int j=0;j<nz;j++) {
+        boolean flat=bounds[2]==bounds[3];
+        for(int n=0;n<Math.min(nx*nz,budget);n++) {
+            int i=nextCell/nz,j=nextCell%nz;
+            nextCell=(nextCell+1)%(nx*nz);
             int x=bounds[0]+level.random.nextInt(i*width/nx,(i+1)*width/nx);
             int z=bounds[4]+level.random.nextInt(j*depth/nz,(j+1)*depth/nz);
-            Vec3 point=column(x,z,bounds[2]);
-            if(point!=null) points.add(point);
+            // Flat selections want the nearest floor, not a roof. With an explicit
+            // height range keep several floors and vary the starting height per cell.
+            int base=flat?bounds[2]:level.random.nextInt(low,high+1);
+            column(out,x,z,base,flat?1:MAX_FLOORS);
         }
     }
-    private Vec3 column(int x,int z,int base) {
-        if(x<bounds[0] || x>bounds[1] || z<bounds[4] || z>bounds[5] || low>high) return null;
+    private void column(List<Vec3> out,int x,int z,int base,int limit) {
+        if(x<bounds[0] || x>bounds[1] || z<bounds[4] || z>bounds[5] || low>high) return;
         int start=Math.max(low,Math.min(high,base));
         var p=new BlockPos.MutableBlockPos();
         for(int offset=0;start+offset<=high || start-offset>=low;offset++) {
@@ -53,13 +66,19 @@ final class FfaSpawns {
                 p.set(x,y-1,z);
                 var floor=level.getBlockState(p);
                 if(floor.isAir()) continue;
+                // Avoid a full player collision query inside every solid layer.
+                p.set(x,y,z);
+                if(level.getBlockState(p).isCollisionShapeFullBlock(level,p)) continue;
+                p.set(x,y-1,z);
                 var shape=floor.getCollisionShape(level,p);
                 if(shape.isEmpty()) continue;
                 var pos=new Vec3(x+.5,y-1+shape.max(Direction.Axis.Y),z+.5);
-                if(clear(pos)) return pos;
+                if(clear(pos)) {
+                    out.add(pos);
+                    if(--limit==0) return;
+                }
             }
         }
-        return null;
     }
 
     private boolean hazard(BlockPos pos) {
@@ -92,7 +111,7 @@ final class FfaSpawns {
     }
     static double score(double distance,int visible) {
         if(!Double.isFinite(distance)) return 0;
-        if(distance<2.5) return Double.NEGATIVE_INFINITY;
+        if(distance<MIN_DISTANCE) return Double.NEGATIVE_INFINITY;
         // Prefer a short walk to a fight. A small map can relax distance before cover.
         return -Math.abs(distance-16)-Math.max(0,9-distance)*6-Math.max(0,distance-26)*2-visible*12;
     }
@@ -100,45 +119,100 @@ final class FfaSpawns {
         double dx=.5*(bounds[0]+bounds[1]+1)-pos.x,dz=.5*(bounds[4]+bounds[5]+1)-pos.z;
         return new Spawn(pos,(float)Math.toDegrees(Math.atan2(-dx,dz)),0);
     }
-    boolean opening(Set<UUID> roster,Map<UUID,Spawn> spawns) {
-        // The first random spot can divide a compact room into unusable halves.
-        for(int i=0;i<6;i++) {
-            if(place(roster,spawns)) return true;
+    // With N such points, N-1 opponents can never block every point on unchanged
+    // terrain. Try the grid order first so tight maps don't depend on a lucky draw.
+    private void findAnchors() {
+        var ordered=new ArrayList<>(points);
+        for(int pass=0;pass<6;pass++) {
+            if(pass>0) Collections.shuffle(ordered);
+            var chosen=new ArrayList<Vec3>();
+            for(var point:ordered) {
+                if(nearest(point,chosen)>=ANCHOR_DISTANCE) chosen.add(point);
+                if(chosen.size()==2*MatchSeats.CASUAL) break;
+            }
+            if(chosen.size()>anchors.size()) {
+                anchors.clear();
+                anchors.addAll(chosen);
+            }
+            if(anchors.size()==2*MatchSeats.CASUAL) break;
         }
-        return false;
     }
-    private boolean place(Set<UUID> roster,Map<UUID,Spawn> spawns) {
+    int capacity() {return anchors.size();}
+    boolean opening(Set<UUID> roster,Map<UUID,Spawn> spawns) {
+        spawns.clear();
+        if(roster.size()>capacity()) return false;
         var used=new ArrayList<Vec3>();
-        for(UUID id:roster) {
+        while(used.size()<roster.size()) {
             Vec3 best=null;
             double top=Double.NEGATIVE_INFINITY;
             for(var point:points) {
                 double d=nearest(point,used);
+                if(d<ANCHOR_DISTANCE) continue;
                 double value=score(d,0)+level.random.nextDouble()*3;
                 if(value>top) {top=value;best=point;}
             }
-            if(best==null) {spawns.clear();return false;}
+            if(best==null) {
+                // The first roll can split a small arena into unusable halves.
+                used=new ArrayList<>(anchors);
+                Collections.shuffle(used);
+                break;
+            }
             used.add(best);
-            spawns.put(id,facing(best));
+        }
+        int i=0;
+        for(UUID id:roster) {
+            Vec3 point=used.get(i++);
+            spawns.put(id,facing(point));
+            remember(point,8);
         }
         return true;
     }
+
+    void death(Vec3 pos) {remember(pos,16);}
+    private void remember(Vec3 pos,double weight) {
+        if(recent.size()>=24) recent.removeFirst();
+        recent.addLast(new Hotspot(pos,level.getGameTime(),weight));
+    }
+    private double penalty(Vec3 point,long now) {
+        double cost=0;
+        for(var spot:recent) {
+            if(Math.abs(spot.pos.y-point.y)>=3) continue;
+            double fade=1-(now-spot.time)/(double)HISTORY_TICKS;
+            cost=Math.max(cost,spot.weight*fade*(1-spot.pos.distanceToSqr(point)/36));
+        }
+        return cost;
+    }
     Spawn respawn(List<LivingEntity> enemies) {
+        long now=level.getGameTime();
+        while(!recent.isEmpty() && now-recent.getFirst().time>=HISTORY_TICKS) recent.removeFirst();
         var others=enemies.stream().map(LivingEntity::position).toList();
         var candidates=new ArrayList<>(points);
+        candidates.addAll(refreshed);
         // Include fresh nearby columns on large or changed maps, even between grid samples.
         if(!others.isEmpty()) for(int i=0;i<24;i++) {
             Vec3 origin=others.get(level.random.nextInt(others.size()));
             double angle=level.random.nextDouble()*2*Math.PI,d=10+level.random.nextDouble()*12;
-            Vec3 pos=column((int)Math.floor(origin.x+Math.cos(angle)*d),
-                    (int)Math.floor(origin.z+Math.sin(angle)*d),(int)Math.floor(origin.y));
-            if(pos!=null) candidates.add(pos);
+            column(candidates,(int)Math.floor(origin.x+Math.cos(angle)*d),
+                    (int)Math.floor(origin.z+Math.sin(angle)*d),(int)Math.floor(origin.y),1);
         }
+        var best=choose(candidates,enemies,others,now);
+        if(best==null && now>=refreshAfter) {
+            // A door or passage may have opened since the initial sample. Share
+            // this sweep across all waiting players and advance through the grid.
+            refreshAfter=now+10;
+            refreshed.clear();
+            sample(refreshed,32);
+            best=choose(refreshed,enemies,others,now);
+        }
+        if(best!=null) remember(best.pos(),8);
+        return best;
+    }
+    private Spawn choose(List<Vec3> candidates,List<LivingEntity> enemies,List<Vec3> others,long now) {
         record Choice(Vec3 point,double distance,double score) {}
         var ranked=new ArrayList<Choice>();
         for(var point:candidates) {
             double distance=nearest(point,others);
-            double estimate=score(distance,0);
+            double estimate=score(distance,0)-penalty(point,now);
             if(Double.isFinite(estimate)) ranked.add(new Choice(point,distance,estimate+level.random.nextDouble()*4));
         }
         // Reserve close quarters for cramped maps where every better option is blocked.

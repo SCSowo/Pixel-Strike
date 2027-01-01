@@ -53,16 +53,19 @@ public final class KnifeCombat {
     public static void stab(PlayerInteractEvent.EntityInteract event) {
         if(event.getHand()!=InteractionHand.MAIN_HAND || !(event.getEntity() instanceof ServerPlayer p)) return;
         if(strike(p,event.getTarget(),true) || KnifeLoadout.issued(event.getItemStack())) {
-        try(var roomBinding=Rooms.bind(p)) {
-                event.setCancellationResult(InteractionResult.CONSUME);
-                event.setCanceled(true);
-            }
+            event.setCancellationResult(InteractionResult.CONSUME);
+            event.setCanceled(true);
         }
     }
 
     // Packs with custom inputs can call this on the server. True consumes the action,
     // including attempts rejected for range or cooldown, to prevent a second vanilla hit.
     public static boolean strike(ServerPlayer p,Entity entity,boolean stab) {
+        try(var binding=Rooms.bind(p)) {
+            return strikeInRoom(p,entity,stab);
+        }
+    }
+    private static boolean strikeInRoom(ServerPlayer p,Entity entity,boolean stab) {
         if(!RoundDemo.participant(p) || !RoundLoot.matchKnife(p.getMainHandItem())
                 || !(entity instanceof LivingEntity target) || target.level()!=p.level() || target==p) return false;
         if(target instanceof ServerPlayer victim) {

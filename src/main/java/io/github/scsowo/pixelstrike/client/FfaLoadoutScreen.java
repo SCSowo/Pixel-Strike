@@ -16,9 +16,9 @@ final class FfaLoadoutScreen extends MenuPage {
     private final String token=Long.toHexString(System.nanoTime());
     private CompoundTag data;
     private GunPreview model;
-    private ItemStack held=ItemStack.EMPTY,selected=ItemStack.EMPTY;
-    private Button use,clear,details;
-    private boolean expanded,pending;
+    private ItemStack shown=ItemStack.EMPTY,selected=ItemStack.EMPTY;
+    private Button use,clear,details,compare;
+    private boolean expanded,pending,showSelected;
     private int age;
 
     FfaLoadoutScreen(ArenaScreen parent) {
@@ -28,6 +28,7 @@ final class FfaLoadoutScreen extends MenuPage {
     }
     @Override protected void init() {
         button(458,11,80,ArenaScreen.tr("spawn_back"),this::onClose);
+        compare=button(12,270,274,Component.empty(),()->view(!showSelected));
         clear=button(298,270,100,text("ffaRotate","恢复轮换"),()->request("clear"));
         use=action(406,270,132,20,ItemStack.EMPTY,text("ffaEquip","使用手持枪"),ACCENT,()->request("equip"));
         details=button(327,219,199,text("ffaDetails","查看距离明细"),()->{expanded=!expanded;refresh();});
@@ -40,7 +41,14 @@ final class FfaLoadoutScreen extends MenuPage {
         PersonalScreen.request("ffaKit",room,action+":"+token);
     }
     private void refresh() {
-        boolean equipped=data!=null && data.getBoolean("equipped");
+        boolean equipped=showSelected || data!=null && data.getBoolean("equipped");
+        compare.visible=!selected.isEmpty() && data.contains("selectedStats");
+        compare.active=compare.visible && !pending;
+        if(compare.visible) {
+            var label=showSelected?text("ffaShowHeld","返回手持预览"):
+                    text("ffaShowSelected","查看已装备  %s",selected.getHoverName());
+            compare.setMessage(Component.literal(MapScreen.shorten(font,label.getString(),252)));
+        }
         clear.active=!pending && !selected.isEmpty();
         use.active=!pending && model!=null && !equipped;
         use.setMessage(equipped?text("ffaUsing","已使用"):text("ffaEquip","使用手持枪"));
@@ -53,9 +61,13 @@ final class FfaLoadoutScreen extends MenuPage {
         pending=false;
         selected=n.contains("selected")?ItemStack.of(n.getCompound("selected")):ItemStack.EMPTY;
         parent.n.putBoolean("ffaEquipped",!selected.isEmpty());
-        var item=n.contains("gun")?ItemStack.of(n.getCompound("gun")):ItemStack.EMPTY;
-        if(!ItemStack.matches(item,held)) {
-            held=item;
+        view(false);
+    }
+    private void view(boolean saved) {
+        showSelected=saved;
+        var item=saved?selected:data.contains("gun")?ItemStack.of(data.getCompound("gun")):ItemStack.EMPTY;
+        if(!ItemStack.matches(item,shown)) {
+            shown=item;
             model=item.isEmpty()?null:new GunPreview(item,13,76,293,146);
         }
         refresh();
@@ -87,8 +99,10 @@ final class FfaLoadoutScreen extends MenuPage {
 
     @Override void renderPage(GuiGraphics g,int mx,int my,float partial) {
         heading(g,title);
-        var status=selected.isEmpty()?text("ffaRandom","本局轮换"):text("ffaFixed","固定用枪  %s",selected.getHoverName());
-        g.drawString(font,MapScreen.shorten(font,status.getString(),273),14,276,selected.isEmpty()?MUTED:CT,false);
+        if(!compare.visible) {
+            var status=selected.isEmpty()?text("ffaRandom","本局轮换"):text("ffaFixed","固定用枪  %s",selected.getHoverName());
+            g.drawString(font,MapScreen.shorten(font,status.getString(),273),14,276,selected.isEmpty()?MUTED:CT,false);
+        }
         if(model==null) {
             var message=data==null?text("ffaLoading","正在读取主手…"):data.getBoolean("noGun")?
                     text("ffaEmpty","主手拿好配装后的 TaCZ 枪械，再打开此页"):
@@ -96,24 +110,28 @@ final class FfaLoadoutScreen extends MenuPage {
             g.drawCenteredString(font,message,W/2,142,WHITE);
         } else {
             g.fillGradient(12,52,307,251,0xff273348,0xff182130);
-            g.drawCenteredString(font,MapScreen.shorten(font,held.getHoverName().getString(),270),159,63,WHITE);
+            g.drawCenteredString(font,MapScreen.shorten(font,shown.getHoverName().getString(),270),159,63,WHITE);
             model.draw(g);
-            boolean volley=data.getInt("pellets")>1;
-            String stats=data.getInt("rpm")+" RPM"+(volley?"   ·   "+text("ffaVolley","%s 弹丸全中",data.getInt("pellets")).getString():"");
+            var profile=showSelected?data.getCompound("selectedStats"):data;
+            boolean volley=profile.getInt("pellets")>1;
+            String stats=profile.getInt("rpm")+" RPM"+(volley?"   ·   "+text("ffaVolley","%s 弹丸全中",profile.getInt("pellets")).getString():"");
             g.drawCenteredString(font,stats,159,230,MUTED);
             g.fill(315,52,538,251,0xff161f30);
             g.fill(315,52,538,54,ACCENT);
-            if(expanded) table(g);
-            else summary(g);
-            if(data.getBoolean("changed")) g.drawString(font,text("ffaChanged","手持配装已变更，请重新确认"),124,16,WARNING,false);
+            if(expanded) table(g,profile);
+            else summary(g,profile);
+            if(showSelected) g.drawString(font,text("ffaSelected","当前出战配装"),124,16,CT,false);
+            else if(data.getBoolean("changed")) g.drawString(font,text("ffaChanged","手持配装已变更，请重新确认"),124,16,WARNING,false);
+            else if(!selected.isEmpty() && !data.getBoolean("equipped"))
+                g.drawString(font,text("ffaPreviewOnly","手持预览 · 未应用"),124,16,WARNING,false);
         }
         super.renderPage(g,mx,my,partial);
     }
     private String number(float n) {
         return n>=10000?String.format(Locale.ROOT,"%.2g",n):String.format(Locale.ROOT,"%.1f",n);
     }
-    private void summary(GuiGraphics g) {
-        float raw=data.getFloat("raw10"),body=data.getFloat("body10");
+    private void summary(GuiGraphics g,CompoundTag profile) {
+        float raw=profile.getFloat("raw10"),body=profile.getFloat("body10");
         g.drawCenteredString(font,text("ffaBody10","10 格 · 单发身体伤害"),427,70,WHITE);
         g.drawCenteredString(font,text("ffaBase","原伤害"),372,98,MUTED);
         g.drawCenteredString(font,text("ffaFinal","FFA 实战"),481,98,CT);
@@ -130,7 +148,7 @@ final class FfaLoadoutScreen extends MenuPage {
         g.fill(331,169,522,170,0xff32415a);
         g.drawCenteredString(font,text("ffaHits","100 血无甲 · %s 发击倒",(int)Math.ceil(100/body)),427,187,WHITE);
     }
-    private void table(GuiGraphics g) {
+    private void table(GuiGraphics g,CompoundTag profile) {
         g.drawCenteredString(font,text("ffaReport","距离明细 · 100 血无甲"),427,70,WHITE);
         var columns=new Component[]{text("ffaDistance","距离"),text("ffaRaw","原身体"),text("ffaBody","身体"),text("ffaHead","爆头")};
         for(int i=0;i<4;i++) g.drawCenteredString(font,columns[i],348+52*i,97,i<2?MUTED:CT);
@@ -138,9 +156,9 @@ final class FfaLoadoutScreen extends MenuPage {
         for(int d:new int[]{10,25,45}) {
             g.fill(328,y-8,525,y-7,0xff32415a);
             g.drawCenteredString(font,text("ffaRange","%s 格",d),348,y,WHITE);
-            g.drawCenteredString(font,number(data.getFloat("raw"+d)),400,y,MUTED);
-            g.drawCenteredString(font,number(data.getFloat("body"+d)),452,y,CT);
-            g.drawCenteredString(font,number(data.getFloat("head"+d)),504,y,CT);
+            g.drawCenteredString(font,number(profile.getFloat("raw"+d)),400,y,MUTED);
+            g.drawCenteredString(font,number(profile.getFloat("body"+d)),452,y,CT);
+            g.drawCenteredString(font,number(profile.getFloat("head"+d)),504,y,CT);
             y+=32;
         }
     }

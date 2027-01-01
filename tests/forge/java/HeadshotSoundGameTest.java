@@ -47,18 +47,26 @@ public final class HeadshotSoundGameTest {
         return f;
     }
 
+    static void postTaczHit(Entity bullet,LivingEntity shooter,LivingEntity victim,String gun,
+                            boolean head,net.minecraft.world.damagesource.DamageSource src) {
+        try {
+            var id=ResourceLocation.tryParse(gun);
+            var type=Class.forName("com.tacz.guns.api.event.common.EntityHurtByGunEvent$Pre");
+            var event=(Event)type.getConstructor(Entity.class,Entity.class,LivingEntity.class,
+                    ResourceLocation.class,ResourceLocation.class,float.class,Pair.class,boolean.class,
+                    float.class,LogicalSide.class).newInstance(bullet,victim,shooter,id,id,6f,
+                    Pair.of(src,src),head,2f,LogicalSide.SERVER);
+            MinecraftForge.EVENT_BUS.post(event);
+        } catch(ReflectiveOperationException ex) {
+            throw new AssertionError(ex);
+        }
+    }
     // Null means that this hit must not generate a sound.
     private static void shot(GameTestHelper h,FakePlayer shooter,Capture net,LivingEntity victim,
-                             String gun,boolean head,Boolean helmet) throws ReflectiveOperationException {
+                             String gun,boolean head,Boolean helmet) {
         var bullet=new Snowball(h.getLevel(),shooter);
         var src=h.getLevel().damageSources().thrown(bullet,shooter);
-        var id=ResourceLocation.tryParse(gun);
-        var type=Class.forName("com.tacz.guns.api.event.common.EntityHurtByGunEvent$Pre");
-        var event=(Event)type.getConstructor(Entity.class,Entity.class,LivingEntity.class,
-                ResourceLocation.class,ResourceLocation.class,float.class,Pair.class,boolean.class,
-                float.class,LogicalSide.class).newInstance(bullet,victim,shooter,id,id,6f,
-                Pair.of(src,src),head,2f,LogicalSide.SERVER);
-        MinecraftForge.EVENT_BUS.post(event);
+        postTaczHit(bullet,shooter,victim,gun,head,src);
         MinecraftForge.EVENT_BUS.post(new LivingDamageEvent(victim,src,0));
         HeadshotSound.confirm(shooter,src,1);
         h.assertTrue(net.hits.isEmpty(),"early or unrelated feedback "+gun);

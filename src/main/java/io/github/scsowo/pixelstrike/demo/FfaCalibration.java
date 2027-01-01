@@ -10,12 +10,17 @@ final class FfaCalibration {
     private static final String TACZ="com.tacz.guns.";
     record Band(float until,float damage) {}
     private final String type;
-    private final int rpm,pellets;
+    private final int rpm,pellets,damageIntervalMs;
     private final float headMultiplier;
     private final List<Band> curve;
 
     FfaCalibration(String type,int rpm,int pellets,float headMultiplier,List<Band> curve) {
-        if(type==null || type.isBlank() || type.equals("rpg") || rpm<1 || rpm>1200 || pellets<1 || pellets>64
+        this(type,rpm,rpm,pellets,headMultiplier,curve);
+    }
+
+    FfaCalibration(String type,int baseRpm,int rpm,int pellets,float headMultiplier,List<Band> curve) {
+        if(type==null || type.isBlank() || type.equals("rpg") || baseRpm<1 || baseRpm>1200
+                || rpm<1 || rpm>1200 || pellets<1 || pellets>64
                 || !Float.isFinite(headMultiplier) || headMultiplier<0 || curve.isEmpty())
             throw new IllegalArgumentException("Unsupported gun profile");
         for(var band:curve) {
@@ -24,9 +29,19 @@ final class FfaCalibration {
         }
         this.type=type;
         this.rpm=rpm;
+        this.damageIntervalMs=damageInterval(baseRpm,rpm);
         this.pellets=pellets;
         this.headMultiplier=Math.min(2,Math.max(1,headMultiplier));
         this.curve=List.copyOf(curve);
+    }
+
+    // Keep small attachment changes in the base fire mode's hit-count band. Between
+    // 10% and 20% blend back to the fitted rate, so strong modifiers are still balanced.
+    // TaCZ schedules shots in whole milliseconds (499 and 500 RPM both use 120 ms).
+    private static int damageInterval(int baseRpm,int rpm) {
+        int delta=rpm-baseRpm;
+        double blend=Math.max(0,Math.min(1,10.0*Math.abs(delta)/baseRpm-1));
+        return (int)(60000/(baseRpm+delta*blend));
     }
 
     String type() {return type;}
@@ -34,7 +49,8 @@ final class FfaCalibration {
     int pellets() {return pellets;}
     boolean sameProfile(FfaCalibration other) {
         return type.equals(other.type) && rpm==other.rpm && pellets==other.pellets
-                && headMultiplier==other.headMultiplier && curve.equals(other.curve);
+                && damageIntervalMs==other.damageIntervalMs && headMultiplier==other.headMultiplier
+                && curve.equals(other.curve);
     }
 
     float raw(double distance) {
@@ -64,7 +80,9 @@ final class FfaCalibration {
             case "sniper","dmr","mg","heavy" -> HEAVY;
             default -> RIFLE;
         };
-        int shots=Math.max(2,1+(int)Math.round(timing.at(distance)*rpm/60000));
+        // Evaluate the centre of the interval bucket [n, n+1) rather than biasing
+        // every gun towards its fastest possible rate when TaCZ truncates to ms.
+        int shots=Math.max(2,1+(int)Math.round(timing.at(distance)/(damageIntervalMs+.5)));
         // Keep the pack's damage inside a narrow band, clear of either integer hit-count boundary.
         return (float)Math.min(100/(shots-.7),Math.max(100/(shots-.15),damage));
     }
@@ -84,9 +102,10 @@ final class FfaCalibration {
             if(index==null) return null;
             var data=read(index,"getGunData");
             var mode=gun.getMethod("getFireMode",ItemStack.class).invoke(copy.getItem(),copy);
+            var fireMode=Class.forName(TACZ+"api.item.gun.FireMode");
             if(!((List<?>)read(data,"getFireModeSet")).contains(mode) || (boolean)read(data,"hasHeatData")
-                    || data.getClass().getMethod("getChargeData",Class.forName(TACZ+"api.item.gun.FireMode"))
-                    .invoke(data,mode)!=null || dynamicProperties(read(index,"getScript"))) return null;
+                    || data.getClass().getMethod("getChargeData",fireMode).invoke(data,mode)!=null
+                    || dynamicProperties(read(index,"getScript"))) return null;
             var cache=Class.forName(TACZ+"resource.modifier.AttachmentCacheProperty").getConstructor().newInstance();
             cache.getClass().getMethod("eval",ItemStack.class,Class.forName(TACZ+"resource.pojo.data.gun.GunData"))
                     .invoke(cache,copy,data);
@@ -94,6 +113,7 @@ final class FfaCalibration {
             if((boolean)read(property(cache,"EXPLOSION"),"isExplode")
                     || (boolean)read(ignite,"isIgniteEntity") || (boolean)read(ignite,"isIgniteBlock")) return null;
             // Match GunData.getShootInterval even when an attachment pushes the cached RPM over the cap.
+            int baseRpm=Math.max(1,Math.min(1200,(int)data.getClass().getMethod("getRoundsPerMinute",fireMode).invoke(data,mode)));
             int rpm=Math.max(1,Math.min(1200,(int)property(cache,"ROUNDS_PER_MINUTE")));
             int pellets=(int)read(read(data,"getBulletData"),"getBulletAmount");
             float multiplier=(float)property(cache,"HEADSHOT_MULTIPLIER");
@@ -105,7 +125,7 @@ final class FfaCalibration {
                 float until=curve.isEmpty()?effectiveRange:(float)read(pair,"getDistance");
                 curve.add(new Band(until,(float)read(pair,"getDamage")*5));
             }
-            var result=new FfaCalibration((String)read(index,"getType"),rpm,pellets,multiplier,curve);
+            var result=new FfaCalibration((String)read(index,"getType"),baseRpm,rpm,pellets,multiplier,curve);
             return result.raw(10)>0?result:null;
         } catch(ReflectiveOperationException | LinkageError | RuntimeException unavailable) {
             return null;

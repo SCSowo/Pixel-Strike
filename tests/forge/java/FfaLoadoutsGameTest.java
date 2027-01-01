@@ -64,7 +64,7 @@ public final class FfaLoadoutsGameTest {
             player.getInventory().setItem(0,fitted);
             room.request(player,"preview","new");
             var selected=room.request(player,"equip","new");
-            h.assertTrue(selected.getBoolean("equipped") && room.equipped(id)
+            h.assertTrue(selected.getBoolean("equipped") && !selected.contains("selectedStats") && room.equipped(id)
                     && GunBuild.capacity(ItemStack.of(selected.getCompound("selected")))==40,"selection lost the magazine");
             h.assertTrue(!room.request(other,"preview","new").contains("selected")
                     && !second.request(player,"preview","new").contains("selected")
@@ -74,6 +74,20 @@ public final class FfaLoadoutsGameTest {
             var swapped=room.request(player,"equip","new");
             h.assertTrue(swapped.getBoolean("changed") && !swapped.getBoolean("equipped")
                     && GunBuild.capacity(ItemStack.of(swapped.getCompound("selected")))==40,"attachment switch replaced kit");
+            var saved=swapped.getCompound("selectedStats");
+            h.assertTrue(saved.getInt("rpm")==selected.getInt("rpm") && saved.getInt("pellets")==1
+                    && saved.getFloat("body10")==selected.getFloat("body10")
+                    && saved.getFloat("head45")==selected.getFloat("head45")
+                    && GunBuild.capacity(ItemStack.of(swapped.getCompound("gun")))==30,
+                    "same-model preview missing selected configuration or showing the wrong magazine");
+            player.getInventory().setItem(0,Shop.cleanGun(world,"tacz:ak47"));
+            var alternate=room.request(player,"preview","new");
+            h.assertTrue(!alternate.getBoolean("equipped") && alternate.getCompound("selectedStats").equals(saved)
+                    && alternate.getInt("rpm")!=saved.getInt("rpm"),"preview replaced selected stats");
+            player.getInventory().setItem(0,ItemStack.EMPTY);
+            var empty=room.request(player,"preview","new");
+            h.assertTrue(empty.getBoolean("noGun") && empty.getCompound("selectedStats").equals(saved)
+                    && !empty.contains("gun"),"saved profile not accessible without held gun");
 
             var kits=room.snapshot(world,Set.of(id,other.getUUID()));
             h.assertTrue(kits.keySet().equals(Set.of(id)) && room.request(player,"clear","new")==null,
@@ -90,7 +104,8 @@ public final class FfaLoadoutsGameTest {
             player.getInventory().setItem(0,fitted);
             room.request(player,"preview","again");
             var cleared=room.request(player,"clear","again");
-            h.assertTrue(!cleared.contains("selected") && !room.equipped(id),"clear left a selected weapon");
+            h.assertTrue(!cleared.contains("selected") && !cleared.contains("selectedStats")
+                    && !room.equipped(id),"clear left a selected weapon");
             room.request(player,"preview","last");
             h.assertTrue(room.request(player,"equip","last").getBoolean("equipped"),"could not re-equip");
             h.assertTrue(catalog.remove("m4a1",true) && room.snapshot(world,Set.of(id)).isEmpty()

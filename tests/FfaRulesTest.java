@@ -16,6 +16,7 @@ public class FfaRulesTest {
         var f=new FfaRules(1200,4);
         var stats=new MatchStats();
         f.spawn(b);
+        assert f.generation(b)==1 && f.shieldLength(b)==40;
         assert f.shield(b)==40;
         f.fire(b);
         assert f.shield(b)==0;
@@ -29,15 +30,23 @@ public class FfaRulesTest {
         for(int i=0;i<4;i++) f.advance();
         assert f.gun(a,b,2,20)>0;
         assert !f.death(stats,b,a);
+        assert f.revenge(b,a) && f.streak(a)==1;
         f.spawn(b);
+        assert f.generation(b)==2 && f.shieldLength(b)==50;
         assert f.shield(b)==50;
         assert !f.death(stats,b,a);
         assert f.death(stats,b,a);
+        assert f.streak(a)==3 && !f.revenge(a,b);
         assert !f.death(stats,a,a);
         assert stats.row(a).kills==3 && stats.row(a).deaths==1;
         assert !f.death(stats,b,a) && f.finished();
         assert !f.death(stats,b,a) && stats.row(a).kills==4;
         assert stats.row(b).deaths==4;
+        var assists=new MatchStats();
+        assists.hit(b,a,50);
+        assists.recovered(a);
+        assists.death(a,c);
+        assert assists.row(b).assists==0 && assists.row(b).damage==50;
 
         var timer=new FfaRules(2*FfaRules.ROTATE,30);
         timer.spawn(a);

@@ -9,7 +9,8 @@ final class FfaRules {
     private int now;
     private boolean finished;
     private static final class Life {
-        int shieldUntil,lastHit,streak,dryDeaths;
+        int shieldUntil,lastHit,streak,dryDeaths,generation,shieldLength;
+        UUID lastKiller;
     }
     private record Pair(UUID source,UUID target) {}
     private static final class Burst {
@@ -33,10 +34,17 @@ final class FfaRules {
         return !finished && now%ROTATE==0;
     }
     int shield(UUID id) {return Math.max(0,life(id).shieldUntil-now);}
+    int shieldLength(UUID id) {return life(id).shieldLength;}
+    int generation(UUID id) {return life(id).generation;}
+    int streak(UUID id) {return life(id).streak;}
+    boolean revenge(UUID killer,UUID victim) {return victim.equals(life(killer).lastKiller);}
+    int untilRotation() {return ROTATE-now%ROTATE;}
     void fire(UUID id) {life(id).shieldUntil=0;}
     void spawn(UUID id) {
         var l=life(id);
-        l.shieldUntil=now+40+Math.min(4,l.dryDeaths)*10;
+        l.generation++;
+        l.shieldLength=40+Math.min(4,l.dryDeaths)*10;
+        l.shieldUntil=now+l.shieldLength;
         l.lastHit=now;
         bursts.keySet().removeIf(pair->pair.target.equals(id) || pair.source.equals(id));
     }
@@ -59,11 +67,13 @@ final class FfaRules {
         if(finished) return false;
         if(victim.equals(killer)) killer=null;
         var dead=life(victim);
+        dead.lastKiller=killer;
         dead.streak=0;
         dead.dryDeaths++;
         stats.death(victim,killer);
         if(killer==null) return false;
         var winner=life(killer);
+        if(victim.equals(winner.lastKiller)) winner.lastKiller=null;
         winner.dryDeaths=0;
         finished=stats.row(killer).kills>=limit;
         return ++winner.streak%3==0;

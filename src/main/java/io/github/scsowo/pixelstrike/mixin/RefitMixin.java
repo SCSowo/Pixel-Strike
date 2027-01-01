@@ -9,6 +9,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 // Check on the queued server task, where the roster and inventory are safe to read.
 @Pseudo
 @Mixin(targets={"com.tacz.guns.network.message.ClientMessageRefitGun",
+        "com.tacz.guns.network.message.ClientMessageInstallVirtualAttachment",
         "com.tacz.guns.network.message.ClientMessageUnloadAttachment"},remap=false)
 abstract class RefitMixin {
     @Inject(method="lambda$handle$0",at=@At("HEAD"),cancellable=true,require=0)

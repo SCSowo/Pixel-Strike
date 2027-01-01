@@ -29,6 +29,10 @@ public final class FfaCalibrationGameTest {
             var silenced=FfaCalibration.analyze(fitted);
             h.assertTrue(silenced!=null && silenced.rpm()<rifle.rpm() && silenced.raw(35)==rifle.raw(10),
                     "Attachment RPM and first range cutoff were not applied");
+            // Phantom S1 changes RPM by -5% or -10% depending on the TaCZ version.
+            for(int distance:new int[]{10,25,45})
+                h.assertTrue(Math.ceil(100/silenced.body(distance))==Math.ceil(100/rifle.body(distance)),
+                        "Small attachment rate change crossed a hit-count threshold");
             h.assertTrue(ItemStack.matches(fitted,copy) && FfaCalibration.analyze(base).rpm()==rifle.rpm(),
                     "Attachment preview leaked into the base profile");
             var shotgun=FfaCalibration.analyze(gun("m870",false));

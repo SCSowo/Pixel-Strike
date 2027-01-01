@@ -12,6 +12,8 @@
     "BodyHitMixin",
     "CapacityMixin",
     "RefitMixin",
+    "RefitOptionsMixin",
+    "UnloadGunMixin",
     "LegacyGunPackMixin",
     "ReserveMixin",
     "KillIconMixin",

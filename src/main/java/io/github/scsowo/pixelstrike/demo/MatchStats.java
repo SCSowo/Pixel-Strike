@@ -44,6 +44,7 @@ public final class MatchStats {
         roundDamage.merge(source,(double)amount,Double::sum);
         helpers.computeIfAbsent(victim,k -> new LinkedHashMap<>()).merge(source,(double)amount,Double::sum);
     }
+    void recovered(UUID victim) {helpers.remove(victim);}
     public void death(UUID victim,UUID killer) {
         row(victim).deaths++;
         var contributors=helpers.remove(victim);

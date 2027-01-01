@@ -74,19 +74,31 @@ final class FfaLoadouts {
             default -> {return null;}
         }
         previews.put(id,new Preview(token,kit));
-        if(equipped(id)) n.put("selected",selected.get(id).template.save(new CompoundTag()));
-        n.putBoolean("equipped",same(selected.get(id),kit));
+        var current=selected.get(id);
+        boolean equipped=same(current,kit);
+        if(current!=null) {
+            n.put("selected",current.template.save(new CompoundTag()));
+            if(!equipped) {
+                var stats=new CompoundTag();
+                writeStats(stats,current.stats);
+                n.put("selectedStats",stats);
+            }
+        }
+        n.putBoolean("equipped",equipped);
         if(kit==null) n.putBoolean("noGun",!RoundLoot.gun(held));
         else {
             n.put("gun",kit.template.save(new CompoundTag()));
-            n.putInt("rpm",kit.stats.rpm());
-            n.putInt("pellets",kit.stats.pellets());
-            for(int d:new int[]{10,25,45}) {
-                n.putFloat("raw"+d,kit.stats.raw(d));
-                n.putFloat("body"+d,kit.stats.body(d));
-                n.putFloat("head"+d,kit.stats.head(d));
-            }
+            writeStats(n,kit.stats);
         }
         return n;
+    }
+    private static void writeStats(CompoundTag n,FfaCalibration stats) {
+        n.putInt("rpm",stats.rpm());
+        n.putInt("pellets",stats.pellets());
+        for(int d:new int[]{10,25,45}) {
+            n.putFloat("raw"+d,stats.raw(d));
+            n.putFloat("body"+d,stats.body(d));
+            n.putFloat("head"+d,stats.head(d));
+        }
     }
 }

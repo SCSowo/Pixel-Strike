@@ -1611,6 +1611,7 @@ public final class Guards {
         // Give the front player room on a ladder or in a doorway. A player never has
         // to yield to a bot. A bounded wait still allows the usual stuck recovery.
         boolean yieldToMate(Vec3 next,boolean ladder) {
+            if(RoundDemo.ffa()) return false;
             if(RoundUtility.burning(position()) || task.equals("escape") || task.equals("evade-fire")) return false;
             var course=next.subtract(position());
             for(var mate:state().live.values()) {

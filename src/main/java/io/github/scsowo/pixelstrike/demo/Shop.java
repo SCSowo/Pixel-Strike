@@ -100,6 +100,7 @@ public final class Shop {
     static final class FfaPool {
         private final List<String> keys=new ArrayList<>();
         private Product current;
+        private Product queued;
         private int next;
         FfaPool() {
             Set<String> ids=new LinkedHashSet<>();
@@ -120,6 +121,10 @@ public final class Shop {
             rotate();
         }
         void rotate() {
+            current=queued==null?draw():queued;
+            queued=draw();
+        }
+        private Product draw() {
             while(!keys.isEmpty()) {
                 if(next>=keys.size()) next=0;
                 var key=keys.get(next);
@@ -127,14 +132,14 @@ public final class Shop {
                 var product=state().presets.get(key);
                 if(product==null) product=resolve(null,key,1,"");
                 if(product!=null && !product.item.isEmpty() && MatchSupply.supply(product.item.getTag())!=null) {
-                    current=product;
                     next++;
-                    return;
+                    return product;
                 }
                 keys.remove(next);
             }
-            current=null;
+            return null;
         }
+        ItemStack upcoming() {return queued==null || queued.key.equals(current.key)?ItemStack.EMPTY:queued.item;}
         ItemStack weapon() {return current==null?knife():issue(current);}
         ItemStack knife() {
             var item=RoundLoot.startingKnife();

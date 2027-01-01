@@ -387,6 +387,7 @@ public final class RoundDemo {
         var roomState=state();
         exitWatch(p);
         if (ffa() || !participant(p) || roomState.clock.finished()) {
+            if(ffa() && participant(p)) roomState.ffa.disconnect(p);
             RoundLoot.disconnect(p);
             withdraw(p);
             leave(p);
@@ -529,8 +530,7 @@ public final class RoundDemo {
         info.putInt("timerTicks",planted?DemoC4.ticksLeft():roomState.clock.remaining);
         info.putInt("timerTotal",ffa()?roomState.ffa.rules.duration:timerTotal(planted));
         if(ffa()) {
-            info.putInt("ffaLimit",roomState.ffa.rules.limit);
-            if(enrolled(viewer)) info.putInt("ffaShield",roomState.ffa.rules.shield(viewer.getUUID()));
+            roomState.ffa.board(info,viewer);
             return info;
         }
         if(DemoC4.isActive() && (paused() || !enrolled(viewer))) info.putFloat("fuseFraction",(float)DemoC4.ticksLeft()/DemoC4.totalTicks());
@@ -853,7 +853,12 @@ public final class RoundDemo {
         FfaMatch match=null;
         if(rules!=null) {
             match=new FfaMatch(rules);
-            if(roomState.solo || roster.size()<2 || !match.prepare(world,roster.keySet())) return "spawn_short";
+            if(roomState.solo || roster.size()<2) return "spawn_short";
+            if(!match.prepare(world,roster.keySet())) {
+                admin.sendSystemMessage(Component.translatableWithFallback("pixelstrike.ffa.capacity",
+                        "地图安全出生位不足，建议最多 %s 人，当前 %s 人",match.capacity(),roster.size()));
+                return "spawn_short";
+            }
         } else if(fixed) {
             // Check both rosters before touching inventories, scores or game modes.
             var first=roomState.available.draw(world,roomState.arena,roster,false);
@@ -1207,11 +1212,21 @@ public final class RoundDemo {
     }
 
     static void sendFrag(UUID killer,UUID victim,String weapon) {
+        sendFrag(killer,victim,weapon,false,0);
+    }
+    static void sendFrag(UUID killer,UUID victim,String weapon,boolean revenge,int ended) {
         var roomState=state();
         Guards.wonDuel(killer);
         var tag=new CompoundTag();
         tag.putString("overlay","frag");
         tag.putUUID("victimId",victim);
+        if(ffa()) {
+            tag.putUUID("killerId",killer);
+            tag.putInt("ffaDeath",roomState.stats.row(victim).deaths);
+            tag.putInt("ffaStreak",roomState.ffa.rules.streak(killer));
+            if(revenge) tag.putBoolean("ffaRevenge",true);
+            if(ended>=3) tag.putInt("ffaEnded",ended);
+        }
         tag.putString("killer",roomState.names.getOrDefault(killer,"AI"));
         tag.putString("victim",roomState.names.getOrDefault(victim,"AI"));
         tag.putBoolean("attack",Boolean.TRUE.equals(roomState.teams.get(killer)));

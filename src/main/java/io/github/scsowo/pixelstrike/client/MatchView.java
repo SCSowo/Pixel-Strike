@@ -66,7 +66,9 @@ public final class MatchView {
             pendingAce=tag.getUUID("player");
         }
         else if(tag.getString("overlay").equals("frag")) {
-            if(tag.hasUUID("victimId")) {
+            if(tag.contains("ffaDeath") && tag.hasUUID("victimId")) {
+                if(!FfaHud.frag(tag,now)) return;
+            } else if(tag.hasUUID("victimId")) {
                 recentVictims.values().removeIf(t->now-t>1500);
                 if(recentVictims.putIfAbsent(tag.getUUID("victimId"),now)!=null) return;
             }
@@ -238,7 +240,7 @@ public final class MatchView {
         int width=(int)(g.guiWidth()/scale);
         int right=width-6,limit=Math.min(105,(width/2-48)/2);
         boolean ffa=ffaInfo()!=null;
-        int y=ffa?36:broadcast?6:width<600?36:6;
+        int y=ffa?(width<800?52:36):broadcast?6:width<600?36:6;
         if(!broadcast && playerHeader()) {
             float scaleHud=BoardLayout.playerScale(width,g.guiHeight());
             var vote=ShopScreen.ballot();
@@ -272,7 +274,7 @@ public final class MatchView {
         board=next.rows().isEmpty() ? null : next;
         roster.clear();
         for(var row:next.rows()) roster.put(row.id(),row);
-        if(board==null) {tv=null;feed.clear();recentVictims.clear();}
+        if(board==null) {tv=null;feed.clear();recentVictims.clear();FfaHud.clear();}
         if(board==null || !board.result()) {
             pendingAce=null;
             var mc=Minecraft.getInstance();
@@ -318,6 +320,8 @@ public final class MatchView {
         var outline=outline(target);
         if(outline==MatchOutline.VANILLA) return;
         e.setResult(net.minecraftforge.eventbus.api.Event.Result.DENY);
+        if(outline==MatchOutline.HIDDEN && ffaInfo()!=null)
+            FfaHud.marker(e,target,ffaInfo(),world.getGameTime()-received);
         if(outline!=MatchOutline.HIDDEN && Minecraft.renderNames())
             TeamLabels.collect(e,target,roster.get(target.getUUID()).name(),outline.rgb);
     }
@@ -468,10 +472,7 @@ public final class MatchView {
         g.drawString(font,font.plainSubstrByWidth(leader.name(),76),-101,9,WHITE,false);
         g.drawCenteredString(font,board.result()?"#1  "+leader.kills():ObjectiveTime.display(board.seconds()),0,9,WHITE);
         if(self!=null) g.drawString(font,text("kills").getString()+"  "+self.kills()+" / "+limit,80,9,WHITE,false);
-        if(!full && info.getInt("ffaShield")>0) {
-            int left=Math.max(0,info.getInt("ffaShield")-(int)(world.getGameTime()-received));
-            g.fill(-162,23,-162+324*left/80,26,CT);
-        }
+        if(!full) FfaHud.status(g,mc,info,world.getGameTime()-received);
         if(full) {
             int[] x={10,50,90,134};
             for(int j=0;j<x.length;j++) g.drawCenteredString(font,text(labels[j+1]),x[j],31,MUTED);
