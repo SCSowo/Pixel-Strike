@@ -405,12 +405,21 @@ public final class Rooms {
         if(!RoundDemo.running() && !r.practice) r.sync(p.serverLevel().getServer());
         n.putInt("roomId",r.id);
         n.putString("modeId",r.mode.id());
+        n.putBoolean("watching",watching(p));
+        n.putBoolean("participant",RoundDemo.participant(p));
+        n.putBoolean("roomActions",true);
         var directory=new net.minecraft.nbt.ListTag();
         for(var other:rooms.values()) try(var binding=new Binding(other.scope)) {
             var row=new CompoundTag();
             row.putInt("id",other.id);
             row.putString("modeId",other.mode.id());
             row.putString("phase",other.phase());
+            row.putBoolean("full",other.users.size()>=other.mode.capacity());
+            row.putBoolean("practice",other.practice);
+            if(other.owner!=null) {
+                var host=p.serverLevel().getServer().getPlayerList().getPlayer(other.owner);
+                if(host!=null) row.putString("ownerName",host.getGameProfile().getName());
+            }
             row.putInt("count",RoundDemo.count(true)+RoundDemo.count(false));
             String selected=other.flow.preset();
             row.putString("preset",selected==null?other.mode.currentPreset():selected);
@@ -459,15 +468,19 @@ public final class Rooms {
                 || dest.practice || dest.flow.locked()
                 || dest.target!=null || dest.users.size()>=dest.mode.capacity()) return false;
         try(var binding=new Binding(dest.scope)) {if(RoundDemo.running()) return false;}
-        RoundDemo.withdraw(p);
-        MatchMovement.disconnect(p);
-        remove(p.getUUID());
+        detach(p);
         if(dest!=lobby) {
             members.put(p.getUUID(),dest);
             dest.users.add(p.getUUID());
             if(dest.owner==null) dest.owner=p.getUUID();
         }
         return true;
+    }
+
+    private void detach(ServerPlayer p) {
+        RoundDemo.withdraw(p);
+        MatchMovement.disconnect(p);
+        remove(p.getUUID());
     }
 
     public static boolean action(ServerPlayer p,String action,int value) {
@@ -500,9 +513,13 @@ public final class Rooms {
                         home(p);
                         return !watching(p);
                     }
-                    if(r!=lobby) return r.switchRoom(p,lobby);
                     if(locked() || RoundDemo.running()) return false;
-                    RoundDemo.withdraw(p);
+                    if(r==lobby) RoundDemo.withdraw(p);
+                    else {
+                        // Leaving restores the default, unseated membership even when #1 is playing.
+                        if(p.serverLevel()!=p.serverLevel().getServer().overworld()) return false;
+                        r.detach(p);
+                    }
                     return true;
                 }
                 case "ready","unready" -> {return r.ready(p,action.equals("ready"));}

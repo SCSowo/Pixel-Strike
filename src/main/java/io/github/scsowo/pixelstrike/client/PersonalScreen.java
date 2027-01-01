@@ -1,6 +1,7 @@
 package io.github.scsowo.pixelstrike.client;
 
 import io.github.scsowo.pixelstrike.network.*;
+import io.github.scsowo.pixelstrike.client.RoomPage.Tab;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.nbt.*;
@@ -58,6 +59,11 @@ final class PersonalScreen extends Screen {
     void roomUpdate(CompoundTag n) {
         if(locker!=null) locker.music(n);
     }
+    boolean available(ArenaScreen room) {
+        if(history!=null) return room.tabs().contains(Tab.HISTORY);
+        if(locker!=null) return room.tabs().contains(Tab.LOCKER);
+        return !room.n.getBoolean("active");
+    }
     static void load(int code,String key) {
         PixelStrikeNetwork.CHANNEL.sendToServer(new ArenaPackets.Request("loadout",code,key));
     }
@@ -106,11 +112,10 @@ final class PersonalScreen extends Screen {
         if(history!=null || locker!=null) {
             double rx=localX(x),ry=localY(y);
             if(button==0 && parent instanceof ArenaScreen room && !(history!=null && history.detail())) {
-                int tab=RoomChrome.hit(rx,ry,false,true);
-                if(tab>=0) {
-                    if(tab==0) minecraft.setScreen(room);
-                    else if(tab==3) ArenaScreen.preferences(room,locker!=null?1:2);
-                    else if(tab!=(locker!=null?1:2)) room.navigate(tab);
+                var tab=RoomChrome.hit(rx,ry,room);
+                if(tab!=null) {
+                    var current=locker!=null?Tab.LOCKER:Tab.HISTORY;
+                    if(tab!=current) room.navigate(tab,current);
                     return true;
                 }
             }
@@ -149,7 +154,7 @@ final class PersonalScreen extends Screen {
             pose.scale(s,s,1);
             int x=(int)Math.floor(localX(mx)),y=(int)Math.floor(localY(my));
             if(history!=null && history.detail()) RoomChrome.background(g);
-            else RoomChrome.draw(g,x,y,locker!=null?1:2,false,parent instanceof ArenaScreen);
+            else RoomChrome.draw(g,x,y,locker!=null?Tab.LOCKER:Tab.HISTORY,parent instanceof ArenaScreen room?room:null);
             if(locker!=null) locker.draw(g,x,y);
             else history.draw(g,x,y);
             pose.popPose();

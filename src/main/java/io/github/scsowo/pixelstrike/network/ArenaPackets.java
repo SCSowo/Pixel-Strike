@@ -160,6 +160,10 @@ public final class ArenaPackets {
         return open(p,msg,showSpawns,false);
     }
     private static int open(ServerPlayer p,String msg,boolean showSpawns,boolean showProfiles) {
+        send(p,new Menu(menu(p,msg,showSpawns,showProfiles)));
+        return 1;
+    }
+    private static CompoundTag menu(ServerPlayer p,String msg,boolean showSpawns,boolean showProfiles) {
         Arena a=Arena.get(p.serverLevel());
         var n=a.current().copy();
         n.remove("corner");
@@ -171,7 +175,7 @@ public final class ArenaPackets {
         if(editSpawns(p,a)) n.putBoolean("editSpawns",true);
         if(showSpawns && n.getBoolean("editSpawns")) n.put(SpawnPoints.KEY,n.getCompound(SpawnPoints.KEY));
         else n.remove(SpawnPoints.KEY);
-        n.putBoolean("records",!RoundDemo.running());
+        n.putBoolean("records",!RoundDemo.participant(p) && !Rooms.watching(p));
         n.putBoolean("roomStock",true);
         n.putBoolean("casual",RoundDemo.casual());
         n.putString("serverBuild",io.github.scsowo.pixelstrike.PixelStrike.BUILD);
@@ -242,14 +246,19 @@ public final class ArenaPackets {
         }
         n.put("benchIds",viewers);
         n.put("bench",waiting);
-        send(p,new Menu(n));
-        return 1;
+        return n;
     }
     private static void handle(ServerPlayer p,Request m) {
         if (p.isRemoved()) return;
         if(Set.of("ready","unready","create","join","roomLeave","roomWatch").contains(m.action)) {
-            Rooms.action(p,m.action.equals("roomLeave")?"leave":m.action.equals("roomWatch")?"watch":m.action,m.slot);
-            Rooms.run(p,()->open(p,"poll"));
+            boolean ok=Rooms.action(p,m.action.equals("roomLeave")?"leave":m.action.equals("roomWatch")?"watch":m.action,m.slot);
+            // Joining or watching can change the scope. Reply from the destination, never the old room.
+            Rooms.run(p,()->{
+                var reply=menu(p,"poll",false,false);
+                reply.putString("roomAction",m.action);
+                reply.putBoolean("roomSuccess",ok);
+                send(p,new Menu(reply));
+            });
             return;
         }
         if(m.action.equals("hostStart")) {
@@ -292,6 +301,20 @@ public final class ArenaPackets {
             open(p,"poll");
             return;
         }
+        // A public room in play must not lock the server-wide archive for everyone in the lobby.
+        if(Set.of("records","roomRecords","historyPage").contains(m.action)) {
+            if(RoundDemo.participant(p) || Rooms.watching(p)) return;
+            var tag=new CompoundTag();
+            tag.putString("msg","records");
+            var archive=ServerMatches.get(p.serverLevel().getServer());
+            if(!m.action.equals("records") || !"rank".equals(m.value))
+                archive.page(tag,m.action.equals("historyPage")?m.slot:0,p.getUUID());
+            if(!m.action.equals("historyPage"))
+                archive.rankings(tag,m.action.equals("records")?m.slot:0,p.getUUID());
+            tag.putBoolean("last",m.value.equals("last"));
+            send(p,new Menu(tag));
+            return;
+        }
         if(Rooms.locked() && !RoundDemo.running()) return;
         if (RoundDemo.running()) {
             if (m.action.equals("stop")) {
@@ -317,17 +340,6 @@ public final class ArenaPackets {
                 Shop.roomStock(p,m.action,m.slot,m.value);return;
             }
             case "knives","knifeAdd","knifeRemove" -> { KnifeLoadout.request(p,m.action,m.slot,m.value); return; }
-            case "records","roomRecords","historyPage" -> {
-                var tag=new CompoundTag();
-                tag.putString("msg","records");
-                var archive=ServerMatches.get(p.serverLevel().getServer());
-                if(!m.action.equals("records") || !"rank".equals(m.value))
-                    archive.page(tag,m.action.equals("historyPage")?m.slot:0,p.getUUID());
-                if(!m.action.equals("historyPage"))
-                    archive.rankings(tag,m.action.equals("records")?m.slot:0,p.getUUID());
-                tag.putBoolean("last",m.value.equals("last"));
-                send(p,new Menu(tag)); return;
-            }
             case "seat" -> {
                 if(!RoundDemo.move(p,m.slot)) {open(p,"refresh");return;}
                 MusicKit.team(p); open(p,""); return;

@@ -127,6 +127,17 @@ public final class RoomInstanceGameTest {
                 Rooms.describe(first,menu,maps);
                 h.assertTrue(menu.getBoolean("canStart") && menu.getList("presets",10).size()==3 && menu.getUUID("ownerId").equals(first.getUUID())
                         && menu.getList("maps",10).stream().anyMatch(t->((CompoundTag)t).getInt("slot")==9001),"public host menu");
+                h.assertTrue(menu.getBoolean("roomActions") && !menu.getBoolean("participant") && !menu.getBoolean("watching")
+                        && menu.getList("rooms",10).stream().anyMatch(t->((CompoundTag)t).getInt("id")==1
+                        && "Ruby".equals(((CompoundTag)t).getString("ownerName"))),"directory host and lobby status");
+                var guest=guests.get(2);
+                h.assertTrue(Rooms.action(first,"start:competitive",9001) && Rooms.locked(),"public copy lock");
+                h.assertFalse(Rooms.action(first,"leave",0),"seated host left a locked room");
+                h.assertTrue(Rooms.action(guest,"create",0) && Rooms.roomId(guest)!=1,"public bystander cannot create");
+                h.assertFalse(Rooms.action(guest,"join",1),"joined a locked room");
+                h.assertTrue(Rooms.action(guest,"leave",0) && Rooms.roomId(guest)==1 && "-".equals(RoundDemo.team(guest)),
+                        "returning to the directory must not require a free public room");
+                h.assertTrue(Rooms.action(first,"unready",0) && !Rooms.locked(),"cancel public copy");
                 h.assertTrue(Rooms.action(first,"leave",0),"public host leave");
                 var next=new CompoundTag();
                 Rooms.describe(second,next,maps);
@@ -177,6 +188,10 @@ public final class RoomInstanceGameTest {
                         h.assertTrue(RoundDemo.casual()==(i<2) && RoundDemo.limit(true)==(i<2?10:5),"preset leaked");
                         h.assertTrue(Rooms.instance(p.serverLevel()) && p.serverLevel()==guests.get(i/2*2).serverLevel()
                             && RoundDemo.participant(p),"missing participant "+i+" "+Rooms.current().flow.phase());
+                        var menu=new CompoundTag();
+                        Rooms.describe(p,menu,maps);
+                        h.assertTrue(menu.getBoolean("participant") && !menu.getBoolean("watching")
+                                && "PLAYING".equals(menu.getString("roomPhase")),"participant menu "+i);
                     }
                 }
                 h.assertTrue(guests.get(0).serverLevel()!=guests.get(2).serverLevel(),"shared lease");
@@ -188,8 +203,10 @@ public final class RoomInstanceGameTest {
                     h.assertTrue(!RoundLoot.carries(solo) && !RoundDemo.shopAccess(solo).inZone(),"FFA equipment");
                     var hit=solo.damageSources().playerAttack(solo);
                     s.ffa.rules.spawn(rival.getUUID());
+                    // FFA caps damage per burst. Exercise lethal hits with a wounded target.
+                    rival.setHealth(1);
                     rival.hurt(hit,100);
-                    h.assertTrue(!RoundDemo.eliminated(rival),"spawn protection");
+                    h.assertTrue(!RoundDemo.eliminated(rival) && rival.getHealth()==1,"spawn protection");
                     FfaMatch.fire(rival);
                     boolean hitAccepted=rival.hurt(hit,100);
                     h.assertTrue(RoundDemo.eliminated(rival) && rival.isAlive(),"virtual death, hit="+hitAccepted
@@ -204,6 +221,7 @@ public final class RoomInstanceGameTest {
                     h.assertTrue(guard!=null && guard.canHit(botHost),"same-side FFA bot");
                     h.assertTrue(guard.getMainHandItem().is(botHost.getMainHandItem().getItem()),"identical weapon");
                     FfaMatch.fire(guard);
+                    guard.setHealth(1);
                     guard.hurt(botHost.damageSources().playerAttack(botHost),100);
                     h.assertTrue(RoundDemo.state().stats.row(botHost.getUUID()).kills==1,"FFA bot death");
                 }
@@ -212,8 +230,14 @@ public final class RoomInstanceGameTest {
                 try {
                     h.assertTrue(Rooms.action(viewer,"watch",Rooms.roomId(guests.get(0))) && viewer.isSpectator()
                             && viewer.serverLevel()==guests.get(0).serverLevel(),"watch wrong instance");
+                    try(var binding=Rooms.bind(viewer)) {
+                        var menu=new CompoundTag();
+                        Rooms.describe(viewer,menu,maps);
+                        h.assertTrue(menu.getBoolean("watching") && !menu.getBoolean("participant")
+                                && menu.getInt("roomId")==Rooms.roomId(guests.get(0)),"spectator menu");
+                    }
                     h.assertTrue(Rooms.action(viewer,"leave",0) && viewer.serverLevel()==w
-                            && !viewer.isSpectator(),"watch return");
+                            && !viewer.isSpectator() && !Rooms.watching(viewer) && Rooms.roomId(viewer)==1,"watch return");
                 } finally {
                     Rooms.logout(viewer);
                     viewer.serverLevel().players().remove(viewer);
@@ -240,6 +264,7 @@ public final class RoomInstanceGameTest {
             try(var binding=Rooms.bind(solo)) {
                 h.assertTrue(!RoundDemo.eliminated(rival) && rival.getHealth()==rival.getMaxHealth(),"FFA respawn");
                 FfaMatch.fire(rival);
+                rival.setHealth(1);
                 rival.hurt(solo.damageSources().playerAttack(solo),100);
                 h.assertTrue(RoundDemo.resultPhase() && RoundDemo.state().stats.row(solo.getUUID()).kills==2,"FFA kill limit");
             } catch(Throwable e) {cleanup.run();throw e;}

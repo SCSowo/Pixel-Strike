@@ -1,6 +1,7 @@
 package io.github.scsowo.pixelstrike.client;
 
 import io.github.scsowo.pixelstrike.demo.SpawnPoints;
+import io.github.scsowo.pixelstrike.client.RoomPage.Tab;
 import io.github.scsowo.pixelstrike.network.*;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -20,7 +21,10 @@ public class ArenaScreen extends MenuPage {
         super(title);
         n=tag;
         slot=n.getInt("slot");
+        page=RoomPage.entry(n);
+        returnTab=page==RoomPage.HOME?Tab.HOME:Tab.BATTLE;
         lobby=new RoomLobby(this);
+        home=new RoomHome(this);
     }
     public static void open(CompoundTag n) {
         var mc=Minecraft.getInstance();
@@ -79,7 +83,13 @@ public class ArenaScreen extends MenuPage {
             if(!managing && "startPool".equals(group)) return;
             if(mc.screen instanceof PersonalScreen visible && visible.accept(n)) return;
             if(current instanceof PersonalScreen child) current=child.parent;
-            if(current instanceof ArenaScreen room) mc.setScreen(new PersonalScreen(n,room));
+            if(current instanceof ArenaScreen room) {
+                // Delayed archive and locker responses must not cross the lobby / room boundary.
+                if(room.homePending() || room.page==RoomPage.MAP) return;
+                if("records".equals(n.getString("msg")) && !room.acceptTab(Tab.HISTORY)) return;
+                if("roomStock".equals(group) && !room.acceptTab(Tab.LOCKER)) return;
+                mc.setScreen(new PersonalScreen(n,room));
+            }
             return;
         }
         if("mapRadar".equals(n.getString("msg"))) {
@@ -117,10 +127,15 @@ public class ArenaScreen extends MenuPage {
         if("poll".equals(n.getString("msg"))) {
             SpawnPanel.poll(n);
             boolean lost=manager!=null && !n.getBoolean("op");
-            boolean playing=n.getBoolean("active") && ShopScreen.enrolled();
+            boolean playing=n.getBoolean("participant") || n.getBoolean("active") && ShopScreen.enrolled();
+            if(mc.screen instanceof ArenaScreen a && a.homePending() && a.finishHomeAction(n)) return;
+            if(mc.screen instanceof MapScreen picker && !picker.refresh(n)) {
+                if(playing) mc.setScreen(null);
+                else returnFromMap(n,picker.parent);
+                return;
+            }
             if(lost || (mc.screen instanceof ArenaScreen && manager==null && n.getBoolean("op"))
-                    || (manager!=null && n.getBoolean("active") && (manager.page.managing() || mc.screen instanceof BotNameScreen || mc.screen instanceof PersonalScreen))
-                    || (mc.screen instanceof MapScreen picker && !picker.refresh(n))
+                    || (manager!=null && n.getBoolean("active") && (manager.page.managing() || mc.screen instanceof BotNameScreen))
                     || (mc.screen instanceof BotNameScreen editor && !editor.valid(n))
                     || (manager!=null && manager.points!=null && !manager.points.valid(n))
                     || (manager!=null && manager.page.managing() && manager.slot!=n.getInt("slot"))) {
@@ -132,19 +147,20 @@ public class ArenaScreen extends MenuPage {
                     || mc.screen instanceof GunEditor editor && editor.parent instanceof GunAdminScreen)) {
                 manager.update(n);
             } else if(mc.screen instanceof PersonalScreen child && child.parent instanceof ArenaScreen parent) {
-                if(n.getBoolean("active") || parent.n.getBoolean("op")!=n.getBoolean("op")) {
+                if(playing || parent.n.getBoolean("op")!=n.getBoolean("op")) {
                     n.putString("msg","");
                     mc.setScreen(playing?null:next(n,null));
                 } else {
                     parent.update(n);
-                    child.roomUpdate(n);
+                    if(!child.available(parent)) mc.setScreen(parent);
+                    else child.roomUpdate(n);
                 }
             } else if(mc.screen instanceof BotProfileScreen profiles) {
                 profiles.poll(n);
             } else if(mc.screen instanceof ManagementScreen a && a.page==RoomPage.MAP) {
                 a.refresh(n);
             } else if(mc.screen instanceof ArenaScreen a) {
-                if(!a.n.getBoolean("active") && n.getBoolean("active") && ShopScreen.enrolled()) {
+                if(!a.n.getBoolean("active") && playing) {
                     mc.setScreen(null); return;
                 }
                 a.update(n);
@@ -154,8 +170,11 @@ public class ArenaScreen extends MenuPage {
         if ("close".equals(n.getString("msg"))) {
             if(mc.screen instanceof ArenaScreen || mc.screen instanceof MapScreen || mc.screen instanceof ShopScreen || manager!=null) mc.setScreen(null);
         } else if(mc.level!=null) {
-            if(mc.screen instanceof MapScreen picker && picker.refresh(n)) return;
-            if(mc.screen instanceof ArenaScreen a && a.page==RoomPage.ROOM
+            if(mc.screen instanceof MapScreen picker) {
+                if(!picker.refresh(n)) returnFromMap(n,picker.parent);
+                return;
+            }
+            if(mc.screen instanceof ArenaScreen a && (a.page==RoomPage.ROOM || a.page==RoomPage.HOME)
                     && a.n.getBoolean("op")==n.getBoolean("op") && a.n.getBoolean("active")==n.getBoolean("active")) {
                 a.update(n);
                 return;
@@ -179,9 +198,73 @@ public class ArenaScreen extends MenuPage {
         PixelStrikeNetwork.CHANNEL.sendToServer(new ArenaPackets.Request(action,slot,value));
     }
     boolean edit() { return this instanceof ManagementScreen && RoomPage.settings(n)==RoomPage.ADMIN; }
-    RoomPage page=RoomPage.ROOM;
+    RoomPage page;
     private final RoomLobby lobby;
-    private int age,returnTab;
+    private final RoomHome home;
+    private Tab returnTab,openingTab;
+    private int age,pendingUntil;
+    private String pendingAction;
+    private int pendingRoom;
+    private Component homeError;
+
+    java.util.List<Tab> tabs() {
+        boolean directory=page==RoomPage.HOME || (page.settingsHome() && (returnTab==Tab.HOME || returnTab==Tab.HISTORY));
+        return RoomPage.tabs(n,directory);
+    }
+
+    Component homeError() {return homeError;}
+    private boolean acceptTab(Tab tab) {
+        if(!tabs().contains(tab) || RoomPage.directory(n) && openingTab!=tab) return false;
+        openingTab=null;
+        return true;
+    }
+    boolean homePending() {return pendingAction!=null;}
+    void homeAction(String action,int id) {
+        if(homePending() || !RoomPage.directory(n)) return;
+        openingTab=null;
+        homeError=null;
+        if("enter".equals(action)) {
+            if(id==n.getInt("roomId")) showPage(RoomPage.ROOM);
+            return;
+        }
+        pendingAction=action;
+        pendingRoom=id;
+        pendingUntil=age+100;
+        PersonalScreen.request(action,id,"");
+    }
+
+    // Ordinary one-second polls can arrive before the server processes a click.
+    private boolean finishHomeAction(CompoundTag data) {
+        boolean success;
+        if(pendingAction.equals(data.getString("roomAction"))) {
+            success=data.getBoolean("roomSuccess");
+            if(success && ("join".equals(pendingAction) || "roomWatch".equals(pendingAction))
+                    && data.getInt("roomId")!=pendingRoom) return false;
+        }
+        else {
+            if(data.getBoolean("roomActions")) return false;
+            // Earlier multi-room servers acknowledge with only the new snapshot.
+            int id=data.getInt("roomId");
+            success=switch(pendingAction) {
+                case "create" -> id!=n.getInt("roomId") && data.getBoolean("roomOwner");
+                case "join" -> id==pendingRoom;
+                case "roomLeave" -> id==1 && !data.contains("seat") && !data.getBoolean("watching");
+                case "roomWatch" -> id==pendingRoom && data.getBoolean("active");
+                default -> false;
+            };
+            if(!success) return false;
+        }
+        var action=pendingAction;
+        pendingAction=null;
+        update(data);
+        if(!success) {
+            homeError=RoomChrome.text("roomRejected","操作未完成，请检查房间状态后重试");
+            return true;
+        }
+        if("roomWatch".equals(action)) minecraft.setScreen(null);
+        else showPage("roomLeave".equals(action)?RoomPage.HOME:RoomPage.ROOM);
+        return true;
+    }
 
     final void restoreNavigation(ArenaScreen from) {
         returnTab=from.returnTab;
@@ -190,11 +273,14 @@ public class ArenaScreen extends MenuPage {
     void update(CompoundTag data) {
         if("poll".equals(data.getString("msg"))) data.putString("msg",n.getString("msg"));
         var refreshed=page.refresh(data);
+        boolean changedRoom=n.getInt("roomId")!=data.getInt("roomId");
+        if(changedRoom || n.getBoolean("watching") && !data.getBoolean("watching")) refreshed=RoomPage.entry(data);
         boolean rebuild=refreshed!=page || page==RoomPage.ADMIN && (RoomPage.movement(data)!=RoomPage.movement(n)
                 || data.getBoolean("gunAdmin")!=n.getBoolean("gunAdmin"));
         n=data;
         slot=n.getInt("slot");
-        lobby.refresh();
+        if(changedRoom) lobby.reset();
+        else lobby.refresh();
         if(rebuild) showPage(refreshed);
     }
 
@@ -208,13 +294,6 @@ public class ArenaScreen extends MenuPage {
         }
     }
 
-    static void preferences(Screen parent,int tab) {
-        if(!(parent instanceof ArenaScreen room)) return;
-        room.returnTab=tab;
-        room.showPage(RoomPage.settings(room.n));
-        Minecraft.getInstance().setScreen(room);
-    }
-
     boolean casual() {return n.getInt("teamSize")==10;}
     int limit(int side) {
         String key=side==0?"tLimit":"ctLimit";
@@ -222,20 +301,32 @@ public class ArenaScreen extends MenuPage {
     }
     void showPage(RoomPage next) {
         page=next;
+        openingTab=null;
+        homeError=null;
         lobby.closeMenu();
         n.putString("msg","");
         rebuildWidgets();
     }
 
-    void navigate(int tab) {
-        if(tab==3 && page.settingsHome()) {onClose();return;}
-        if(page!=RoomPage.ROOM) showPage(RoomPage.ROOM);
-        returnTab=0;
-        if(tab==3) showPage(RoomPage.settings(n));
-        else if(tab==1 && !n.getBoolean("active")) {
+    void navigate(Tab tab,Tab from) {
+        if(homePending()) return;
+        if(tab==Tab.SETTINGS) {
+            if(page.settingsHome()) {onClose();return;}
+            returnTab=from;
+            showPage(RoomPage.settings(n));
+            if(minecraft.screen!=this) minecraft.setScreen(this);
+            return;
+        }
+        if(!tabs().contains(tab)) return;
+        boolean global=tab==Tab.HOME || (tab==Tab.HISTORY && RoomPage.directory(n));
+        var root=global?RoomPage.HOME:RoomPage.ROOM;
+        if(page!=root) showPage(root);
+        if(minecraft.screen!=this) minecraft.setScreen(this);
+        openingTab=tab;
+        if(tab==Tab.LOCKER) {
             if(n.getBoolean("roomStock")) PersonalScreen.stock();
             else PersonalScreen.load("CT".equals(n.getString("team"))?30:0,"");
-        } else if(tab==2 && !n.getBoolean("active")) {
+        } else if(tab==Tab.HISTORY) {
             if(n.getBoolean("records")) PersonalScreen.request("records",0,"");
             else if(MatchView.reviewable()) MatchView.review(this);
         }
@@ -244,6 +335,10 @@ public class ArenaScreen extends MenuPage {
 
     @Override public void tick() {
         if(minecraft.screen==this && page==RoomPage.ROOM) lobby.tick();
+        if(homePending() && age>=pendingUntil) {
+            pendingAction=null;
+            homeError=RoomChrome.text("roomTimeout","房间未响应，请刷新后重试");
+        }
         if(++age%20==0) {
             if(page==RoomPage.ROOM) n.putString("msg","");
             request("poll","");
@@ -257,9 +352,14 @@ public class ArenaScreen extends MenuPage {
     }
 
     @Override void renderPage(GuiGraphics g,int mx,int my,float partial) {
+        if(page==RoomPage.HOME) {
+            RoomChrome.draw(g,mx,my,Tab.HOME,this);
+            home.draw(g,mx,my);
+            return;
+        }
         if(page==RoomPage.ROOM) {lobby.draw(g,mx,my);return;}
         if(page.settingsHome()) {
-            RoomChrome.draw(g,mx,my,3,n.getBoolean("active"),true);
+            RoomChrome.draw(g,mx,my,Tab.SETTINGS,this);
             RoomSettings.headings(g,this);
         }
         super.renderPage(g,mx,my,partial);
@@ -268,14 +368,17 @@ public class ArenaScreen extends MenuPage {
     @Override public boolean mouseClicked(double x,double y,int button) {
         if(button==0 && page!=RoomPage.MAP) {
             double u=localX(x),v=localY(y);
+            if(homePending()) return true;
+            if(page==RoomPage.HOME && home.click(u,v)) return true;
             if(page==RoomPage.ROOM && lobby.click(u,v)) return true;
-            int tab=RoomChrome.hit(u,v,n.getBoolean("active"),RoomPage.settings(n)!=RoomPage.ROOM);
-            if(tab>=0) {navigate(tab);return true;}
+            var tab=RoomChrome.hit(u,v,this);
+            if(tab!=null) {navigate(tab,page==RoomPage.HOME?Tab.HOME:Tab.BATTLE);return true;}
         }
         return page!=RoomPage.ROOM && super.mouseClicked(x,y,button);
     }
 
     @Override public boolean mouseScrolled(double x,double y,double amount) {
+        if(page==RoomPage.HOME && home.scroll(localX(x),localY(y),amount)) return true;
         if(page==RoomPage.ROOM && lobby.scroll(localX(x),localY(y),amount)) return true;
         return super.mouseScrolled(x,y,amount);
     }
@@ -285,9 +388,11 @@ public class ArenaScreen extends MenuPage {
         if(Minecraft.getInstance().screen instanceof ArenaScreen room) room.onClose();
     }
     @Override public void onClose() {
+        if(page==RoomPage.HOME && home.cancelConfirm()) return;
         if(lobby.closeMenu()) return;
-        if(page.settingsHome()) navigate(returnTab);
-        else if(page!=RoomPage.ROOM) showPage(page.back());
+        if(page.settingsHome()) navigate(tabs().contains(returnTab)?returnTab:Tab.BATTLE,Tab.SETTINGS);
+        else if(page==RoomPage.MAP) showPage(page.back());
+        else if(page==RoomPage.ROOM && RoomPage.entry(n)==RoomPage.HOME && !homePending()) showPage(RoomPage.HOME);
         else super.onClose();
     }
     @Override public boolean isPauseScreen() {return false;}

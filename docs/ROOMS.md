@@ -1,6 +1,8 @@
 # 多房间与地图副本
 
-## 测试入口
+## 进入房间
+
+赛前按 F6 打开主页，点房间行即可进入、加入或观战，也可以新建房间。每页显示五个房间，滚轮或箭头翻页。「回主页」保留房间和座位。加入自建房或在公共房入座后，可从主页直接返回自己的房间。离房、退座或切换到其他房间前会再次确认。参赛和观战期间，F6 直达局内操作。
 
 默认进入 1 号公共房间，第一位入座的真人成为房主。自建房从 2 号起顺序分配编号，创建者担任房主。空房在下一次服务器更新时回收。公共房主退座后由仍在座的真人接任，自建房房主离房后按加入顺序交接。房间、座位和准备状态只保留到服务器停服。
 
@@ -44,7 +46,9 @@
 
 ## UI 对接
 
-保持通道协议 16。Menu 中的 rooms 是房间摘要列表，包含 id、modeId、phase、count、capacity、preset、casual、map。当前房间通过 preset 标明当前或已提交的预设。房主可开赛时收到 presets 列表，每项包含 id、t、ct、enabled。当前房间提供 roomId、roomOwner、ownerId（有房主时）、roomPhase、modeId、ready、ready0 至 ready19、canStart 和 matchMap。canStart 只对有权开赛的房主为真，此时 maps 仅包含可用于正式比赛的地图。
+保持通道协议 16。Menu 中的 rooms 是房间摘要列表，包含 id、modeId、phase、count、capacity、preset、casual、map、full、practice 和在线房主的 ownerName。count 和 capacity 表示席位，full 表示房间成员已满。participant 和 watching 描述玩家本人，不能仅凭公共房间的 active 判断该玩家是否在比赛中。当前房间通过 preset 标明当前或已提交的预设。房主可开赛时收到 presets 列表，每项包含 id、t、ct、enabled。当前房间提供 roomId、roomOwner、ownerId（有房主时）、roomPhase、modeId、ready、ready0 至 ready19、canStart 和 matchMap。canStart 只对有权开赛的房主为真，此时 maps 仅包含可用于正式比赛的地图。
+
+Menu 的 roomActions 为真时，建房、加入、离房、观战和准备请求的回包带 roomAction 与 roomSuccess，切换后按新的房间归属生成快照。客户端等待对应结果，常规轮询不触发跳转。没有这些字段的多房间旧服仍按房间快照判断。
 
 ArenaPackets.Request 的 action 支持 create、join、roomLeave、roomWatch、ready、unready、hostStart。join 和 roomWatch 的 slot 是房间号。hostStart 的 slot 是地图号，value 为房间号和预设，例如 `2:competitive` 或 `2:casual`。个人死斗支持 `2:ffa` 或 `2:ffa:5:30`，后两个数值随开赛请求一起校验。Menu 提供 ffaMinutes 和 ffaLimit。服务端拒绝跨房间请求。测试命令的简短反馈和 UI 文案留待 SCSowo 定稿。
 

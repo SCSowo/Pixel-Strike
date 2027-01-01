@@ -39,6 +39,12 @@ final class RoomLobby {
         bench=from.bench;
         refresh();
     }
+    void reset() {
+        closeMenu();
+        offset[0]=offset[1]=bench=0;
+        radar.clear();
+        refresh();
+    }
     void refresh() {
         hits.clear();
         if(menuBot!=null && (!room.edit() || !room.n.getBoolean("bot"+menuSeat)
@@ -119,7 +125,7 @@ final class RoomLobby {
         mouseX=menuBot==null?mx:-1;
         mouseY=menuBot==null?my:-1;
         boolean active=n.getBoolean("active");
-        RoomChrome.draw(g,mouseX,mouseY,0,active,RoomPage.settings(n)!=RoomPage.ROOM);
+        RoomChrome.draw(g,mouseX,mouseY,RoomPage.Tab.BATTLE,room);
         team(g,0,LEFT);
         team(g,1,RIGHT);
         versus(g,199,134);
@@ -127,7 +133,8 @@ final class RoomLobby {
         matchCard(g);
         footer(g,active);
         String msg=n.getString("msg");
-        if(!msg.isEmpty()) g.drawCenteredString(mc.font,tr(msg),275,295,0xffffd895);
+        if(room.homeError()!=null) g.drawCenteredString(mc.font,room.homeError(),275,295,WARNING);
+        else if(!msg.isEmpty()) g.drawCenteredString(mc.font,tr(msg),275,295,0xffffd895);
         String remote=n.getString("serverBuild");
         if(!remote.isBlank() && !remote.equals(PixelStrike.BUILD)) {
             g.drawString(mc.font,"CLIENT  "+PixelStrike.BUILD,10,47,WARNING,false);
@@ -180,7 +187,7 @@ final class RoomLobby {
         var font=mc.font;
         g.fill(x+1,y+ROW-1,x+WIDTH-1,y+ROW,0xff303145);
         if(!n.hasUUID("u"+i)) {
-            if(n.getBoolean("active")) return;
+            if(RoomPage.locked(n)) return;
             int w=room.edit()?84:WIDTH-2;
             boolean over=hot(x+1,y,w,ROW,()->PersonalScreen.request("seat",i,""));
             if(over) g.fill(x+1,y,x+w+1,y+ROW-1,0xff36354e);
@@ -257,7 +264,7 @@ final class RoomLobby {
             g.fill(end,y,end+24,y+23,next?SELECTED:0xff242539);
             NEXT.draw(g,end+7,y+6,11,next?WHITE:LILAC);
         }
-        boolean join=!n.getBoolean("active") && !"-".equals(n.getString("team"));
+        boolean join=!RoomPage.locked(n) && !"-".equals(n.getString("team"));
         boolean over=join && hot(LEFT,y,end-LEFT,23,()->room.request("leave",""));
         g.fill(LEFT,y,end,y+23,over?0xff302f4b:0xff181a2c);
         EYE.draw(g,LEFT+4,y+5,13,WHITE);
@@ -300,7 +307,10 @@ final class RoomLobby {
     private void footer(GuiGraphics g,boolean active) {
         var n=room.n;
         if(active) {
-            if(ShopScreen.enrolled()) control(g,74,90,tr("shop"),ACCENT,ShopScreen.canOpen()?()->room.request("shop",""):null);
+            if(n.getBoolean("watching")) control(g,74,90,text("stopWatching","退出观战"),ACCENT,
+                    room.homePending()?null:()->room.homeAction("roomLeave",n.getInt("roomId")));
+            else if(RoomPage.defusal(n) && ShopScreen.enrolled())
+                control(g,74,90,tr("shop"),ACCENT,ShopScreen.canOpen()?()->room.request("shop",""):null);
             if(room instanceof ManagementScreen) control(g,170,90,tr("stop"),WARNING,()->room.request("stop",""));
             if(n.contains("surrenderId")) surrender(g);
             return;
