@@ -184,9 +184,9 @@ public final class Guards {
         g.mind=mind(id);
         var vest=new ItemStack(Items.LEATHER_CHESTPLATE);
         ((DyeableLeatherItem)vest.getItem()).setColor(vest,t?0xe34c73:0x3384cb);
-        g.setItemSlot(EquipmentSlot.CHEST,vest);
+        if(!RoundDemo.ffa()) g.setItemSlot(EquipmentSlot.CHEST,vest);
         g.setDropChance(EquipmentSlot.CHEST,0);
-        g.loadout=Shop.equipBot(id,t,t?roomState.tBuy:roomState.ctBuy);
+        g.loadout=RoundDemo.ffa()?RoundDemo.state().ffa.loadout():Shop.equipBot(id,t,t?roomState.tBuy:roomState.ctBuy);
         g.setItemSlot(EquipmentSlot.MAINHAND,g.loadout.weapon());
         g.setUUID(id);
         long sideIndex=roomState.live.values().stream().filter(bot->bot.t==t).count();
@@ -1482,11 +1482,13 @@ public final class Guards {
             return RoundUtility.sees(this,target.getEyePosition()) && super.hasLineOfSight(target);
         }
         public boolean canHit(LivingEntity target) {
+            if(RoundDemo.ffa()) return target!=this && RoundDemo.botCombat() && FfaMatch.active(target);
             return RoundDemo.botCombat() && (target instanceof Guard g && t!=g.t ||
                     target instanceof ServerPlayer p && RoundDemo.participant(p) && RoundDemo.inPlay(p) && RoundDemo.attacker(p)!=t);
         }
         @Override public boolean hurt(net.minecraft.world.damagesource.DamageSource source,float amount) {
             if(level().isClientSide || !isAlive() || !RoundDemo.botCombat()) return false;
+            if(RoundDemo.ffa()) return super.hurt(source,amount);
             var e=source.getEntity();
             UUID killer=id(e);
             if(e instanceof ServerPlayer p && RoundDemo.participant(p) && RoundDemo.attacker(p)!=t
@@ -1553,6 +1555,7 @@ public final class Guards {
         }
 
         boolean friendlyInLine(Vec3 shot) {
+            if(RoundDemo.ffa()) return false;
             var start=getEyePosition();
             var end=start.add(shot);
             for(var mate:state().live.values()) if(mate!=this && mate.t==t && mate.isAlive()
@@ -1812,9 +1815,43 @@ public final class Guards {
             PixelStrike.LOGGER.info("AI upgrade {} gun={} at={} postRound={}",key,next.getTag().getString("GunId"),blockPosition(),RoundDemo.resultPhase());
             return false;
         }
+        private void deathmatch() {
+            if(!RoundDemo.botCombat() || !FfaMatch.active(this)) {hold("out");return;}
+            MatchSupply.deathmatch(getMainHandItem());
+            var rules=RoundDemo.state().ffa.rules;
+            var target=FfaMatch.fighters().stream().filter(e->e!=this && rules.shield(e.getUUID())==0 && spot(e))
+                    .min(Comparator.comparingDouble(e->distanceToSqr(e))).orElse(null);
+            if(target==null) {
+                focus=null;
+                if(tickCount%20==0 && (getNavigation().isDone() || tickCount%100==0)) {
+                    var points=new ArrayList<>(RoundDemo.state().spawns.values());
+                    var pos=points.get(random.nextInt(points.size())).pos();
+                    getNavigation().moveTo(pos.x,pos.y,pos.z,1.12);
+                }
+                return;
+            }
+            if(!target.getUUID().equals(focus)) {
+                focus=target.getUUID();
+                cooldown=12-3*skill;
+            }
+            var aim=gun.track(target,visiblePoints.get(target),skill);
+            getLookControl().setLookAt(aim.x,aim.y,aim.z,20+skill*10,25);
+            boolean ranged=RoundLoot.gun(getMainHandItem());
+            if(distanceToSqr(target)>(ranged?64:4)) {
+                if(tickCount%10==0) getNavigation().moveTo(target,1.15);
+            } else getNavigation().stop();
+            if(--cooldown>0) return;
+            if(ranged) cooldown=gun.fire(aim,skill);
+            else if(distanceToSqr(target)<6.25) {
+                target.hurt(damageSources().mobAttack(this),5);
+                cooldown=12;
+            }
+        }
+
         @Override public void tick() {
             super.tick();
             if(level().isClientSide || !isAlive() || gun==null) return;
+            if(RoundDemo.ffa()) {deathmatch();return;}
             if(boost!=null && (!boost.valid() || DemoC4.isActive()!=t || supporting)) endBoost();
             if(boost==null && isCrouching() && !ObjectiveAction.busy(this)) leaveCrouch();
             if(!holstered.isEmpty()) {

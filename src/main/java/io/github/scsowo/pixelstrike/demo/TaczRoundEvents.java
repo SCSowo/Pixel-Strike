@@ -82,6 +82,7 @@ final class TaczRoundEvents {
                         boolean team=human?RoundDemo.attacker((ServerPlayer)a):((Guards.Guard)a).t;
                         if(projectile instanceof Projectile shot && victim instanceof net.minecraft.world.entity.LivingEntity targetEntity)
                             RoundUtility.impact(shot,targetEntity.getBoundingBox().getCenter());
+                        if(RoundDemo.ffa()) return;
                         float base=(float)amount.invoke(e);
                         if(victim instanceof ServerPlayer p && RoundDemo.participant(p) && RoundDemo.inPlay(p)) {
                             if(a instanceof Guards.Guard && team==RoundDemo.attacker(p)) {set.invoke(e,0f);return;}

@@ -286,7 +286,9 @@ final class RoomLobby {
         g.fill(x,y,x+1,y+164,LILAC);
         boolean casual=n.contains("casual")?n.getBoolean("casual"):room.casual();
         var labels=new Component[]{text("mode","对局模式"),tr("capacity"),tr("maps")};
-        var values=new String[]{tr(casual?"casual":"competitive").getString(),room.limit(0)+" v "+room.limit(1),mapName(n)};
+        boolean ffa="ffa".equals(n.getString("preset"));
+        var values=new String[]{tr(ffa?"ffa":casual?"casual":"competitive").getString(),
+                ffa?Integer.toString(room.limit(0)+room.limit(1)):room.limit(0)+" v "+room.limit(1),mapName(n)};
         for(int j=0;j<3;j++) {
             int top=y+9+j*34;
             g.drawString(mc.font,labels[j],x+9,top,DIM,false);

@@ -7,6 +7,7 @@ import io.github.scsowo.pixelstrike.demo.ObjectiveAction;
 import io.github.scsowo.pixelstrike.demo.MatchMovement;
 import io.github.scsowo.pixelstrike.demo.GlassRound;
 import io.github.scsowo.pixelstrike.demo.RoundDemo;
+import io.github.scsowo.pixelstrike.demo.FfaMatch;
 import io.github.scsowo.pixelstrike.demo.RoundLoot;
 import io.github.scsowo.pixelstrike.demo.RadarPreviews;
 import io.github.scsowo.pixelstrike.demo.RoundUtility;
@@ -192,6 +193,7 @@ public final class PixelStrike {
     public void onAttack(net.minecraftforge.event.entity.living.LivingAttackEvent event) {
         try(var roomBinding=Rooms.bind(event.getEntity())) {
             if (!RoundDemo.running()) return;
+            if(RoundDemo.ffa()) {FfaMatch.attack(event);return;}
             if(event.getSource().getEntity() instanceof io.github.scsowo.pixelstrike.demo.Guards.Guard bot
                     && !bot.canHit(event.getEntity())) {event.setCanceled(true);return;}
             if(event.getEntity() instanceof ServerPlayer target && event.getSource().getEntity() instanceof ServerPlayer shooter
@@ -209,6 +211,7 @@ public final class PixelStrike {
     @SubscribeEvent(priority=net.minecraftforge.eventbus.api.EventPriority.LOWEST)
     public void onDeath(net.minecraftforge.event.entity.living.LivingDeathEvent event) {
         try(var roomBinding=Rooms.bind(event.getEntity())) {
+            if(FfaMatch.death(event)) return;
             if (event.getEntity() instanceof ServerPlayer player) {
                 RoundLoot.snapshot(player);
                 RoundDemo.deathView(player);
@@ -221,6 +224,7 @@ public final class PixelStrike {
     @SubscribeEvent(priority=net.minecraftforge.eventbus.api.EventPriority.LOWEST)
     public void onDamage(net.minecraftforge.event.entity.living.LivingDamageEvent event) {
         try(var roomBinding=Rooms.bind(event.getEntity())) {
+            if(FfaMatch.damage(event)) return;
             if(event.getEntity() instanceof io.github.scsowo.pixelstrike.demo.Guards.Guard bot)
                 RoundDemo.recordBotDamage(bot,event.getSource(),event.getAmount());
             if (!(event.getEntity() instanceof ServerPlayer victim)) return;

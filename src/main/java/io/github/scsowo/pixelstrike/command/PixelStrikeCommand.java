@@ -49,6 +49,10 @@ public final class PixelStrikeCommand {
             rooms.then(Commands.literal(action).then(Commands.argument("id",IntegerArgumentType.integer(1))
                     .executes(c->Rooms.command(c.getSource().getPlayerOrException(),
                             action,IntegerArgumentType.getInteger(c,"id")))));
+        rooms.then(Commands.literal("ffa").then(Commands.argument("minutes",IntegerArgumentType.integer(1,30))
+                .then(Commands.argument("kills",IntegerArgumentType.integer(1,200)).executes(c->Rooms.command(
+                        c.getSource().getPlayerOrException(),"ffaLimits",1000*IntegerArgumentType.getInteger(c,"minutes")
+                                +IntegerArgumentType.getInteger(c,"kills"))))));
         var start=Commands.argument("map",IntegerArgumentType.integer(1))
                 .executes(c->Rooms.command(c.getSource().getPlayerOrException(),"start",IntegerArgumentType.getInteger(c,"map")));
         for(String preset:Rooms.presets())

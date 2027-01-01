@@ -32,7 +32,20 @@ public final class Rooms {
     final int id;
     final RoomScope scope;
     final RoomFlow flow=new RoomFlow();
-    private final RoomMode mode;
+    private RoomMode mode;
+    private int minutes=5,killLimit=30;
+    private static final List<RoomMode.Preset> OPTIONS=java.util.stream.Stream.of(DEFAULT_MODE,FfaMode.INSTANCE)
+            .flatMap(m->m.presets().stream()).toList();
+    private boolean configure(String id) {
+        RoomMode next=id.equals("ffa")?FfaMode.INSTANCE:DEFAULT_MODE;
+        if(!next.configure(id)) return false;
+        mode=next;
+        return true;
+    }
+    static FfaRules rulesForFfa() {
+        var room=current();
+        return new FfaRules(room.minutes*1200,room.killLimit);
+    }
     private final Set<UUID> users=new LinkedHashSet<>();
     private UUID owner;
     private ArenaCopy job;
@@ -188,7 +201,9 @@ public final class Rooms {
         return new RoomFlow.Roster(seats,humans,rules(seats));
     }
     private RoomFlow.Rules rules(Map<Integer,UUID> seats) {
-        return new RoomFlow.Rules(mode.id(),mode.currentPreset(),RoundDemo.limit(true),RoundDemo.limit(false),mode.options(seats));
+        var options=new HashSet<>(DEFAULT_MODE.options(seats));
+        options.addAll(FfaMode.INSTANCE.options(seats));
+        return new RoomFlow.Rules(mode.id(),mode.currentPreset(),RoundDemo.limit(true),RoundDemo.limit(false),options);
     }
     private boolean playable(CompoundTag map) {
         return Arena.valid(map.getIntArray("bounds"),true) && mode.acceptsMap(map);
@@ -237,7 +252,7 @@ public final class Rooms {
         if(!p.hasPermissions(2) || p.isPassenger()) return "failed";
         int slot=Arena.get(p.serverLevel()).selected;
         // Slot zero is the explicit in-place developer sandbox only.
-        if(slot==0) return room==lobby?room.mode.launch(p,p.serverLevel()):"missing";
+        if(slot==0) return room==lobby?DEFAULT_MODE.launch(p,p.serverLevel()):"missing";
         return room.prepare(p.serverLevel().getServer(),slot,p.getUUID(),true)?"close":"missing";
     }
     boolean ready(ServerPlayer p,boolean value) {
@@ -296,10 +311,10 @@ public final class Rooms {
             abort(server,"map changed");return;
         }
         // Commit the preset after the last roster check. Resizing before then would revoke readiness.
-        if(!practice && !mode.configure(flow.preset())) {abort(server,"need");return;}
+        if(!practice && !configure(flow.preset())) {abort(server,"need");return;}
         lineup=RoundDemo.state().seats.clone();
         tLimit=RoundDemo.limit(true);ctLimit=RoundDemo.limit(false);casual=RoundDemo.casual();
-        var result=mode.launch(p,target);
+        var result=(practice?DEFAULT_MODE:mode).launch(p,target);
         if(!result.equals("close")) {abort(server,result);return;}
         for(var uid:flow.players()) {
             var member=server.getPlayerList().getPlayer(uid);
@@ -376,6 +391,7 @@ public final class Rooms {
         members.clear();watching.clear();transferring.clear();rooms.clear();rooms.put(1,lobby);
         nextRoomId=2;
         lobby.owner=null;
+        lobby.mode=DEFAULT_MODE; lobby.minutes=5; lobby.killLimit=30;
         lobby.users.clear();lobby.release();lobby.scope.clear();
         RoomScope.enter(lobby.scope);
     }
@@ -400,7 +416,7 @@ public final class Rooms {
             row.putString("preset",selected==null?other.mode.currentPreset():selected);
             row.putBoolean("casual","casual".equals(row.getString("preset")));
             int capacity=RoundDemo.limit(true)+RoundDemo.limit(false);
-            if(selected!=null) for(var preset:other.mode.presets())
+            if(selected!=null) for(var preset:OPTIONS)
                 if(preset.id().equals(selected)) capacity=preset.t()+preset.ct();
             row.putInt("capacity",capacity);
             row.putInt("map",other.flow.selected());
@@ -419,11 +435,13 @@ public final class Rooms {
         n.putInt("matchMap",f.selected());
         String preset=f.preset()==null?r.mode.currentPreset():f.preset();
         n.putString("preset",preset);
+        n.putInt("ffaMinutes",r.minutes);
+        n.putInt("ffaLimit",r.killLimit);
         n.putBoolean("casual","casual".equals(preset)); // Legacy menu field.
         n.put("maps",maps.playable(n.getBoolean("canStart")?r::playable:r.mode::acceptsMap));
         if(n.getBoolean("canStart")) {
             var options=new net.minecraft.nbt.ListTag();
-            for(var option:r.mode.presets()) {
+            for(var option:OPTIONS) {
                 var row=new CompoundTag();
                 row.putString("id",option.id());
                 row.putInt("t",option.t());
@@ -500,13 +518,29 @@ public final class Rooms {
                     return true;
                 }
             }
+            if(action.startsWith("start:ffa:")) {
+                var parts=action.split(":",-1);
+                if(parts.length!=4) return false;
+                try {
+                    int minutes=Integer.parseInt(parts[2]),kills=Integer.parseInt(parts[3]);
+                    if(minutes<1 || minutes>30 || kills<1 || kills>200 || !r.start(p,value,"ffa")) return false;
+                    r.minutes=minutes;
+                    r.killLimit=kills;
+                    return true;
+                } catch(NumberFormatException ex) {return false;}
+            }
             if(action.startsWith("start:")) return r.start(p,value,action.substring(6));
             if(locked() || RoundDemo.running() || p.serverLevel()!=p.serverLevel().getServer().overworld()) return false;
             if(action.equals("t") || action.equals("ct")) return RoundDemo.assign(p,action.equals("t"))==1;
             r.sync(p.serverLevel().getServer());
             if(!p.getUUID().equals(r.owner) && !p.hasPermissions(2)) return false;
-            if(r.mode.presets().stream().anyMatch(option->option.id().equals(action))) {
-                if(!r.mode.configure(action)) return false;
+            if(action.equals("ffaLimits")) {
+                int time=value/1000,limit=value%1000;
+                if(time<1 || time>30 || limit<1 || limit>200 || !r.configure("ffa")) return false;
+                r.minutes=time;
+                r.killLimit=limit;
+            } else if(OPTIONS.stream().anyMatch(option->option.id().equals(action))) {
+                if(!r.configure(action)) return false;
             } else if(action.equals("bot") || action.equals("remove")) {
                 int slot=value-1;
                 if(!MatchSeats.allowed(slot,RoundDemo.limit(true),RoundDemo.limit(false))) return false;
@@ -521,7 +555,7 @@ public final class Rooms {
     }
 
     public static List<String> presets() {
-        return DEFAULT_MODE.presets().stream().map(RoomMode.Preset::id).toList();
+        return OPTIONS.stream().map(RoomMode.Preset::id).toList();
     }
 
     public static int command(ServerPlayer p,String action,int value) {

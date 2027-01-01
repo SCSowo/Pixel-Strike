@@ -1,0 +1,71 @@
+package io.github.scsowo.pixelstrike.demo;
+
+import java.util.*;
+
+/** One match, in server ticks. Damage budgets are independent for each directed pair. */
+final class FfaRules {
+    static final int ROTATE=45*20, RESULTS=7*20;
+    final int duration,limit;
+    private int now;
+    private boolean finished;
+    private static final class Life {
+        int shieldUntil,lastHit,streak,dryDeaths;
+    }
+    private record Pair(UUID source,UUID target) {}
+    private static final class Burst {
+        int until;
+        float spent;
+    }
+    private final Map<UUID,Life> lives=new HashMap<>();
+    private final Map<Pair,Burst> bursts=new HashMap<>();
+    private Life life(UUID id) {return lives.computeIfAbsent(id,k->new Life());}
+
+    FfaRules(int duration,int limit) {
+        if(duration<1 || limit<1) throw new IllegalArgumentException();
+        this.duration=duration;
+        this.limit=limit;
+    }
+    boolean finished() {return finished;}
+    int remaining() {return duration-now;}
+    boolean advance() {
+        if(finished) return false;
+        finished=++now>=duration;
+        return !finished && now%ROTATE==0;
+    }
+    int shield(UUID id) {return Math.max(0,life(id).shieldUntil-now);}
+    void fire(UUID id) {life(id).shieldUntil=0;}
+    void spawn(UUID id) {
+        var l=life(id);
+        l.shieldUntil=now+40+Math.min(4,l.dryDeaths)*10;
+        l.lastHit=now;
+        bursts.keySet().removeIf(pair->pair.target.equals(id) || pair.source.equals(id));
+    }
+    void hit(UUID id) {life(id).lastHit=now;}
+    boolean recover(UUID id) {return now-life(id).lastHit>=100 && now%20==0;}
+
+    // Compress actual post-mitigation gun damage. Cap pellets, split armor hits and
+    // very high fire rates together, without relying on a pack name or gun ID.
+    float gun(UUID source,UUID target,float raw,float hp) {
+        if(!(raw>0 && hp>0) || !Float.isFinite(raw) || !Float.isFinite(hp)) return 0;
+        var burst=bursts.computeIfAbsent(new Pair(source,target),k->new Burst());
+        if(now>=burst.until) {burst.until=now+4; burst.spent=0;}
+        float hit=hp*(.20f+.20f*(raw/(raw+.25f*hp)));
+        float allowed=Math.max(0,Math.min(hit,hp*.42f-burst.spent));
+        burst.spent+=allowed;
+        return allowed;
+    }
+    /** Returns true on every third uninterrupted kill. */
+    boolean death(MatchStats stats,UUID victim,UUID killer) {
+        if(finished) return false;
+        if(victim.equals(killer)) killer=null;
+        var dead=life(victim);
+        dead.streak=0;
+        dead.dryDeaths++;
+        stats.death(victim,killer);
+        if(killer==null) return false;
+        var winner=life(killer);
+        winner.dryDeaths=0;
+        finished=stats.row(killer).kills>=limit;
+        return ++winner.streak%3==0;
+    }
+}

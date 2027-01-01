@@ -13,6 +13,8 @@ import static io.github.scsowo.pixelstrike.demo.RoundClock.MAX_ROUNDS;
 
 public record MatchBoard(int ct,int t,int seconds,boolean result,boolean planted,boolean solo,String history,List<Row> rows,
                          int surrenderedBy,boolean switched,boolean overtime) {
+    public static final Comparator<Row> FFA_ORDER=Comparator.comparingInt(Row::kills).reversed()
+            .thenComparingInt(Row::deaths).thenComparing(Comparator.comparingInt(Row::damage).reversed());
     private static final int LEGACY_ROUNDS=25;
     public MatchBoard(int ct,int t,int seconds,boolean result,boolean planted,boolean solo,String history,List<Row> rows,
                       int surrenderedBy,boolean switched) {

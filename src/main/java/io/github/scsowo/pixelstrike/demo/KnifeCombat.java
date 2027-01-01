@@ -66,9 +66,9 @@ public final class KnifeCombat {
         if(!RoundDemo.participant(p) || !RoundLoot.matchKnife(p.getMainHandItem())
                 || !(entity instanceof LivingEntity target) || target.level()!=p.level() || target==p) return false;
         if(target instanceof ServerPlayer victim) {
-            if(!RoundDemo.participant(victim) || RoundDemo.attacker(p)==RoundDemo.attacker(victim)) return false;
+            if(!RoundDemo.participant(victim) || (!RoundDemo.ffa() && RoundDemo.attacker(p)==RoundDemo.attacker(victim))) return false;
             if(!RoundDemo.inPlay(victim) || victim.isSpectator()) return true;
-        } else if(!(target instanceof Guards.Guard bot) || Guards.body(bot.key)!=bot || bot.t==RoundDemo.attacker(p))
+        } else if(!(target instanceof Guards.Guard bot) || Guards.body(bot.key)!=bot || (!RoundDemo.ffa() && bot.t==RoundDemo.attacker(p)))
             return false;
 
         if(!RoundDemo.inPlay(p) || !p.isAlive() || p.isSpectator() || !target.isAlive()

@@ -15,6 +15,7 @@ final class BotGun {
     private int failures;
     BotGun(Guards.Guard bot) {
         this.bot=bot;
+        if(RoundDemo.ffa() && !RoundLoot.gun(bot.getMainHandItem())) {failed=true;return;}
         try {
             var op=Class.forName("com.tacz.guns.api.entity.IGunOperator");
             draw=op.getMethod("draw",Supplier.class);
@@ -107,6 +108,7 @@ final class BotGun {
                     lastShot=bot.tickCount;
                     burst++;
                     bot.shots++;
+                    FfaMatch.fire(bot);
                     Guards.sound(bot,bot.t,CompetitiveGuns.hearing(bot.getMainHandItem()));
                     if(skill==3) return 1;
                     if(burst>=5) {burst=0;return 12-skill*2;}

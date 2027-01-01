@@ -124,7 +124,7 @@ public final class ShopScreen extends MenuPage {
     static void armor(GuiGraphics g,Minecraft mc) {
         if (WatchView.watching() || !enrolled() || mc.player==null || !mc.player.isAlive() ||
                 mc.options.hideGui || mc.screen!=null || MatchView.held(mc)) return;
-        drawGear(g,mc,state,true);
+        if(!boardInfo().contains("ffaLimit")) drawGear(g,mc,state,true);
     }
     static void drawGear(GuiGraphics g,Minecraft mc,CompoundTag gear,boolean local) {
         int x=g.guiWidth()/2-91,y=g.guiHeight()-67;

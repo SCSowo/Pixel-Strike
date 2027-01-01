@@ -46,6 +46,7 @@ public final class RoundDemo {
         final Map<UUID,Integer> carrierKills=new LinkedHashMap<>();
         boolean cleanPlant, clutchDefuse;
         int defuseTicks;
+        FfaMatch ffa;
         MatchStats stats=new MatchStats();
         RoundFacts events=new RoundFacts();
         AceEasterEgg aceEgg=new AceEasterEgg();
@@ -185,6 +186,7 @@ public final class RoundDemo {
     public static boolean paused() { return state().pause.active(); }
 
     private static boolean voter(ServerPlayer p) {
+        if(ffa()) return false;
         var roomState=state();
         // The dead use spectator mode too. Membership, not game mode, decides who can vote.
         return !roomState.solo && !roomState.clock.finished() && participant(p) && roomState.teams.containsKey(p.getUUID())
@@ -384,7 +386,7 @@ public final class RoundDemo {
     public static void disconnect(ServerPlayer p) {
         var roomState=state();
         exitWatch(p);
-        if (!participant(p) || roomState.clock.finished()) {
+        if (ffa() || !participant(p) || roomState.clock.finished()) {
             RoundLoot.disconnect(p);
             withdraw(p);
             leave(p);
@@ -420,6 +422,7 @@ public final class RoundDemo {
         else { roomState.watching.remove(p.getUUID()); roomState.changed=true; }
         if(!participant(p)) restoreMode(p);
         else if(!roomState.out.contains(p.getUUID())) p.setGameMode(roomState.playModes.get(p.getUUID()));
+        if(ffa() && participant(p)) {roomState.ffa.rejoin(p);return;}
         if(participant(p) && roomState.pause.reconnect(p.getUUID())) {
             var id=p.getUUID();
             if(!roomState.solo && roomState.clock.phase==READY) {
@@ -474,6 +477,7 @@ public final class RoundDemo {
         private static final ShopAccess CLOSED=new ShopAccess(false,0);
     }
     static ShopAccess shopAccess(ServerPlayer p) {
+        if(ffa()) return ShopAccess.CLOSED;
         var roomState=state();
         if (!participant(p) || roomState.clock.finished() || !p.isAlive() || p.isSpectator() || roomState.out.contains(p.getUUID()))
             return ShopAccess.CLOSED;
@@ -499,6 +503,7 @@ public final class RoundDemo {
         DamageReport.hit(p,source,hp*100f/Math.max(1,p.getMaxHealth()));
     }
     static boolean livingAlly(ServerPlayer p,UUID id) {
+        if(ffa()) return false;
         var roomState=state();
         return !roomState.solo && !id.equals(p.getUUID()) && !roomState.out.contains(id) && roomState.teams.containsKey(id)
                 && roomState.teams.get(id).equals(roomState.teams.get(p.getUUID()));
@@ -522,7 +527,12 @@ public final class RoundDemo {
         if(!skins.isEmpty()) info.put("botSkins",skins);
         boolean planted=DemoC4.isActive() && roomState.clock.phase!=RESULT;
         info.putInt("timerTicks",planted?DemoC4.ticksLeft():roomState.clock.remaining);
-        info.putInt("timerTotal",timerTotal(planted));
+        info.putInt("timerTotal",ffa()?roomState.ffa.rules.duration:timerTotal(planted));
+        if(ffa()) {
+            info.putInt("ffaLimit",roomState.ffa.rules.limit);
+            if(enrolled(viewer)) info.putInt("ffaShield",roomState.ffa.rules.shield(viewer.getUUID()));
+            return info;
+        }
         if(DemoC4.isActive() && (paused() || !enrolled(viewer))) info.putFloat("fuseFraction",(float)DemoC4.ticksLeft()/DemoC4.totalTicks());
         if(paused()) {
             info.putInt("pauseTicks",roomState.pause.left());
@@ -543,6 +553,7 @@ public final class RoundDemo {
     }
 
     static void report(ServerPlayer p,CompoundTag tag) {
+        if(ffa()) return;
         var roomState=state();
         surrenderHud(p,tag);
         if(roomState.clock.phase==READY || roomState.clock.phase==RESULT || roomState.out.contains(p.getUUID()))
@@ -603,7 +614,7 @@ public final class RoundDemo {
         ArenaPackets.send(p,new ArenaPackets.Radar(new CompoundTag()));
     }
 
-    private static void broadcastView() {
+    static void broadcastView() {
         var roomState=state();
         var audience=roomState.level.players().stream().filter(RoundDemo::watchingArena).toList();
         var current=new HashSet<UUID>();
@@ -681,7 +692,7 @@ public final class RoundDemo {
         note.append(Component.literal("  "+reason).withStyle(net.minecraft.ChatFormatting.GRAY));
         p.sendSystemMessage(note);
     }
-    private static void syncBoard() {
+    static void syncBoard() {
         var roomState=state();
         int left=roomState.clock.phase==PLANTED ? DemoC4.ticksLeft() : roomState.clock.remaining;
         if (!roomState.changed && (left==0 ? roomState.level.getGameTime()%20!=0 : left%20!=0)) return;
@@ -692,12 +703,13 @@ public final class RoundDemo {
             rows.add(new MatchBoard.Row(id,roomState.names.get(id),Boolean.TRUE.equals(roomState.teams.get(id)),!roomState.out.contains(id),
                     r.kills,r.deaths,r.assists,(int)Math.round(r.damage),r.awards));
         }
-        rows.sort(Comparator.comparingInt(MatchBoard.Row::damage).reversed()
+        if(ffa()) rows.sort(MatchBoard.FFA_ORDER.thenComparing(MatchBoard.Row::name));
+        else rows.sort(Comparator.comparingInt(MatchBoard.Row::damage).reversed()
                 .thenComparing(Comparator.comparingInt(MatchBoard.Row::kills).reversed())
                 .thenComparing(Comparator.comparingInt(MatchBoard.Row::assists).reversed())
                 .thenComparing(MatchBoard.Row::name));
         boolean planted=roomState.clock.phase==PLANTED;
-        if(!roomState.solo && roomState.clock.phase==RESULT && (roomState.clock.finished() || roomState.clock.halftime(false)))
+        if(!ffa() && !roomState.solo && roomState.clock.phase==RESULT && (roomState.clock.finished() || roomState.clock.halftime(false)))
             MatchArchive.snapshot(roomState.level,roomState.arena,rows,roomState.clock);
         var board=new MatchBoard(roomState.clock.ctScore,roomState.clock.tScore,
                 ObjectiveTime.seconds(left),roomState.clock.phase==RESULT,planted,roomState.solo,roomState.stats.history(),rows,
@@ -773,6 +785,7 @@ public final class RoundDemo {
         for(var p:state().level.players()) if(enrolled(p) || watchingArena(p)) ArenaPackets.send(p,packet);
     }
 
+    public static boolean ffa() {return state().ffa!=null;}
     public static boolean running() { return state().clock.phase != OFF; }
     public static boolean switched() {return running() && state().clock.switched();}
     public static int assign(ServerPlayer p, boolean attacker) {
@@ -793,18 +806,21 @@ public final class RoundDemo {
     }
 
     static String launch(ServerPlayer admin,ServerLevel world) {
+        return launch(admin,world,null);
+    }
+    static String launch(ServerPlayer admin,ServerLevel world,FfaRules rules) {
         var roomState=state();
         if (running() || DemoC4.isActive() || ExplosionEngine.isBreaking() || BlockSnapshot.size()!=0) return "failed";
 
         roomState.solo = roomState.teams.isEmpty();
-        if (!roomState.solo && (!roomState.teams.containsValue(true) || !roomState.teams.containsValue(false))) return "failed";
+        if (rules==null && !roomState.solo && (!roomState.teams.containsValue(true) || !roomState.teams.containsValue(false))) return "failed";
         var maps=Arena.get(world);
         roomState.arena=maps.current().copy();
         if (maps.selected!=0 && !Arena.ready(roomState.arena)) return "failed";
         roomState.spawnPoints=roomState.arena.getCompound(SpawnPoints.KEY);
         roomState.arena.remove(SpawnPoints.KEY);
-        boolean fixed=SpawnPoints.configured(roomState.spawnPoints);
-        roomState.available=fixed ? SpawnPoints.available(world,roomState.arena,roomState.spawnPoints) : SpawnPoints.EMPTY;
+        boolean fixed=rules!=null || SpawnPoints.configured(roomState.spawnPoints);
+        roomState.available=fixed && rules==null ? SpawnPoints.available(world,roomState.arena,roomState.spawnPoints) : SpawnPoints.EMPTY;
         var roster=roomState.solo ? Map.of(admin.getUUID(),true) : roomState.teams;
         var used=new HashSet<BlockPos>();
         roomState.spawns.clear();
@@ -834,7 +850,11 @@ public final class RoundDemo {
             roomState.spawns.put(id,new Spawn(point,yaw,roomState.arena.isEmpty() ? p.getXRot() : 0));
         }
         roomState.afterHalf.clear();
-        if(fixed) {
+        FfaMatch match=null;
+        if(rules!=null) {
+            match=new FfaMatch(rules);
+            if(roomState.solo || roster.size()<2 || !match.prepare(world,roster.keySet())) return "spawn_short";
+        } else if(fixed) {
             // Check both rosters before touching inventories, scores or game modes.
             var first=roomState.available.draw(world,roomState.arena,roster,false);
             if(first.isEmpty() || (!roomState.solo && roomState.available.draw(world,roomState.arena,roster,true).isEmpty()))
@@ -894,6 +914,11 @@ public final class RoundDemo {
         maps.clearCorners();
         BehaviorLog.start(world,maps.selected,roomState.solo);
         roomState.clock = new RoundClock(roomState.solo);
+        if(match!=null) {
+            roomState.ffa=match;
+            match.start();
+            return "close";
+        }
         MatchArchive.begin(maps.selected);
         return begin() ? "close" : "spawn_short";
     }
@@ -903,7 +928,7 @@ public final class RoundDemo {
         return state().level.getServer().getPlayerList().getPlayer(id);
     }
 
-    private static void spawnPlayer(ServerPlayer p,SpawnPoints.Spawn s) {
+    static void spawnPlayer(ServerPlayer p,SpawnPoints.Spawn s) {
         var roomState=state();
         var id=p.getUUID();
         roomState.previous.put(id,s.pos());
@@ -1009,6 +1034,7 @@ public final class RoundDemo {
     }
 
     static boolean canTakeLoot(ServerPlayer p,boolean equipment) {
+        if(ffa()) return false;
         return participant(p) && !paused() && !state().out.contains(p.getUUID()) && !ObjectiveAction.busy(p) && p.isAlive()
                 && !p.isSpectator() && state().clock.pickupWindow(state().solo,equipment);
     }
@@ -1016,6 +1042,7 @@ public final class RoundDemo {
     public static boolean halftime() { return state().clock.halftime(state().solo); }
 
     public static boolean inPlay(ServerPlayer p) {
+        if(ffa() && state().clock.phase!=LIVE) return false;
         return !running() || (!paused() && enrolled(p) && !state().out.contains(p.getUUID())
                 && state().clock.combat(state().solo));
     }
@@ -1030,6 +1057,7 @@ public final class RoundDemo {
         return participant(p) && (state().solo || Boolean.TRUE.equals(state().teams.get(p.getUUID())));
     }
     public static boolean canPlant(ServerPlayer p) {
+        if(ffa()) return false;
         if (!running()) return !DemoC4.isActive() && !p.isSpectator() && p.isAlive();
         return !paused() && state().clock.plantWindow(state().solo) && !DemoC4.isActive() && attacker(p) && !state().out.contains(p.getUUID()) && RoundLoot.carries(p);
     }
@@ -1140,7 +1168,7 @@ public final class RoundDemo {
     }
     static int resultTicks() {return state().clock.phase==RESULT?state().clock.remaining:0;}
     static boolean resultPhase() {return state().clock.phase==RESULT;}
-    static boolean botCombat() {return running() && !paused() && state().clock.combat(state().solo);}
+    static boolean botCombat() {return (!ffa() || state().clock.phase==LIVE) && running() && !paused() && state().clock.combat(state().solo);}
     static boolean botPlay() {return !paused() && (state().clock.phase==LIVE || state().clock.phase==PLANTED);}
     static void botDeath(UUID id,UUID killer,net.minecraft.world.item.ItemStack gun) {
         var roomState=state();
@@ -1178,7 +1206,7 @@ public final class RoundDemo {
         return botPlay() && !state().solo && (enrolled(p) || watchingArena(p));
     }
 
-    private static void sendFrag(UUID killer,UUID victim,String weapon) {
+    static void sendFrag(UUID killer,UUID victim,String weapon) {
         var roomState=state();
         Guards.wonDuel(killer);
         var tag=new CompoundTag();
@@ -1324,6 +1352,7 @@ public final class RoundDemo {
     public static void tick() {
         var roomState=state();
         if (!running()) { updateBar(0,0); return; }
+        if(ffa()) {roomState.ffa.tick();return;}
         RoundBodies.tick(roomState.level);
         if(!roomState.clock.finished() && (roomState.teamA.active() || roomState.teamB.active())) {
             boolean sideA=!roomState.clock.switched();
@@ -1473,6 +1502,7 @@ public final class RoundDemo {
         var roomState=state();
         if (running()) {
             for (var p:roomState.level.players()) if (enrolled(p)) {
+                if(ffa()) p.setHealth(p.getMaxHealth());
                 if(roomState.clock.finished() && roomState.clock.remaining==0 && MusicKit.selected(p)!=Soundtrack.WINDWARD) MusicKit.play(p,Cue.FINAL);
                 else MusicKit.stop(p);
                 ArenaPackets.send(p,new ArenaPackets.Watch(-2));
@@ -1489,6 +1519,7 @@ public final class RoundDemo {
 
     public static void reset() {
         var roomState=state();
+        roomState.ffa=null;
         RoundBodies.clear();
         roomState.teamA.clear();
         roomState.teamB.clear();

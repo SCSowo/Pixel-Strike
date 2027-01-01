@@ -98,6 +98,52 @@ public final class Shop {
         RoundLoot.arrange(p);
         p.inventoryMenu.broadcastChanges();
     }
+    /** Keep auto-discovered weapons out of the defusal shop and saved catalog. */
+    static final class FfaPool {
+        private final List<String> keys=new ArrayList<>();
+        private Product current;
+        private int next;
+        FfaPool() {
+            Set<String> ids=new LinkedHashSet<>();
+            for(var p:state().products) if(GROUPS.contains(p.group)) ids.add(p.key);
+            if(ModList.get().isLoaded("tacz")) try {
+                var api=Class.forName("com.tacz.guns.api.TimelessAPI");
+                for(Object entry:(Iterable<?>)api.getMethod("getAllCommonGunIndex").invoke(null)) {
+                    if(!(entry instanceof Map.Entry<?,?> e) || !(e.getKey() instanceof ResourceLocation id)) continue;
+                    String key=id.getNamespace().equals("tacz")?id.getPath():id.toString();
+                    if(GunCatalog.validKey(key) && !state().catalogData.removed(key)) ids.add(key);
+                }
+            } catch(ReflectiveOperationException | RuntimeException | LinkageError e) {
+                PixelStrike.LOGGER.warn("FFA using catalog weapons only",e);
+            }
+            keys.addAll(ids);
+            Collections.shuffle(keys);
+            rotate();
+        }
+        void rotate() {
+            while(!keys.isEmpty()) {
+                if(next>=keys.size()) next=0;
+                var key=keys.get(next);
+                var product=findGun(key);
+                if(product==null) product=resolve(null,key,1,"");
+                if(product!=null && !product.item.isEmpty() && MatchSupply.supply(product.item.getTag())!=null) {
+                    current=product;
+                    next++;
+                    return;
+                }
+                keys.remove(next);
+            }
+            current=null;
+        }
+        ItemStack weapon() {return current==null?knife():issue(current);}
+        ItemStack knife() {
+            var item=RoundLoot.startingKnife();
+            item.getOrCreateTag().putUUID(MARK,state().half);
+            return item;
+        }
+        boolean armed() {return current!=null;}
+    }
+
     private static ItemStack issue(Product product) {
         var item=product.item.copy();
         item.getOrCreateTag().putUUID(MARK,state().half);
@@ -148,6 +194,7 @@ public final class Shop {
                 try {
                     if(shooter.invoke(event) instanceof ServerPlayer p) try(var binding=Rooms.bind(p)) {
                         if(RoundDemo.botPlay() && RoundDemo.participant(p) && RoundDemo.inPlay(p)) {
+                            FfaMatch.fire(p);
                             used(p.getMainHandItem());
                             Guards.sound(p,RoundDemo.attacker(p),CompetitiveGuns.hearing(p.getMainHandItem()));
                             BehaviorLog.event(p,"fire",BehaviorLog.item(p.getMainHandItem()));

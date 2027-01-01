@@ -183,6 +183,7 @@ public final class RoundLoot {
         clearFloor();
         roomState.floorRound=UUID.randomUUID();
         roomState.world=level;
+        if(RoundDemo.ffa()) return;
         roomState.giveNoticeAt=roomState.world.getGameTime()+RoundClock.PREP+26;
         var attackers=new ArrayList<>(roomState.world.players().stream().filter(RoundDemo::attacker).toList());
 
@@ -463,7 +464,7 @@ public final class RoundLoot {
             if(!(event.getPlayer() instanceof ServerPlayer p) || state().world!=p.serverLevel() ||
                     !RoundDemo.participant(p)) return;
             var item=event.getEntity();
-            if (RoundDemo.paused() && p.getInventory().getFreeSlot()>=0) {
+            if ((RoundDemo.ffa() || RoundDemo.paused()) && p.getInventory().getFreeSlot()>=0) {
                 p.getInventory().setItem(p.getInventory().getFreeSlot(),item.getItem());
                 event.setCanceled(true);
                 return;

@@ -71,6 +71,9 @@ public final class RoomInstanceGameTest {
             new ServerGamePacketListenerImpl(level.getServer(),new Connection(PacketFlow.SERVERBOUND),this);
             getInventory().setItem(7,new ItemStack(Items.EMERALD,3));
         }
+        // Forge FakePlayer disables PvP, refuses all damage and never ticks down login protection.
+        @Override public boolean canHarmPlayer(net.minecraft.world.entity.player.Player player) {return true;}
+        @Override public boolean isInvulnerableTo(net.minecraft.world.damagesource.DamageSource source) {return false;}
         @Override public void teleportTo(ServerLevel w,double x,double y,double z,float yaw,float pitch) {
             if(w!=serverLevel()) {
                 serverLevel().players().remove(this);
@@ -81,7 +84,7 @@ public final class RoomInstanceGameTest {
         }
     }
 
-    @GameTest(template="rollback",batch="room_session",timeoutTicks=220)
+    @GameTest(template="rollback",batch="room_session",timeoutTicks=340)
     @SuppressWarnings("unchecked")
     public static void twoMatches(GameTestHelper h) throws Exception {
         var server=h.getLevel().getServer();
@@ -101,7 +104,8 @@ public final class RoomInstanceGameTest {
         var field=PlayerList.class.getDeclaredField("playersByUUID");
         field.setAccessible(true);
         var players=(Map<UUID,ServerPlayer>)field.get(server.getPlayerList());
-        var guests=List.of(new Guest(w,"Ruby"),new Guest(w,"Rose"),new Guest(w,"Sky"),new Guest(w,"Blue"));
+        var guests=List.of(new Guest(w,"Ruby"),new Guest(w,"Rose"),new Guest(w,"Sky"),new Guest(w,"Blue"),
+                new Guest(w,"Mint"),new Guest(w,"Peach"),new Guest(w,"Plum"));
         for(var p:guests) {players.put(p.getUUID(),p);w.players().add(p);}
         Runnable cleanup=()->{
             for(var p:guests) try(var binding=Rooms.bind(p)) {
@@ -121,7 +125,7 @@ public final class RoomInstanceGameTest {
             try(var binding=Rooms.bind(first)) {
                 var menu=new CompoundTag();
                 Rooms.describe(first,menu,maps);
-                h.assertTrue(menu.getBoolean("canStart") && menu.getList("presets",10).size()==2 && menu.getUUID("ownerId").equals(first.getUUID())
+                h.assertTrue(menu.getBoolean("canStart") && menu.getList("presets",10).size()==3 && menu.getUUID("ownerId").equals(first.getUUID())
                         && menu.getList("maps",10).stream().anyMatch(t->((CompoundTag)t).getInt("slot")==9001),"public host menu");
                 h.assertTrue(Rooms.action(first,"leave",0),"public host leave");
                 var next=new CompoundTag();
@@ -136,9 +140,25 @@ public final class RoomInstanceGameTest {
                 if(i==2) h.assertTrue(Rooms.roomId(p)>4,"logical room capped at dimension count");
                 h.assertTrue(Rooms.action(p,i%2==0?"t":"ct",0),"seat "+i);
             }
+            var solo=guests.get(4);
+            var rival=guests.get(5);
+            var protection=ServerPlayer.class.getDeclaredField("spawnInvulnerableTime");
+            protection.setAccessible(true);
+            protection.setInt(rival,0);
+            h.assertTrue(Rooms.action(solo,"create",0) && Rooms.action(rival,"join",Rooms.roomId(solo)),"FFA room");
+            h.assertTrue(Rooms.action(solo,"t",0) && Rooms.action(rival,"t",0),"same side seats");
+            h.assertTrue(Rooms.action(solo,"ready",0) && Rooms.action(rival,"ready",0),"FFA ready");
+            h.assertFalse(Rooms.action(rival,"start:ffa:2:1",9001),"guest changed FFA rules");
+            h.assertFalse(Rooms.action(solo,"start:ffa:2:0",9001),"zero kill limit");
+            h.assertFalse(Rooms.action(solo,"start:competitive",9001),"one sided defusal");
+            h.assertTrue(Rooms.action(solo,"start:ffa:2:2",9001),"host start FFA");
+            var botHost=guests.get(6);
+            h.assertTrue(Rooms.action(botHost,"create",0) && Rooms.action(botHost,"t",0)
+                    && Rooms.action(botHost,"bot",2) && Rooms.action(botHost,"ready",0)
+                    && Rooms.action(botHost,"start:ffa",9001),"FFA bot room");
             var host=guests.get(0);
             h.assertFalse(Rooms.action(host,"start",9001),"started before ready");
-            for(var p:guests) h.assertTrue(Rooms.action(p,"ready",0),"ready");
+            for(var p:guests.subList(0,4)) h.assertTrue(Rooms.action(p,"ready",0),"ready");
             h.assertFalse(Rooms.action(guests.get(1),"start:casual",9001),"guest started");
             h.assertFalse(Rooms.action(host,"start:competitive",0),"sandbox slot accepted");
             h.assertTrue(Rooms.action(guests.get(1),"unready",0),"unready");
@@ -160,6 +180,33 @@ public final class RoomInstanceGameTest {
                     }
                 }
                 h.assertTrue(guests.get(0).serverLevel()!=guests.get(2).serverLevel(),"shared lease");
+                var solo=guests.get(4);
+                var rival=guests.get(5);
+                try(var binding=Rooms.bind(solo)) {
+                    var s=RoundDemo.state();
+                    h.assertTrue(RoundDemo.ffa() && s.ffa.rules.duration==2400 && s.ffa.rules.limit==2,"FFA rules");
+                    h.assertTrue(!RoundLoot.carries(solo) && !RoundDemo.shopAccess(solo).inZone(),"FFA equipment");
+                    var hit=solo.damageSources().playerAttack(solo);
+                    s.ffa.rules.spawn(rival.getUUID());
+                    rival.hurt(hit,100);
+                    h.assertTrue(!RoundDemo.eliminated(rival),"spawn protection");
+                    FfaMatch.fire(rival);
+                    boolean hitAccepted=rival.hurt(hit,100);
+                    h.assertTrue(RoundDemo.eliminated(rival) && rival.isAlive(),"virtual death, hit="+hitAccepted
+                            +" health="+rival.getHealth()+" participants="+FfaMatch.fighters().size());
+                    h.assertTrue(s.stats.row(solo.getUUID()).kills==1 && s.stats.row(rival.getUUID()).deaths==1,"same side score");
+                    rival.hurt(hit,100);
+                    h.assertTrue(s.stats.row(solo.getUUID()).kills==1,"duplicate death");
+                }
+                var botHost=guests.get(6);
+                try(var binding=Rooms.bind(botHost)) {
+                    var guard=(Guards.Guard)Guards.body(RoundDemo.seat(1));
+                    h.assertTrue(guard!=null && guard.canHit(botHost),"same-side FFA bot");
+                    h.assertTrue(guard.getMainHandItem().is(botHost.getMainHandItem().getItem()),"identical weapon");
+                    FfaMatch.fire(guard);
+                    guard.hurt(botHost.damageSources().playerAttack(botHost),100);
+                    h.assertTrue(RoundDemo.state().stats.row(botHost.getUUID()).kills==1,"FFA bot death");
+                }
                 var viewer=new Guest(w,"Observer");
                 w.players().add(viewer);
                 try {
@@ -180,6 +227,29 @@ public final class RoomInstanceGameTest {
                 }
                 try(var binding=Rooms.bind(guests.get(0))) {
                     h.assertTrue(RoundDemo.count(true)==1 && !Rooms.current().flow.ready(guests.get(0).getUUID()),"rematch seats");
+                }
+            } catch(Throwable e) {cleanup.run();throw e;}
+        });
+        h.runAfterDelay(145,()->{
+            try(var binding=Rooms.bind(guests.get(6))) {
+                h.assertTrue(FfaMatch.active(Guards.body(RoundDemo.seat(1))),"FFA bot respawn");
+                RoundDemo.stop();
+            } catch(Throwable e) {cleanup.run();throw e;}
+            var solo=guests.get(4);
+            var rival=guests.get(5);
+            try(var binding=Rooms.bind(solo)) {
+                h.assertTrue(!RoundDemo.eliminated(rival) && rival.getHealth()==rival.getMaxHealth(),"FFA respawn");
+                FfaMatch.fire(rival);
+                rival.hurt(solo.damageSources().playerAttack(solo),100);
+                h.assertTrue(RoundDemo.resultPhase() && RoundDemo.state().stats.row(solo.getUUID()).kills==2,"FFA kill limit");
+            } catch(Throwable e) {cleanup.run();throw e;}
+        });
+        h.runAfterDelay(295,()->{
+            try {
+                for(var p:guests.subList(4,6))
+                    h.assertTrue(p.serverLevel()==w && p.getInventory().getItem(7).getCount()==3,"FFA locker restore");
+                try(var binding=Rooms.bind(guests.get(2))) {
+                    h.assertTrue(RoundDemo.running() && !RoundDemo.ffa(),"FFA leaked to competitive");
                 }
             } finally {cleanup.run();}
             h.succeed();

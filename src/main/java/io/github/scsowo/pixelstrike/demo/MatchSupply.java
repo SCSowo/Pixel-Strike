@@ -76,6 +76,18 @@ public final class MatchSupply {
         n.putInt(LIMIT,info.reserve());
         n.putInt(LAST,info.reserve());
     }
+    // Deathmatch keeps magazines and reload timing intact, but nobody runs out of reserve.
+    static void deathmatch(ItemStack stack) {
+        tick(stack);
+        if(!tracked(stack)) return;
+        var tag=stack.getTag();
+        int reserve=tag.getInt(LIMIT);
+        if(tag.getInt(POOL)<reserve) {
+            tag.putInt(POOL,reserve);
+            tag.putInt(LAST,reserve);
+        }
+    }
+
     // TaCZ debits the rounds actually transferred, including a partial reload.
     // Reject reserve increases until the next explicit round refill.
     static void tick(ItemStack s) {

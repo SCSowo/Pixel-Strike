@@ -11,7 +11,10 @@ import net.minecraft.network.chat.Component;
 public class ArenaScreen extends MenuPage {
     CompoundTag n;
     int slot;
-    static Component tr(String k,Object... args) { return Component.translatable("pixelstrike.menu."+k,args); }
+    static Component tr(String k,Object... args) {
+        if(k.equals("ffa")) return Component.translatableWithFallback("pixelstrike.menu.ffa","FFA");
+        return Component.translatable("pixelstrike.menu."+k,args);
+    }
     ArenaScreen(CompoundTag tag) { this(tag,tr("title")); }
     ArenaScreen(CompoundTag tag,Component title) {
         super(title);

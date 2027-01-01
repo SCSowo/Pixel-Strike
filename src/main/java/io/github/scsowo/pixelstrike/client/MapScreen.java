@@ -21,7 +21,7 @@ final class MapScreen extends MenuPage {
     private CompoundTag menu;
     private ListTag maps;
     private RoomMaps.Grid grid;
-    private int age,focus,picked,scroll,pendingUntil;
+    private int age,focus,picked,scroll,pendingUntil,minutes,kills;
     private boolean keyboard,drawn,dropdown;
 
     MapScreen(CompoundTag menu,ArenaScreen parent) {
@@ -36,7 +36,7 @@ final class MapScreen extends MenuPage {
     private String optionId(int i) {
         return hosting()?presets.getCompound(i).getString("id"):i==1?"casual":"competitive";
     }
-    private String selectedId() {return hosting()?draft:casual()?"casual":"competitive";}
+    private String selectedId() {return hosting()?draft:!editable() && "ffa".equals(menu.getString("preset"))?"ffa":casual()?"casual":"competitive";}
     private int capacity(int side) {
         if(hosting()) for(int i=0;i<presets.size();i++)
             if(optionId(i).equals(draft)) return presets.getCompound(i).getInt(side==0?"t":"ct");
@@ -58,7 +58,11 @@ final class MapScreen extends MenuPage {
                 || hosting() && !next.getBoolean("canStart"))) return false;
         if(next.getBoolean("canStart")) {
             presets=next.getList("presets",Tag.TAG_COMPOUND);
-            if(menu==null || !hosting()) draft=next.getString("preset");
+            if(menu==null || !hosting()) {
+                draft=next.getString("preset");
+                minutes=next.getInt("ffaMinutes");
+                kills=next.getInt("ffaLimit");
+            }
             String fallback="";
             for(int i=0;i<presets.size();i++) {
                 var option=presets.getCompound(i);
@@ -189,7 +193,14 @@ final class MapScreen extends MenuPage {
             if(x>=LEFT && x<MODE_END) {setFocused(null);syncLimits();dropdown=true;return true;}
             for(int side=0;side<2;side++) {
                 int offset=x-fieldX(side);
-                if(limit[side]==null || offset<0 || offset>=FIELD) continue;
+                if(offset<0 || offset>=FIELD) continue;
+                if(hosting() && "ffa".equals(draft)) {
+                    int delta=offset<FIELD/2?-1:1;
+                    if(side==0) minutes=Math.max(1,Math.min(30,minutes+delta));
+                    else kills=Math.max(1,Math.min(200,kills+delta*(hasShiftDown()?10:1)));
+                    return true;
+                }
+                if(limit[side]==null) continue;
                 editLimit(side,offset>=FIELD-16?(y<FIELD_TOP+12?1:-1):0);
                 return true;
             }
@@ -201,7 +212,8 @@ final class MapScreen extends MenuPage {
         if(index>=0) choose(index);
         else if(hosting() && !draft.isEmpty() && picked>0 && x>=LEFT && x<RIGHT && y>=FOOT && y<H-10) {
             pendingUntil=age+40;
-            PersonalScreen.request("hostStart",picked,menu.getInt("roomId")+":"+draft);
+            PersonalScreen.request("hostStart",picked,menu.getInt("roomId")+":"+draft
+                    +("ffa".equals(draft)?":"+minutes+":"+kills:""));
         }
         return true;
     }
@@ -296,7 +308,8 @@ final class MapScreen extends MenuPage {
         if(editable() || hosting()) drawRules(g,mx,my,partial);
         else {
             g.drawString(font,tr(selectedId()),LEFT,48,ACCENT,false);
-            String sizes=parent.limit(0)+" v "+parent.limit(1);
+            String sizes="ffa".equals(selectedId())?menu.getInt("ffaMinutes")+":00  /  "+menu.getInt("ffaLimit")
+                    :parent.limit(0)+" v "+parent.limit(1);
             g.drawString(font,sizes,RIGHT-font.width(sizes),48,ACCENT,false);
         }
         g.drawString(font,tr("maps"),LEFT,grid.top()-15,INK,false);
@@ -335,13 +348,24 @@ final class MapScreen extends MenuPage {
 
     private void drawRules(GuiGraphics g,int mx,int my,float partial) {
         g.drawString(font,text("mode","对局模式"),LEFT,42,INK,false);
-        g.drawString(font,tr("capacity"),fieldX(0),42,INK,false);
+        boolean ffa=hosting() && "ffa".equals(draft);
+        if(ffa) {
+            g.drawString(font,"mm:ss",fieldX(0),42,INK,false);
+            g.drawString(font,Component.translatable("pixelstrike.tab.kills"),fieldX(1),42,INK,false);
+        } else g.drawString(font,tr("capacity"),fieldX(0),42,INK,false);
         boolean over=my>=FIELD_TOP && my<FIELD_BOTTOM;
         g.fill(LEFT,FIELD_TOP,MODE_END,FIELD_BOTTOM,dropdown || over && mx>=LEFT && mx<MODE_END?HOVER:PANEL);
         g.drawString(font,shorten(font,tr(selectedId()).getString(),MODE_END-LEFT-20),LEFT+6,62,WHITE,false);
         RoomChrome.icon(g,RoomChrome.DOWN,MODE_END-14,61,9,ACCENT);
         for(int side=0;side<2;side++) {
             int x=fieldX(side);
+            if(ffa) {
+                g.fill(x,FIELD_TOP,x+FIELD,FIELD_BOTTOM,over && mx>=x && mx<x+FIELD?HOVER:PANEL);
+                g.drawString(font,"−",x+3,62,ACCENT,false);
+                g.drawCenteredString(font,side==0?minutes+":00":Integer.toString(kills),x+FIELD/2,62,WHITE);
+                g.drawString(font,"+",x+FIELD-9,62,ACCENT,false);
+                continue;
+            }
             var field=limit[side];
             boolean active=field!=null && field.isFocused();
             boolean invalid=active && !valid(side,field.getValue());

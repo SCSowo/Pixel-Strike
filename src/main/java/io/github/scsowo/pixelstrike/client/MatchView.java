@@ -137,7 +137,7 @@ public final class MatchView {
         return tv!=null && now-tvTime<=2000 && !ShopScreen.enrolled();
     }
     static BoardLayout.Broadcast broadcastLayout(GuiGraphics g) {
-        if(board==null || !broadcasting(net.minecraft.Util.getMillis())) return null;
+        if(board==null || ffaInfo()!=null || !broadcasting(net.minecraft.Util.getMillis())) return null;
         int t=0;
         for(var row:board.rows()) if(row.attacker()) t++;
         return BoardLayout.broadcast(g.guiWidth(),g.guiHeight(),Math.max(t,board.rows().size()-t));
@@ -237,7 +237,8 @@ public final class MatchView {
         }
         int width=(int)(g.guiWidth()/scale);
         int right=width-6,limit=Math.min(105,(width/2-48)/2);
-        int y=broadcast?6:width<600?36:6;
+        boolean ffa=ffaInfo()!=null;
+        int y=ffa?36:broadcast?6:width<600?36:6;
         if(!broadcast && playerHeader()) {
             float scaleHud=BoardLayout.playerScale(width,g.guiHeight());
             var vote=ShopScreen.ballot();
@@ -253,10 +254,10 @@ public final class MatchView {
             String from=font.plainSubstrByWidth(f.from,limit),to=font.plainSubstrByWidth(f.to,limit);
             int icon=right-24-font.width(to),x=icon-19-font.width(from);
             g.fill(x-5,y,right,y+18,0xdc0b121b);
-            g.fill(right-2,y,right,y+18,f.attacker?T:CT);
-            g.drawString(font,from,x,y+5,f.attacker?T:CT,false);
+            g.fill(right-2,y,right,y+18,ffa?UiStyle.ACCENT:f.attacker?T:CT);
+            g.drawString(font,from,x,y+5,ffa?WHITE:f.attacker?T:CT,false);
             f.gun.draw(g,icon,y+9,false);
-            g.drawString(font,to,icon+17,y+5,f.attacker?CT:T,false);
+            g.drawString(font,to,icon+17,y+5,ffa?MUTED:f.attacker?CT:T,false);
             y+=20;
         }
         if(broadcast) {
@@ -294,6 +295,7 @@ public final class MatchView {
         if(target==null) return MatchOutline.VANILLA;
         var mc=Minecraft.getInstance();
         if(mc.level!=world || mc.player==null || entity==mc.player) return MatchOutline.VANILLA;
+        if(ffaInfo()!=null) return MatchOutline.HIDDEN;
         var viewer=roster.get(mc.player.getUUID());
         boolean broadcast=viewer==null && !WatchView.watching() && broadcasting(net.minecraft.Util.getMillis());
         return MatchOutline.resolve(viewer,target,broadcast,
@@ -417,7 +419,17 @@ public final class MatchView {
     @SubscribeEvent(priority=EventPriority.LOWEST)
     public static void render(RenderGuiEvent.Post e) {
         var mc=Minecraft.getInstance();
-        if (!visible(mc)) { opened=-1;live(e.getGuiGraphics(),mc);return; }
+        boolean show=visible(mc);
+        var info=ffaInfo();
+        if(info!=null && board!=null && mc.level==world && mc.player!=null) {
+            if(mc.screen==null && !mc.options.hideGui) {
+                var g=e.getGuiGraphics();
+                if(!show && !board.result()) live(g,mc);
+                deathmatch(g,mc,info,show || board.result());
+            }
+            return;
+        }
+        if (!show) { opened=-1;live(e.getGuiGraphics(),mc);return; }
         var g=e.getGuiGraphics();
         g.flush();
         g.pose().pushPose();
@@ -434,6 +446,52 @@ public final class MatchView {
                     e.getGuiGraphics().guiWidth(),e.getGuiGraphics().guiHeight());
         }
     }
+    private static CompoundTag ffaInfo() {
+        var data=ShopScreen.enrolled()?ShopScreen.boardInfo():tv==null?null:tv.boardInfo();
+        return data!=null && data.contains("ffaLimit")?data:null;
+    }
+    private static void deathmatch(GuiGraphics g,Minecraft mc,CompoundTag info,boolean full) {
+        var rows=board.rows();
+        var leader=rows.get(0);
+        var self=roster.get(mc.player.getUUID());
+        var font=mc.font;
+        int height=full?52+rows.size()*16:26;
+        float scale=Math.min(1f,Math.min((g.guiWidth()-10)/324f,(g.guiHeight()-12f)/height));
+        g.pose().pushPose();
+        g.pose().translate(g.guiWidth()/2f,full?(g.guiHeight()-height*scale)/2:5,0);
+        g.pose().scale(scale,scale,1);
+        g.fill(-162,0,162,height,0xe2121522);
+        int limit=info.getInt("ffaLimit");
+        g.fill(-162,0,-162+324*leader.kills()/limit,2,UiStyle.ACCENT);
+        g.drawString(font,ArenaScreen.tr("ffa"),-153,9,UiStyle.ACCENT,false);
+        face(g,mc,leader.id(),-119,6,14);
+        g.drawString(font,font.plainSubstrByWidth(leader.name(),76),-101,9,WHITE,false);
+        g.drawCenteredString(font,board.result()?"#1  "+leader.kills():ObjectiveTime.display(board.seconds()),0,9,WHITE);
+        if(self!=null) g.drawString(font,text("kills").getString()+"  "+self.kills()+" / "+limit,80,9,WHITE,false);
+        if(!full && info.getInt("ffaShield")>0) {
+            int left=Math.max(0,info.getInt("ffaShield")-(int)(world.getGameTime()-received));
+            g.fill(-162,23,-162+324*left/80,26,CT);
+        }
+        if(full) {
+            int[] x={10,50,90,134};
+            for(int j=0;j<x.length;j++) g.drawCenteredString(font,text(labels[j+1]),x[j],31,MUTED);
+            int rank=1;
+            for(int i=0;i<rows.size();i++) {
+                var row=rows.get(i);
+                if(i>0 && MatchBoard.FFA_ORDER.compare(row,rows.get(i-1))!=0) rank=i+1;
+                int y=45+i*16;
+                if(row==self) g.fill(-160,y-2,160,y+13,UiStyle.SELECTED);
+                int color=rank==1?0xffffd37a:row.alive()?WHITE:MUTED;
+                g.drawString(font,"#"+rank,-154,y+1,color,false);
+                face(g,mc,row.id(),-128,y,12);
+                g.drawString(font,font.plainSubstrByWidth(row.name(),94),-110,y+1,color,false);
+                int[] values={row.kills(),row.deaths(),row.assists(),row.damage()};
+                for(int j=0;j<x.length;j++) g.drawCenteredString(font,Integer.toString(values[j]),x[j],y+1,color);
+            }
+        }
+        g.pose().popPose();
+    }
+
     private static void heading(GuiGraphics g,Minecraft mc,boolean solo,CompoundTag info) {
         var font=mc.font;
         var painter=new ReviewPainter(g,mc);
