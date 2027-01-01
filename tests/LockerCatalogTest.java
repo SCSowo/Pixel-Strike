@@ -5,7 +5,7 @@ import net.minecraft.nbt.CompoundTag;
 import io.github.scsowo.pixelstrike.demo.Soundtrack;
 
 public final class LockerCatalogTest {
-    public static void main(String[] args) {
+    public static void main(String[] args) throws java.io.IOException {
         for (int side: new int[]{0,1}) {
             String team=side==1?"CT":"T";
             var data=new CompoundTag();
@@ -21,8 +21,14 @@ public final class LockerCatalogTest {
             data.putString("team","");
             assert primary.matches(MID,1-side);
         }
+        var atlas=javax.imageio.ImageIO.read(LockerCatalogTest.class.getResource("/assets/pixelstrike/textures/gui/locker_albums.png"));
+        var tiles=new java.util.HashSet<LockerIcon>();
         for(var song:Soundtrack.values()){
             var cover=LockerIcon.cover(song);
+            assert tiles.add(cover);
+            assert cover.width()==32 && cover.height()==32;
+            assert cover.tw()==atlas.getWidth() && cover.th()==atlas.getHeight();
+            assert cover.u()>=0 && cover.u()+cover.width()<=cover.tw();
             assert cover.v()>=0 && cover.v()+cover.height()<=cover.th();
             var tag=new CompoundTag();
             song.write(tag);

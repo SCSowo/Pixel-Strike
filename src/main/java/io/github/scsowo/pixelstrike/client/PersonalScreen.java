@@ -79,6 +79,17 @@ final class PersonalScreen extends Screen {
     }
     private double localX(double x) {return (x-width*.5)/MenuPage.scale(width,height)+MenuPage.W*.5;}
     private double localY(double y) {return (y-height*.5)/MenuPage.scale(width,height)+MenuPage.H*.5;}
+    @Override public boolean mouseDragged(double x,double y,int button,double dx,double dy) {
+        if(locker!=null && button==0) {
+            float scale=MenuPage.scale(width,height);
+            if(locker.drag(dx/scale,dy/scale)) return true;
+        }
+        return super.mouseDragged(x,y,button,dx,dy);
+    }
+    @Override public boolean mouseReleased(double x,double y,int button) {
+        if(locker!=null && button==0 && locker.release()) return true;
+        return super.mouseReleased(x,y,button);
+    }
     @Override public boolean mouseScrolled(double x,double y,double amount) {
         if(locker!=null) return locker.scroll(localX(x),localY(y),amount);
         if(history!=null) return history.scroll(localX(x),localY(y),amount);

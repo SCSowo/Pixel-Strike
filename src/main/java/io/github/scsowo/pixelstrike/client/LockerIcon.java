@@ -15,13 +15,28 @@ record LockerIcon(ResourceLocation texture,int u,int v,int width,int height,int 
     private static final ResourceLocation ALBUMS=ResourceLocation.fromNamespaceAndPath("pixelstrike","textures/gui/locker_albums.png");
 
     static LockerIcon cover(Soundtrack song){
-        int row=switch(song) {
+        int tile=switch(song) {
             case NEVADA -> 0;
             case WINDWARD -> 1;
             case YOULIQI -> 2;
             case RADCAT -> 3;
         };
-        return new LockerIcon(ALBUMS,0,row*80,108,80,108,320);
+        return new LockerIcon(ALBUMS,tile%2*32,tile/2*32,32,32,64,64);
+    }
+
+    void drawCover(GuiGraphics g,Soundtrack song,int cx,int cy,int w,int h){
+        int size=Math.min(h,w*3/4),x=cx-size*2/3;
+        var pose=g.pose();
+        pose.pushPose();
+        // GuiGraphics adds 150 in item space. Keep the vanilla disc behind its sleeve.
+        pose.translate(x+size*5/6f,cy,-100);
+        pose.scale(size/14f,size/14f,1);
+        UiStyle.disc(g,song,-8,-8);
+        pose.popPose();
+        pose.pushPose();
+        pose.translate(0,0,75);
+        draw(g,ItemStack.EMPTY,x+size/2,cy,size,size);
+        pose.popPose();
     }
 
     static LockerIcon gun(String id) {

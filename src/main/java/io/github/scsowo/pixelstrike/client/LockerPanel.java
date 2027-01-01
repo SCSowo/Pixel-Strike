@@ -41,12 +41,14 @@ final class LockerPanel {
     private Kind filter=ALL;
     private Popup popup=Popup.NONE;
     private Item picked;
+    private GunPreview preview;
     private String model="";
     private String hint;
 
     LockerPanel(CompoundTag data) {accept(data);}
     void accept(CompoundTag n) {
         catalog=new LockerCatalog(n);
+        preview=null;
         popup=Popup.NONE;
         hits.clear();
         refresh();
@@ -69,12 +71,17 @@ final class LockerPanel {
     private int maxRow(){return Math.max(0,(shown.size()+5)/6-2);}
     boolean back(){
         if(popup==Popup.NONE) return false;
+        preview=null;
         popup=Popup.NONE;
         hits.clear();
         return true;
     }
     boolean scroll(double x,double y,double amount){
         if(amount==0 || y<45 || y>=306 || x<0 || x>=550) return false;
+        if(preview!=null) {
+            preview.zoom(amount,x,y);
+            return true;
+        }
         int step=amount>0?-1:1;
         if(popup==Popup.MODELS) menuOffset=Math.max(0,Math.min(choices.size()+1-8,menuOffset+step));
         else if(popup==Popup.NONE) row=Math.max(0,Math.min(maxRow(),row+step));
@@ -82,8 +89,11 @@ final class LockerPanel {
         hits.clear();
         return true;
     }
+    boolean drag(double dx,double dy){return preview!=null && preview.drag(dx,dy);}
+    boolean release(){return preview!=null && preview.release();}
     boolean click(double x,double y,int button){
         if(button==1) return back();
+        if(preview!=null && preview.press(x,y,button)) return true;
         if(button!=0) return false;
         for(int i=hits.size()-1;i>=0;i--) {
             var hit=hits.get(i);
@@ -222,8 +232,12 @@ final class LockerPanel {
         if(on) outline(g,x,y,w,h,tint());
     }
     private void icon(GuiGraphics g,Item item,int cx,int cy,int w,int h){
-        var icon=item.song()!=null?icons.computeIfAbsent(item.song().id,k->LockerIcon.cover(item.song())):
-                item.kind().gun()?icons.computeIfAbsent(item.id(),LockerIcon::gun):LockerIcon.ITEM;
+        if(item.song()!=null){
+            icons.computeIfAbsent(item.song().id,k->LockerIcon.cover(item.song()))
+                    .drawCover(g,item.song(),cx,cy,w,h);
+            return;
+        }
+        var icon=item.kind().gun()?icons.computeIfAbsent(item.id(),LockerIcon::gun):LockerIcon.ITEM;
         icon.draw(g,item.stack(),cx,cy,w,h);
     }
 
@@ -327,7 +341,10 @@ final class LockerPanel {
                 if(old==null) break;
             }
         }else{
-            actions.add(new Action(tr("inspect","查看"),false,()->popup=Popup.INSPECT));
+            actions.add(new Action(tr("inspect","查看"),false,()->{
+                preview=picked.kind().gun()?new GunPreview(picked.stack()):null;
+                popup=Popup.INSPECT;
+            }));
             if(picked.song()!=null){
                 boolean worn=catalog.worn(picked,side);
                 actions.add(new Action(worn?tr("worn","已装备"):tr("equip","装备"),worn,
@@ -374,21 +391,27 @@ final class LockerPanel {
         popup=Popup.NONE;
         request(action,code,key);
     }
+    private void control(GuiGraphics g,int x,int w,String text,Runnable action) {
+        boolean over=button(x,267,w,18,action);
+        g.fill(x,267,x+w,285,over?0xff454661:0xff303249);
+        g.drawCenteredString(font,text,x+w/2,272,over?WHITE:0xffd6d9e8);
+    }
     private void inspect(GuiGraphics g){
         g.fill(0,45,550,306,0xba070913);
-        g.fillGradient(75,67,475,281,0xff30364e,0xff13172a);
-        g.fill(75,67,475,69,stripe(picked));
-        g.drawCenteredString(font,MapScreen.shorten(font,picked.fullName(),368),275,83,WHITE);
-        icon(g,picked,275,159,332,106);
-        String availability=picked.usable(1)?picked.usable(0)?"CT  /  T":"CT":"T";
-        g.drawCenteredString(font,picked.kind().title()+"     "+availability,275,220,tint());
-        if(picked.kind().gun()) {
-            String stats=tr("stats","购买 $%s      击杀奖励 $%s      备弹 %s",picked.price(),
-                    picked.data().getInt("reward"),picked.data().getInt("reserve"));
-            g.drawCenteredString(font,MapScreen.shorten(font,stats,380),275,235,MUTED);
-        }
-        boolean over=button(239,252,72,18,()->popup=Popup.NONE);
-        g.fill(239,252,311,270,over?0xff454661:0xff303249);
-        g.drawCenteredString(font,tr("close","关闭"),275,257,WHITE);
+        button(38,54,474,241,()->{});
+        g.fillGradient(38,54,512,164,0xff30364e,0xff4b5670);
+        g.fillGradient(38,164,512,295,0xff4b5670,0xff13172a);
+        g.fill(38,54,512,56,stripe(picked));
+        g.drawCenteredString(font,MapScreen.shorten(font,picked.fullName(),450),275,65,WHITE);
+        if(preview!=null) {
+            preview.draw(g);
+            control(g,50,20,"<",()->preview.turn(-30));
+            control(g,72,52,net.minecraft.network.chat.Component.translatable("controls.reset").getString(),preview::reset);
+            control(g,126,20,">",()->preview.turn(30));
+            control(g,404,20,"-",()->preview.zoom(-1));
+            control(g,426,52,preview.percent()+"%",preview::reset);
+            control(g,480,20,"+",()->preview.zoom(1));
+        } else icon(g,picked,275,168,332,144);
+        control(g,239,72,tr("close","关闭"),this::back);
     }
 }
