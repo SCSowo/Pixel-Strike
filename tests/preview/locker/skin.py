@@ -63,18 +63,14 @@ def make(t):
  box('head',[(0,0),(32,0)],(0,-12,0),(8,8,8),
  [side,face,rev(side),'bccdddcb cddeeedc deffgfed eddefedd cdcddcdc bcbcdccb abcbacbb aababbab','ccddcdcc cdeedddc deeffeed efggfefe deefedef cddeedee edcdedcd fedddedf','aabbbbaa abccccba abccdcba abbccbba abciicba bciijiib cijjjjic cjkkkkjc'],
  [headset,bangs,rev(headset),'........ .d....d. .c.dd.c. ..d..e.. .c..dc.c .b..cb.b .a..b.a. ..a..a..',ear,None])
- # Sailor collar and pleated hem / cropped sports jersey and shorts.
+ # Sailor collar and pleated hem for both teams.
  edge='8 8 9 w v w v w x 2 3 2'
  body='89ijji98 89jkkj98 789kk987 w789987w vw7887wv uvw77wvu vuvvvvuv wvvuuvvw wvvuvvvw 12222221 23322332 32422423'
  trim='98....89 .98..89. ..9889.. ...66... v.8778.v vw7..7wv vw7..7wv .wv..vw. v......v ...99... ........ .3....3.'
  back='78ijji87 78899887 78888887 78888887 78888887 78888887 67888876 wvvvvvvw wvvuvvvw 12222221 23322332 32422423'
  badge='.899998. .u....u. ..u..u.. ...66... ..6..6.. .6u66u6. .6u66u6. ..6..6.. ........ ........ ........ .3....3.'
  if t:
-  edge='8 7 8 8 7 8 8 w i j 1 2'
-  body='87ijji78 897kk798 98877889 89988998 88999988 88999888 78988987 wvvuvvvw ijjjjjji jkkkkkkj 11222211 23322332'
-  trim='..6..6.. ...66... 9......9 9....uu9 v....uuv v......v 9......9 uv....vu ........ ........ ...rr... .8....8.'
-  back='87ijji78 89766798 98888889 89988998 88999988 88999888 78988987 wvvuvvvw ijjjjjji jkkkkkkj 11222211 23322332'
-  badge='........ ....r... ...6.... .676676. .uuuuuu. .utuutu. .676676. ........ ........ ........ ........ .8....8.'
+  badge='.899998. ....r... ...6.... .676676. .uuuuuu. .utuutu. .676676. ........ ........ ........ ........ .3....3.'
  box('body',[(16,16),(16,32)],(0,-2,0),(8,12,4),
      [edge,body,edge,back,'8','2'],[None,trim,None,badge,None,None])
  for left in (0,1):
@@ -83,23 +79,15 @@ def make(t):
   outer='ijji jkkj wvvw vuuv wvvw 8998 ijji jkkj kkkk kkkk kkkk jkkj'
   cuff='. . 9 v . 8 . . . . . .'.split()
   fold='... ... vvu v.. w.. 89v ... ... ... ... ... ...'.split()
-  if t:
-   arm='889 899 889 uuv 899 ijj jkk kkk kkk kkk kkk kkj'
-   outer='7887 8998 7887 vuuv 8998 ijji jkkj kkkk kkkk kkkk kkkk jkkj'
-   cuff='8 9 8 u 8 . . . . . . .'.split()
-   fold='899 9.9 8.9 uuv 899 ... ... ... ... ... ... ...'.split()
   if left:
    cuff[9:11]=fold[9:11]=['v','8'] if t else ['8','v']
   box('arm'+str(left),[(32,48),(48,48)] if left else [(40,16),(40,32)],(5.5 if left else -5.5,-2,0),(3,12,4),
-   [outer,flip(arm),outer,arm,'8' if t else 'j','j'],[cuff,flip(' '.join(fold)),cuff,fold,None,None])
+   [outer,flip(arm),outer,arm,'j','j'],[cuff,flip(' '.join(fold)),cuff,fold,None,None])
   leg='2342 2332 1221 ijji jkkj kkkk kkkk 8998 vuuv uvvu 8998 wvvw'
   hem='3.4. 2.3. 7887 .... .... .... .... .... .... v..v 8998 wvvw'
-  if t:
-   leg='2332 2322 1121 ijji jkkj kkkk kkkk kkkk kkkk 8998 vuuv 2332'
-   hem='8... 8... 7... .... .... .... .... .... .... 8998 .88. 1221'
-  inner='2 2 1 i j k k k k 8 v 2' if t else '2 2 1 i j k k 9 v v 8 w'
+  inner='2 2 1 i j k k 9 v v 8 w'
   box('leg'+str(left),[(16,48),(0,48)] if left else [(0,16),(0,32)],(2 if left else -2,10,0),(4,12,4),
-   [inner if left else leg,flip(leg),leg if left else inner,leg if left else rev(leg),'2','2' if t else 'x'],
+   [inner if left else leg,flip(leg),leg if left else inner,leg if left else rev(leg),'2','x'],
    [None if left else hem,flip(hem),hem if left else None,hem if left else rev(hem),None,None])
  name=('T' if t else 'CT')+'_Slim'
  im.save(name+'.png')
@@ -126,8 +114,8 @@ def render(v,a,pose=False):
     arm=part.startswith('arm')
     ox=sign*(5.5 if arm else 2)
     oy=-7 if arm else 4
-    roll=-sign*(.145 if arm else (.105 if v else .018))
-    pitch=(.32 if f==sign else -.18) if arm else ((-.14 if f==sign else .14) if v else 0)
+    roll=-sign*(.145 if arm else .018)
+    pitch=(.32 if f==sign else -.18) if arm else 0
   tilt=.075 if pose else .12
   poly=[];depth=0
   for x,y,z in points:
