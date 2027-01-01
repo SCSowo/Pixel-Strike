@@ -37,10 +37,15 @@ final class RoomSettings {
             } else PersonalScreen.load("CT".equals(room.n.getString("team"))?30:0,"");
         });
         row(room,y+58,GUN,GunEditor.text("botPool"),()->{
+            if(room.n.getBoolean("botBoard")) return room.n.getBoolean("botAll")?BotBoardScreen.selectAll().getString():
+                    "CT "+room.n.getInt("botCT")+"  ·  T "+room.n.getInt("botT");
             int manual=room.n.getInt("manualPools");
             if(!room.n.contains("manualPools")) return "";
             return manual==0?text("auto","自动").getString():text("manual","手动 %s / 4",manual).getString();
-        },()->admin.openEquipment("botPool","CT".equals(room.n.getString("team"))?2:0)).active=room.n.getBoolean("botPools");
+        },()->{
+            if(room.n.getBoolean("botBoard")) admin.openEquipment("botBoard",0);
+            else admin.openEquipment("botPool","CT".equals(room.n.getString("team"))?2:0);
+        }).active=room.n.getBoolean("botPools");
         if(room.n.contains("profileRevision")) row(room,y+87,BOT,tr("aiProfiles"),()->{
             int a=0,b=0;
             for(int i=0;i<20;i++) if(room.n.getBoolean("bot"+i)) {

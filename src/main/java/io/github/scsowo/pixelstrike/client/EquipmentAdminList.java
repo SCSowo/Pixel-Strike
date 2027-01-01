@@ -63,7 +63,7 @@ final class EquipmentAdminList {
         page=selected=0;
         refresh();
     }
-    private static String normalize(String text) {
+    static String normalize(String text) {
         return text.toLowerCase(Locale.ROOT).replace(" ","").replace("_","").replace("-","");
     }
     private void refresh() {

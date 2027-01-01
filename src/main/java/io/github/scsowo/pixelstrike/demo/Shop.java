@@ -19,6 +19,7 @@ public final class Shop {
         final Map<UUID,Wallet> accounts=new HashMap<>();
         final List<Product> products=new ArrayList<>();
         GunCatalog catalogData;
+        int productRevision;
         final Map<String,Product> presets=new HashMap<>();
         final Map<UUID,BotLoadout> bots=new HashMap<>();
         final Map<UUID,Set<String>> equipped=new HashMap<>();
@@ -271,7 +272,9 @@ public final class Shop {
     }
 
     private static void ensureCatalog(ServerLevel level) {
-        if(state().products.isEmpty() || state().catalogData!=GunCatalog.get(level)) catalog(level);
+        var roomState=state();
+        if(roomState.products.isEmpty() || roomState.catalogData!=GunCatalog.get(level)
+                || roomState.productRevision!=roomState.catalogData.productRevision()) catalog(level);
     }
     public static int gunCount(ServerLevel level) {
         ensureCatalog(level);
@@ -296,6 +299,7 @@ public final class Shop {
         roomState.sidearms.clear();
         roomState.presets.clear();
         roomState.catalogData=GunCatalog.get(level);
+        roomState.productRevision=roomState.catalogData.productRevision();
         if (ModList.get().isLoaded("tacz")) {
             add("pistols","glock_17",200,"T");
             add("pistols","m1911",200,"CT");
@@ -347,6 +351,8 @@ public final class Shop {
                 if(base==null) base=resolve(null,e.key(),e.price(),e.team());
                 if(base!=null) apply(e,base);
             }
+            if(!roomState.products.isEmpty()) roomState.catalogData.migrateBotTeam(pool->roomState.products.stream()
+                    .filter(v->pool.accepts(v.team,v.group)).map(Product::key).toList());
         }
         roomState.products.add(new Product("gear","vest",650,"",new ItemStack(Items.IRON_CHESTPLATE)));
         roomState.products.add(new Product("gear","full",1000,"",new ItemStack(Items.IRON_HELMET)));
@@ -396,19 +402,21 @@ public final class Shop {
     static boolean botMayPickUp(boolean t,ItemStack stack) {
         if(CompetitiveGuns.retired(stack)) return false;
         var pool=Pool.of(t,sidearm(stack));
-        var allowed=state().catalogData.pool(pool);
-        if(allowed.isEmpty()) return true;
         var gun=findGun(gunKey(stack));
-        return gun!=null && allowed.contains(gun.key) && pool.accepts(gun.team,gun.group);
+        return gun!=null && pool.accepts(gun.team,gun.group) && state().catalogData.botAllowed(t,gun.key);
     }
     private static List<BotMarket.Gun> offers(boolean t,boolean pistol,ItemStack current) {
         var pool=Pool.of(t,pistol);
-        var allowed=state().catalogData.pool(pool);
+        var catalog=state().catalogData;
         String held=gunKey(current);
-        if(!current.isEmpty() && (!pistol || allowed.contains(held)
-                || allowed.isEmpty() && !held.equals(t?"glock_17":"m1911"))) return List.of();
+        if(!current.isEmpty()) {
+            if(!pistol) return List.of();
+            // Keep a purchased sidearm. In manual mode the free pistol may also be a chosen gun.
+            boolean keep=catalog.botAll() ? !held.equals(t?"glock_17":"m1911") : catalog.botSelected(t,held);
+            if(keep) return List.of();
+        }
         return state().products.stream().filter(g->pool.accepts(g.team,g.group) && !g.key.equals(held)
-                && (allowed.isEmpty() || allowed.contains(g.key)))
+                && catalog.botAllowed(t,g.key))
                 .map(g->new BotMarket.Gun(g.key,g.price,g.group.equals("rifles"))).toList();
     }
 
@@ -446,7 +454,6 @@ public final class Shop {
         if(side.isEmpty() || (plan!=BotTactics.Buy.FULL && plan!=BotTactics.Buy.FORCE)) return;
         boolean t=side.get(0).t;
         var pool=Pool.of(t,false);
-        var allowed=roomState.catalogData.pool(pool);
         var need=new ArrayList<net.minecraft.world.entity.LivingEntity>();
         for(var p:((ServerLevel)side.get(0).level()).players()) {
             if(!RoundDemo.participant(p) || RoundDemo.attacker(p)!=t || !p.isAlive()
@@ -461,7 +468,7 @@ public final class Shop {
             int budget=BotCommand.giftBudget(payer.cash,roomState.accounts.get(need.get(0).getUUID()).cash,plan);
             if(budget<=0) continue;
             var choice=roomState.products.stream().filter(v->pool.accepts(v.team,v.group) && v.price>0 && v.price<=budget
-                    && (allowed.isEmpty() || allowed.contains(v.key))).max(Comparator.comparingInt(Product::price));
+                    && roomState.catalogData.botAllowed(t,v.key)).max(Comparator.comparingInt(Product::price));
             if(choice.isEmpty()) continue;
             var receiver=need.remove(0);
             var gun=order(payer,t,choice.get().key,false);
@@ -690,31 +697,81 @@ public final class Shop {
         ArenaPackets.send(p,new ArenaPackets.Menu(tag));
     }
 
+    private static boolean botSelected(Product gun,boolean t,GunCatalog catalog) {
+        return (gun.team.isEmpty() || gun.team.equals(t?"T":"CT")) && catalog.botSelected(t,gun.key);
+    }
+
+    public static void botSummary(ServerLevel level,CompoundTag tag) {
+        ensureCatalog(level);
+        var roomState=state();
+        var catalog=roomState.catalogData;
+        int ct=0,t=0;
+        for(var gun:roomState.products) if(GROUPS.contains(gun.group)) {
+            if(botSelected(gun,false,catalog)) ct++;
+            if(botSelected(gun,true,catalog)) t++;
+        }
+        tag.putBoolean("botBoard",true);
+        tag.putBoolean("botAll",catalog.botAll());
+        tag.putInt("botRevision",catalog.botRevision());
+        tag.putInt("botCT",ct);
+        tag.putInt("botT",t);
+    }
+
+    public static void botBoard(ServerPlayer p,String action,int slot,String key) {
+        if(!p.hasPermissions(2) || p.isRemoved() || RoundDemo.running() || slot<0 || slot>1) return;
+        ensureCatalog(p.serverLevel());
+        var roomState=state();
+        var catalog=roomState.catalogData;
+        switch(action) {
+            case "botBoard" -> {if(slot!=0 || !key.isEmpty()) return;}
+            case "botAll" -> {
+                if(!key.isEmpty()) return;
+                catalog.botAll(slot==1);
+            }
+            case "botAdd","botDrop" -> {
+                var gun=findGun(key);
+                if(gun==null) return;
+                var pool=Pool.of(slot==0,gun.group.equals("pistols"));
+                if(!pool.accepts(gun.team,gun.group)) return;
+                catalog.botSelect(pool,key,action.equals("botAdd"));
+            }
+            default -> {return;}
+        }
+        var tag=new CompoundTag();
+        tag.putString("msg","loadout");
+        tag.putString("group","botBoard");
+        tag.putBoolean("all",catalog.botAll());
+        tag.putInt("botRevision",catalog.botRevision());
+        var items=new ListTag();
+        for(var gun:roomState.products) if(GROUPS.contains(gun.group)) {
+            var entry=details(gun);
+            entry.putBoolean("ctSelected",botSelected(gun,false,catalog));
+            entry.putBoolean("tSelected",botSelected(gun,true,catalog));
+            items.add(entry);
+        }
+        tag.put("items",items);
+        ArenaPackets.send(p,new ArenaPackets.Menu(tag));
+    }
+
+    // Older clients can still inspect the per-category rows, but their automatic/manual actions
+    // have no team-wide equivalent and must not overwrite the shared board.
     public static void botPool(ServerPlayer p,String action,int code,String key) {
         var roomState=state();
         if(!p.hasPermissions(2) || p.isRemoved() || RoundDemo.running() || code<0 || code>=Pool.values().length) return;
         ensureCatalog(p.serverLevel());
         var pool=Pool.values()[code];
-        if(action.equals("botAuto")) roomState.catalogData.automatic(pool);
-        else if(action.equals("botManual")) roomState.catalogData.mode(pool,false,false);
-        else if(action.equals("botAllow") || action.equals("botBlock")) {
-            var gun=findGun(key);
-            if(gun==null || !pool.accepts(gun.team,gun.group)) return;
-            roomState.catalogData.mode(pool,false,false);
-            roomState.catalogData.select(pool,key,action.equals("botAllow"));
-        } else if(!action.equals("botPool")) return;
         var tag=new CompoundTag();
         tag.putString("msg","loadout");
         tag.putString("group","botPool");
         tag.putInt("code",code);
         tag.putString("focus",key);
-        var selection=roomState.catalogData.choices(pool,false);
-        tag.putBoolean("auto",roomState.catalogData.pool(pool).isEmpty());
-        tag.putBoolean("manual",!selection.isEmpty());
+        tag.putBoolean("auto",roomState.catalogData.botAll());
         var items=new ListTag();
         for(var v:roomState.products) if(pool.accepts(v.team,v.group)) {
             var entry=details(v);
-            entry.putBoolean("allowed",selection.contains(v.key));
+            boolean selected=roomState.catalogData.botSelected(pool.team.equals("T"),v.key);
+            if(selected) tag.putBoolean("manual",true);
+            entry.putBoolean("allowed",selected);
             items.add(entry);
         }
         tag.put("items",items);
@@ -858,6 +915,7 @@ public final class Shop {
         if(gun!=null && onGunPage(gun,code) && roomState.catalogData.remove(key,roomState.presets.containsKey(key))) {
             roomState.products.remove(gun);
             roomState.equipped.clear();
+            roomState.productRevision=roomState.catalogData.productRevision();
         }
         if(code==ArenaPackets.GUN_ADMIN_CODE) gunAdmin(p,"");
         else showLoadout(p,code,"");
@@ -878,7 +936,10 @@ public final class Shop {
         } else if(!roomState.catalogData.put(entry)) return null;
         // Rebuild to put a restored template back at its original position in the lineup.
         if(restoring) catalog(p.serverLevel());
-        else apply(entry,gun);
+        else {
+            apply(entry,gun);
+            roomState.productRevision=roomState.catalogData.productRevision();
+        }
         return gun;
     }
 

@@ -33,9 +33,10 @@ public final class GunRemovalGameTest {
                 } finally {buf.release();}
             }
         }
-        CompoundTag rifle() {
+        CompoundTag rifle() {return gun(KEY);}
+        CompoundTag gun(String key) {
             for(var row:menu.getList("items",Tag.TAG_COMPOUND))
-                if(KEY.equals(((CompoundTag)row).getString("key"))) return (CompoundTag)row;
+                if(key.equals(((CompoundTag)row).getString("key"))) return (CompoundTag)row;
             return new CompoundTag();
         }
         void checkAdmin(GameTestHelper h,int count) {
@@ -54,6 +55,70 @@ public final class GunRemovalGameTest {
             h.assertTrue(keys.size()==count && keys.contains("ump45") && keys.contains(CompetitiveGuns.AK),
                     "expected all categories and teams");
         }
+    }
+
+    @GameTest(template="rollback",timeoutTicks=60)
+    public static void botBoard(GameTestHelper h) throws ReflectiveOperationException {
+        if(!net.minecraftforge.fml.ModList.get().isLoaded("tacz")) {h.succeed();return;}
+        var level=h.getLevel();
+        var player=new FakePlayer(level,new GameProfile(UUID.randomUUID(),"BotEditor")) {
+            boolean op;
+            @Override public boolean hasPermissions(int level) {return op && level<=2;}
+        };
+        var capture=new Capture();
+        new ServerGamePacketListenerImpl(level.getServer(),capture,player);
+        var handle=ArenaPackets.class.getDeclaredMethod("handle",ServerPlayer.class,ArenaPackets.Request.class);
+        handle.setAccessible(true);
+        // Keep both the shared catalog and per-room wallets isolated from other game tests.
+        var store=level.getServer().overworld().getDataStorage();
+        var previous=GunCatalog.get(level);
+        var scope=RoomScope.enter(new RoomScope());
+        try {
+            var catalog=new GunCatalog();
+            store.set("pixelstrike_guns",catalog);
+            var manual=new ArenaPackets.Request("botAll",0,"");
+            handle.invoke(null,player,manual);
+            h.assertTrue(catalog.botAll() && capture.menu.isEmpty(),"non-OP changed AI configuration");
+            player.op=true;
+            handle.invoke(null,player,new ArenaPackets.Request("botBoard",0,""));
+            h.assertTrue(capture.menu.getString("group").equals("botBoard") && capture.menu.getBoolean("all")
+                    && capture.menu.getList("items",Tag.TAG_COMPOUND).size()==Shop.gunCount(level),"missing AI catalog");
+            handle.invoke(null,player,manual);
+            handle.invoke(null,player,new ArenaPackets.Request("botAdd",0,KEY));
+            handle.invoke(null,player,new ArenaPackets.Request("botAdd",0,"ump45"));
+            handle.invoke(null,player,new ArenaPackets.Request("botAdd",1,KEY));
+            h.assertTrue(capture.rifle().getBoolean("ctSelected") && !capture.rifle().getBoolean("tSelected")
+                    && capture.gun("ump45").getBoolean("tSelected") && !capture.gun("ump45").getBoolean("ctSelected"),
+                    "team restrictions or independent selections lost");
+            var saved=capture.menu.getList("items",Tag.TAG_COMPOUND).copy();
+            var ump=ItemStack.of(capture.gun("ump45").getCompound("stack"));
+            var pistol=ItemStack.of(capture.gun("deagle").getCompound("stack"));
+            h.assertTrue(Shop.botMayPickUp(true,ump) && !Shop.botMayPickUp(false,ump)
+                    && !Shop.botMayPickUp(false,pistol),"empty category became unrestricted");
+            handle.invoke(null,player,new ArenaPackets.Request("botAll",1,""));
+            var drop=new ArenaPackets.Request("botDrop",1,KEY);
+            handle.invoke(null,player,drop);
+            handle.invoke(null,player,new ArenaPackets.Request("botAdd",1,"ump45"));
+            h.assertTrue(capture.menu.getBoolean("all") && Shop.botMayPickUp(false,ump)
+                    && Shop.botMayPickUp(false,pistol),"all did not unlock both weapon types");
+            handle.invoke(null,player,manual);
+            h.assertTrue(!capture.menu.getBoolean("all") && saved.equals(capture.menu.get("items"))
+                    && !Shop.botMayPickUp(false,ump),"all overwrote saved choices");
+            var ct=UUID.randomUUID();
+            var t=UUID.randomUUID();
+            Shop.beginHalf(level,java.util.Set.of(ct,t),true);
+            var defender=Shop.equipBot(ct,false);
+            h.assertTrue(KEY.equals(defender.primary().getOrCreateTag().getString("GunId"))
+                    && "tacz:m1911".equals(defender.pistol().getOrCreateTag().getString("GunId")),"CT buy");
+            h.assertTrue("tacz:ump45".equals(Shop.equipBot(t,true).primary().getOrCreateTag().getString("GunId")),"T buy");
+            handle.invoke(null,player,drop);
+            h.assertTrue(!Shop.botMayPickUp(false,defender.primary()) && Shop.botMayPickUp(true,ump),
+                    "removing the final CT gun enabled fallback or changed T");
+        } finally {
+            store.set("pixelstrike_guns",previous);
+            RoomScope.enter(scope);
+        }
+        h.succeed();
     }
 
     @GameTest(template="rollback",timeoutTicks=60)

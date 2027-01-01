@@ -34,6 +34,7 @@ final class ManagementScreen extends ArenaScreen {
     static ManagementScreen owner(Screen screen) {
         if(screen instanceof GunEditor editor) screen=editor.parent;
         if(screen instanceof GunAdminScreen catalog) screen=catalog.parent;
+        else if(screen instanceof BotBoardScreen board) screen=board.parent;
         else if(screen instanceof EquipmentAdminScreen equipment) screen=equipment.parent;
         else if(screen instanceof PersonalScreen personal) screen=personal.parent;
         else if(screen instanceof BotNameScreen bot) screen=bot.room;

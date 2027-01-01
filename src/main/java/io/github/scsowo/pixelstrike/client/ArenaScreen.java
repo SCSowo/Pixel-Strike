@@ -52,6 +52,15 @@ public class ArenaScreen extends MenuPage {
                 return;
             }
             if(current instanceof GunAdminScreen) return;
+            if("botBoard".equals(group)) {
+                if(!managing || !manager.n.getBoolean("botBoard")) return;
+                if(current instanceof BotBoardScreen board) board.accept(n);
+                else if(current==manager && group.equals(manager.openingEquipment)) {
+                    manager.openingEquipment="";
+                    mc.setScreen(new BotBoardScreen(manager,n));
+                }
+                return;
+            }
             boolean bots="botPool".equals(group);
             if(bots || (manager!=null && manager.n.getBoolean("gunAdmin")
                     && ("knives".equals(group) || "startPool".equals(group)))) {
@@ -114,6 +123,8 @@ public class ArenaScreen extends MenuPage {
                     || (manager!=null && manager.page.managing() && manager.slot!=n.getInt("slot"))) {
                 n.putString("msg","");
                 mc.setScreen(playing?null:next(n,null));
+            } else if(mc.screen instanceof BotBoardScreen board) {
+                board.poll(n);
             } else if(manager!=null && (mc.screen instanceof GunAdminScreen || mc.screen instanceof EquipmentAdminScreen
                     || mc.screen instanceof GunEditor editor && editor.parent instanceof GunAdminScreen)) {
                 manager.update(n);

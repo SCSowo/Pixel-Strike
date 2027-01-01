@@ -94,7 +94,9 @@ F6 和 `/psmenu` 共用房间，客户端根据 `Menu.op` 和 `active` 显示管
 
 移除枪械沿用协议 16。仅向赛前管理员下发的已登记枪械条目带 `canRemove=true`。旧服缺少该字段时不显示移除入口。确认后发送 `Request("gunRemove", code, key)`，服务端复核权限、赛前状态、页面编号、阵营、分类和商品键。操作后仅向请求者返回当前 `loadout` 页，目标已不存在时也返回最新列表。
 
-赛前管理菜单带 `botPools` 时开放 AI 配枪。`botPool` 查看，`botAllow` 和 `botBlock` 分别勾选或取消一个商品，`botAuto`、`botManual` 在自动和手动之间切换。手动清单独立保存，`autoBots` 和 `autoStarters` 按阵营与主副武器记录暂停状态。槽位 0–3 依次对应 T 主、T 副、CT 主、CT 副。服务端校验权限、赛前状态、枪械分类和阵营，返回 `group=botPool` 的配枪页。AI 投掷复用玩家投掷物的同步流程。
+赛前 OP 管理菜单带 `botBoard=true` 时开放四栏 AI 配枪。`botAll` 表示全选，`botCT` 和 `botT` 分别统计当前可用的手选项。客户端用 `Request("botBoard",0,"")` 查看。`botAdd` 和 `botDrop` 用槽位 0 表示 T、1 表示 CT，值为最长 128 字符的商品键。`botAll` 以槽位 1 开启、0 关闭，值为空。服务端复核权限、赛前状态、枪械和阵营，全选期间禁止编辑手选清单。
+
+响应为 `msg=loadout`、`group=botBoard`，带 `all` 和 `items`。每款枪只发送一次，`ctSelected`、`tSelected` 始终表示各队手选状态。管理菜单和响应共用 `botRevision`，页面轮询发现变化时才重取目录。旧客户端的 `botPool` 入口只读。初始装备仍按阵营、主副武器记录 `autoStarters`。AI 投掷复用玩家投掷物的同步流程。
 
 ## 匕首
 

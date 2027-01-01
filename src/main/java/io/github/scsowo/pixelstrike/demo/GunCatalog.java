@@ -38,16 +38,58 @@ public final class GunCatalog extends SavedData {
                     (pistol?group.equals("pistols"):group.equals("smgs") || group.equals("rifles"));
         }
     }
-    // Empty pools use the original role-based purchasing policy.
+    // Retain the save's four buckets for compatibility. The AI board reads their union per team.
     private final Map<Pool,Set<String>> pools=new EnumMap<>(Pool.class);
+    private boolean botAll=true;
+    private String legacyOpenTeam="";
+    // The save is shared across rooms. Only product edits invalidate a room's compiled templates.
+    private int productRevision,selectionRevision;
+    int productRevision() {return productRevision;}
+    int botRevision() {return productRevision+selectionRevision;}
+    boolean botAll() {return botAll;}
+    void botAll(boolean enabled) {
+        if(botAll==enabled) return;
+        botAll=enabled;
+        // An explicit choice must also survive a save with no gun pack installed.
+        legacyOpenTeam="";
+        selectionRevision++;
+        setDirty();
+    }
+    boolean botSelected(boolean t,String key) {
+        return pools.getOrDefault(Pool.of(t,false),Set.of()).contains(key)
+                || pools.getOrDefault(Pool.of(t,true),Set.of()).contains(key);
+    }
+    // The caller checks eligibility against the live product catalog, including built-in guns.
+    boolean botAllowed(boolean t,String key) {
+        return botAll || botSelected(t,key);
+    }
+    void botSelect(Pool pool,String key,boolean enabled) {
+        var entry=changes.get(key);
+        if(botAll || enabled && entry!=null && !entry.team.isEmpty() && !pool.team.equals(entry.team)) return;
+        boolean t=pool.team.equals("T");
+        if(botSelected(t,key)==enabled) return;
+        select(pool,key,enabled);
+        // A pack can move a saved product between categories.
+        if(!enabled) select(Pool.of(t,!pool.pistol),key,false);
+    }
+    // An entirely unconfigured opponent was unrestricted in the old format. Resolve that team
+    // once, after templates are available. Explicit empty selections in new saves stay empty.
+    void migrateBotTeam(java.util.function.Function<Pool,List<String>> eligible) {
+        if(legacyOpenTeam.isEmpty()) return;
+        for(var pool:Pool.values()) if(legacyOpenTeam.equals(pool.team))
+            for(String key:eligible.apply(pool)) select(pool,key,true);
+        legacyOpenTeam="";
+        setDirty();
+    }
     // Automatic mode suspends manual choices without destroying the saved list.
     private final Set<Pool> autoBots=EnumSet.noneOf(Pool.class);
     private final Set<Pool> autoStarters=EnumSet.noneOf(Pool.class);
     Set<String> pool(Pool pool) {return autoBots.contains(pool)?Set.of():choices(pool,false);}
     public static int manualPools(ServerLevel level) {
         var catalog=get(level);
+        if(catalog.botAll()) return 0;
         int count=0;
-        for(var pool:Pool.values()) if(!catalog.pool(pool).isEmpty()) count++;
+        for(var pool:Pool.values()) if(!catalog.choices(pool,false).isEmpty()) count++;
         return count;
     }
     Set<String> choices(Pool pool,boolean starter) {
@@ -63,7 +105,10 @@ public final class GunCatalog extends SavedData {
         if(!enabled && !pools.containsKey(pool)) return;
         var selected=pools.computeIfAbsent(pool,k->new LinkedHashSet<>());
         if(enabled && selected.size()>=2*MAX_GUNS) return;
-        if(enabled?selected.add(key):selected.remove(key)) setDirty();
+        if(enabled?selected.add(key):selected.remove(key)) {
+            selectionRevision++;
+            setDirty();
+        }
     }
     void automatic(Pool pool) {mode(pool,false,true);}
 
@@ -118,12 +163,14 @@ public final class GunCatalog extends SavedData {
         changes.remove(key);
         if(preset) removedGuns.add(key);
         for(var pool:Pool.values()) forgetChoice(pool,key);
+        productRevision++;
         setDirty();
         return true;
     }
 
     boolean restorePreset(String key) {
         if(!removedGuns.remove(key)) return false;
+        productRevision++;
         setDirty();
         return true;
     }
@@ -133,6 +180,7 @@ public final class GunCatalog extends SavedData {
         removedGuns.remove(e.key);
         changes.put(e.key,e);
         for(var pool:Pool.values()) if(!e.team.isEmpty() && !e.team.equals(pool.team)) forgetChoice(pool,e.key);
+        productRevision++;
         setDirty();
         return true;
     }
@@ -160,6 +208,13 @@ public final class GunCatalog extends SavedData {
         }
         for(var key:tag.getList("removedGuns",Tag.TAG_STRING))
             saved.remove(CompetitiveGuns.migrate(key.getAsString()),true);
+        if(tag.contains("botAll",Tag.TAG_BYTE)) saved.botAll=tag.getBoolean("botAll");
+        else {
+            saved.botAll=Arrays.stream(Pool.values()).allMatch(pool->saved.pool(pool).isEmpty());
+            if(!saved.botAll) for(String team:List.of("T","CT"))
+                if(Arrays.stream(Pool.values()).noneMatch(pool->pool.team.equals(team) && !saved.choices(pool,false).isEmpty()))
+                    saved.legacyOpenTeam=team;
+        }
         saved.setDirty(false);
         return saved;
     }
@@ -186,6 +241,7 @@ public final class GunCatalog extends SavedData {
             if(!choices.isEmpty()) groups.put(pool.name(),choices);
         });
         tag.put("botPools",groups);
+        if(legacyOpenTeam.isEmpty()) tag.putBoolean("botAll",botAll);
         var defaults=new CompoundTag();
         starters.forEach((pool,keys)->{
             var choices=new ListTag();

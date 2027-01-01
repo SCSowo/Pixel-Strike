@@ -15,7 +15,10 @@ abstract class MenuPage extends Screen {
     MenuPage(Component title) {super(title);}
 
     void drawAdminSearch(GuiGraphics g,EditBox field,int left) {
-        int right=W-12,y=field.getY(),dim=0xffb1b0ca;
+        drawAdminSearch(g,field,left,W-12);
+    }
+    void drawAdminSearch(GuiGraphics g,EditBox field,int left,int right) {
+        int y=field.getY(),dim=field.active?0xffb1b0ca:0xff797989;
         g.fill(left,y-6,right,y+14,0xff171627);
         g.renderOutline(left,y-6,right-left,20,field.isFocused()?ACCENT:0xff393951);
         g.renderOutline(left+6,y,6,6,dim);

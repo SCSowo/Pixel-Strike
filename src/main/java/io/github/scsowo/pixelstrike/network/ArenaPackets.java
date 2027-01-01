@@ -109,7 +109,8 @@ public final class ArenaPackets {
     }
     private static int valueLimit(String action) {
         return switch(action) {
-            case "loadout","gunRemove","roomSet","roomStart","buy","buyDrop","refund","starter","startAllow","startBlock","botAllow","botBlock" -> GunCatalog.MAX_KEY;
+            case "loadout","gunRemove","roomSet","roomStart","buy","buyDrop","refund","starter","startAllow","startBlock",
+                    "botAllow","botBlock","botAdd","botDrop" -> GunCatalog.MAX_KEY;
             case "botName" -> 32+BotRoster.NAME_LIMIT;
             case "botPro" -> 32+BotRoster.TEAM_LIMIT;
             case "aiSave","aiUse","aiDelete","aiOverwrite" -> 15+BotRoster.TEAM_LIMIT;
@@ -220,6 +221,7 @@ public final class ArenaPackets {
             n.putBoolean("gunAdmin",true);
             n.putInt("gunCount",Shop.gunCount(p.serverLevel()));
             n.putInt("manualPools",GunCatalog.manualPools(p.serverLevel()));
+            Shop.botSummary(p.serverLevel(),n);
             var teams=new net.minecraft.nbt.ListTag();
             BotRoster.lineups(io.github.scsowo.pixelstrike.Config.BOT_PRO_TEAMS.get()).forEach((name,players)->{
                 var team=new CompoundTag();
@@ -305,6 +307,7 @@ public final class ArenaPackets {
         switch(m.action) {
             case "starter","startPool","startAllow","startBlock","startReset","startManual" -> { Shop.starter(p,m.action,m.slot,m.value); return; }
             case "botPool","botAllow","botBlock","botAuto","botManual" -> { Shop.botPool(p,m.action,m.slot,m.value); return; }
+            case "botBoard","botAdd","botDrop","botAll" -> { Shop.botBoard(p,m.action,m.slot,m.value); return; }
             case "loadout" -> { Shop.loadout(p,m.slot,m.value); return; }
             case "gunAdmin" -> {
                 if(m.slot==0 && m.value.isEmpty()) Shop.gunAdmin(p,"");
