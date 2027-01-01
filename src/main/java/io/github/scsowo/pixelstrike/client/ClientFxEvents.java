@@ -31,7 +31,7 @@ public final class ClientFxEvents {
     public static void onGlassTick(net.minecraftforge.event.TickEvent.ClientTickEvent event) {
         if (event.phase == net.minecraftforge.event.TickEvent.Phase.END && !Minecraft.getInstance().isPaused()) {
             GlassFx.tick();
-            ClientFx.tickParticles();
+            ClientFx.tickEffects();
         }
     }
 

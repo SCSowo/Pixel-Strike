@@ -81,27 +81,32 @@ public final class ClientFx {
         GlassFx.start(center, visualRadius, lifeTicks);
         checkWorld();
         var fx=new Fx(center,damageRadius,visualRadius,Math.max(1,lifeTicks),now);
+        fx.terrain = new BlastTerrain(center);
         EFFECTS.add(fx);
-        if(sparks) {
-            fx.particles=new BlastParticles(center,damageRadius);
-            tickParticles();
-        }
+        if(sparks) fx.particles=new BlastParticles(center,damageRadius);
+        tickEffects();
     }
 
-    static void tickParticles() {
+    static void tickEffects() {
         if(EFFECTS.isEmpty()) return;
         checkWorld();
         if(world==null) return;
         var mc=Minecraft.getInstance();
         var camera=mc.gameRenderer.getMainCamera().getPosition();
         var density=mc.options.particles().get();
-        for(var fx:EFFECTS) if(fx.particles!=null) {
-            long age=world.getGameTime()-fx.start;
+        for(var fx:EFFECTS) {
+            int age=(int)(world.getGameTime()-fx.start);
+            if (age < 0 || age >= fx.life) continue;
+            var terrain = fx.terrain;
+            terrain.sample(world,camera,age,fx.visualRadius * ((float)age / fx.life));
+            if (fx.particles == null || !terrain.loaded) continue;
             fx.particles.tick(age,camera,(spark,x,y,z,vx,vy,vz)->{
                 // The particle engine lets us tint a full-bright sprite. Apply the usual client
                 // distance and density limits here because this bypasses LevelRenderer.
                 if (density==ParticleStatus.MINIMAL || camera.distanceToSqr(x,y,z)>32*32) return;
                 if (density==ParticleStatus.DECREASED && world.random.nextInt(3)==0) return;
+                float dx=(float)(x-fx.pos.x), dz=(float)(z-fx.pos.z);
+                if (!terrain.clear(dx,dz) || y-fx.pos.y >= terrain.roof(terrain.cellX(dx),terrain.cellZ(dz))) return;
                 var dot=mc.particleEngine.createParticle(ParticleTypes.END_ROD,x,y,z,vx,vy,vz);
                 if (dot==null) return;
                 dot.setLifetime(spark?8:11);
@@ -122,6 +127,7 @@ public final class ClientFx {
     }
 
     public static final class Fx {
+        BlastTerrain terrain;
         private BlastParticles particles;
         public final Vec3 pos;
         public final float damageRadius;
