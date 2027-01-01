@@ -48,13 +48,11 @@ public final class Shop {
         }
     }
     // Capture personal slots before the C4 pickup can rearrange the hotbar.
-    static void loanRifles(ServerPlayer p) {
+    static void storeRetiredRifles(ServerPlayer p) {
         var inv=p.getInventory();
         for(int i=0;i<inv.getContainerSize();i++) {
             var stack=inv.getItem(i);
-            if(!RoundLoot.gun(stack) || !CompetitiveGuns.retired(stack)) continue;
-            var replacement=findGun(CompetitiveGuns.migrate(gunKey(stack)));
-            if(replacement!=null) RoundLoot.loanRifle(p,i,issue(replacement));
+            if(CompetitiveGuns.retired(stack)) RoundLoot.storeRifle(p,i);
         }
     }
 
@@ -116,6 +114,7 @@ public final class Shop {
             } catch(ReflectiveOperationException | RuntimeException | LinkageError e) {
                 PixelStrike.LOGGER.warn("FFA using catalog weapons only",e);
             }
+            ids.removeIf(CompetitiveGuns::isBuiltInRifle);
             keys.addAll(ids);
             Collections.shuffle(keys);
             rotate();
@@ -239,11 +238,6 @@ public final class Shop {
         if(product!=null) state().products.add(product);
     }
 
-    private static void addRifle(String id) {
-        var rules=CompetitiveGuns.get(id).rules();
-        add("rifles",id,rules.price(),rules.team());
-    }
-
     static Optional<?> gunIndex(ResourceLocation id) throws ReflectiveOperationException {
         if(id==null) return Optional.empty();
         var api=Class.forName("com.tacz.guns.api.TimelessAPI");
@@ -252,7 +246,7 @@ public final class Shop {
 
     // Resolve the model from the installed pack. Never copy a player's stack into the catalog.
     private static Product resolve(String group,String key,int price,String team) {
-        if(!key.equals(CompetitiveGuns.migrate(key))) return null;
+        if(CompetitiveGuns.isBuiltInRifle(key) || !key.equals(CompetitiveGuns.migrate(key))) return null;
         try {
             var id=ResourceLocation.tryParse(gunId(key));
             var index=gunIndex(id);
@@ -265,20 +259,6 @@ public final class Shop {
             var builder=type.getMethod("create").invoke(null);
             type.getMethod("setId",ResourceLocation.class).invoke(builder,id);
             type.getMethod("setAmmoCount",int.class).invoke(builder,count);
-            if(CompetitiveGuns.M4.equals(key)) {
-                // TaCZ draws built-ins, but only installed attachments enter the sound/recoil cache.
-                var fixed=(Map<?,?>)data.getClass().getMethod("getBuiltInAttachments").invoke(data);
-                var attach=type.getMethod("putAttachment",Class.forName("com.tacz.guns.api.item.attachment.AttachmentType"),
-                        ResourceLocation.class);
-                for(var entry:fixed.entrySet()) {
-                    // A single ID in our pack is a ResourceLocation in 1.1.x and the
-                    // display attachment of a BuiltInAttachment in TaCZ 1.2.
-                    var part=entry.getValue();
-                    var partId=part instanceof ResourceLocation location ? location
-                            : (ResourceLocation)part.getClass().getMethod("getDisplayAttachment").invoke(part);
-                    attach.invoke(builder,entry.getKey(),partId);
-                }
-            }
             if (!modes.isEmpty()) type.getMethod("setFireMode",Class.forName("com.tacz.guns.api.item.gun.FireMode"))
                     .invoke(builder,modes.get(0));
             var item=(ItemStack)type.getMethod("build").invoke(builder);
@@ -355,8 +335,8 @@ public final class Shop {
             add("smgs","ump45",1200,"");
             add("smgs","hk_mp5a5",1500,"");
             add("smgs","p90",2350,"");
-            addRifle(CompetitiveGuns.AK);
-            addRifle(CompetitiveGuns.M4);
+            add("rifles","ak47",2700,"T");
+            add("rifles","m4a1",2900,"CT");
             add("rifles","aug",3300,"CT");
             add("rifles","ai_awp",4750,"");
             add("pistols","p320",350,"");
@@ -375,8 +355,6 @@ public final class Shop {
             add("rifles","fn_fal",2950,"T");
             add("rifles","scar_h",3400,"");
             add("rifles","qbz_191",2800,"");
-            // Append to the reserve pool without displacing the five default CT rifles.
-            addRifle(CompetitiveGuns.M4A4);
             var files=level.getServer().getResourceManager().listResources("pixelstrike/guns",id->id.getPath().endsWith(".json"));
             for(var path:new TreeSet<>(files.keySet())) {
                 try(var reader=files.get(path).openAsReader()) {

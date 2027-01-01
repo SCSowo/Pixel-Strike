@@ -29,7 +29,7 @@ final class HeadshotSound {
             helmet=armor!=null && armor.points>0 && armor.helmet;
         } else {
             if(target instanceof Guards.Guard || target instanceof ServerPlayer p && RoundDemo.participant(p)) return;
-            if(!CompetitiveGuns.isBuiltInRifle(gun) && !Shop.catalogGun(shooter.serverLevel(),gun)) return;
+            if(!Shop.catalogGun(shooter.serverLevel(),gun)) return;
             helmet=target.getItemBySlot(EquipmentSlot.HEAD).getItem() instanceof ArmorItem;
         }
         pending.put(bullet,new Hit(shooter.getId(),target.getId(),target.level().getGameTime(),helmet));

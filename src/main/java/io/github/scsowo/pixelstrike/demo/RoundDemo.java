@@ -1020,7 +1020,7 @@ public final class RoundDemo {
         Guards.planBuy(roomState.teams,pistol,decisive);
         Guards.assignRoles(roomState.teams);
         for(var id:Guards.state().ids) Guards.spawn(roomState.level,id,roomState.teams.get(id),roomState.spawns.get(id),roomState.arena,roomState.names.get(id));
-        if(roomState.solo && played==0) for(var p:roomState.level.players()) if(enrolled(p)) Shop.loanRifles(p);
+        if(roomState.solo && played==0) for(var p:roomState.level.players()) if(enrolled(p)) Shop.storeRetiredRifles(p);
         RoundLoot.start(roomState.level);
         for(var p:roomState.level.players()) if(enrolled(p)) Shop.prepare(p);
         Guards.deploy(roomState.level,roomState.clock.matchPoint());

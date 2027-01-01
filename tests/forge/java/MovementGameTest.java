@@ -102,51 +102,44 @@ public final class MovementGameTest {
     public static void worldRifleSpray(GameTestHelper h) {
         var level=h.getLevel();
         var p=new FakePlayer(level,new GameProfile(UUID.randomUUID(),"Practice"));
-        var other=new FakePlayer(level,new GameProfile(UUID.randomUUID(),"Practice2"));
-        // Capture exact aim before Projectile adds random spread.
-        class Shot extends net.minecraft.world.entity.projectile.Snowball {
-            float pitch,yaw;
-            Shot(net.minecraft.server.level.ServerLevel world) {super(world,p);}
-            @Override public void shootFromRotation(net.minecraft.world.entity.Entity shooter,float pitch,float yaw,
-                                                     float roll,float speed,float spread) {
-                this.pitch=pitch;
-                this.yaw=yaw;
-            }
-        }
-        var shot=new Shot(level);
+        var shot=new net.minecraft.world.entity.projectile.Snowball(level,p);
+        var camera=new RifleAccuracy();
         try {
             h.assertFalse(RoundDemo.participant(p),"practice must not require a match");
-            for(String id:List.of(CompetitiveGuns.AK,CompetitiveGuns.M4,CompetitiveGuns.M4A4)) {
+            for(String id:List.of(CompetitiveGuns.AK,CompetitiveGuns.M4,CompetitiveGuns.M4A4,
+                    "tacz:ak47","tacz:m4a1","cs2_wt:ak47","tacz:m4a4","cs2_wt:m4a4")) {
                 var gun=new ItemStack(Items.STICK);
                 gun.getOrCreateTag().putString("GunId",id);
                 p.getInventory().setItem(0,gun);
-                other.getInventory().setItem(0,gun.copy());
-                var path=CompetitiveGuns.get(id).rules().spray();
-                for(int i=0;i<path.size();i++) {
-                    h.assertTrue(MatchMovement.shoot(p,gun,shot,20,0,2,3),id+" outside match");
-                    var offset=path.get(i);
-                    h.assertTrue(shot.pitch==2-offset.up() && shot.yaw==3+offset.right(),id+" shot "+(i+1));
-                    if(i==3) {
-                        MatchMovement.shoot(other,other.getMainHandItem(),shot,20,0,2,3);
-                        h.assertTrue(shot.pitch==2 && shot.yaw==3,"shared player spray");
-                    }
-                    MatchMovement.tick(level.getServer());
-                }
-                p.getInventory().setItem(0,ItemStack.EMPTY);
-                MatchMovement.tick(level.getServer());
-                p.getInventory().setItem(0,gun);
-                MatchMovement.shoot(p,gun,shot,20,0,2,3);
-                h.assertTrue(shot.pitch==2 && shot.yaw==3,"holstered burst was retained");
-            }
-            for(String id:List.of("tacz:ak47","tacz:m4a1","cs2_wt:ak47","tacz:m4a4","cs2_wt:m4a4")) {
-                var gun=new ItemStack(Items.STICK);
-                gun.getOrCreateTag().putString("GunId",id);
                 h.assertFalse(MatchMovement.shoot(p,gun,shot,20,0,0,0),"unexpected takeover "+id);
+                h.assertTrue(camera.predict(id,0)==null,"unexpected camera recoil "+id);
             }
         } finally {
             MatchMovement.disconnect(p);
-            MatchMovement.disconnect(other);
         }
+        h.succeed();
+    }
+
+    @GameTest(template="rollback",timeoutTicks=40)
+    public static void movementSpread(GameTestHelper h) {
+        // Exercise the movement math independently of whether a rifle pack is exported.
+        var path=List.of(RifleAccuracy.Offset.ZERO,new RifleAccuracy.Offset(1,2),new RifleAccuracy.Offset(-1,3));
+        var rules=new CompetitiveGuns.Balance("",1000,9,300,52,.25f,6.25f,4,.25f,.5f,8,path);
+        var rifle=new CompetitiveGuns.Rifle(new KitRules.Supply(3,9),.5f,3.5f,2,rules);
+        var shots=new RifleAccuracy();
+        var other=new RifleAccuracy();
+        h.assertTrue(shots.fire(rifle,3,0,.25,1,true,4)==.5f && shots.offset().equals(path.get(0)),
+                "counter-strafe should recover standing accuracy");
+        h.assertTrue(shots.fire(rifle,0,2,1,1,true,4)==3.75f && shots.offset().equals(path.get(1)),
+                "running penalty and second shot");
+        h.assertTrue(other.fire(rifle,.5f,2,0,1,true,4)==.5f && other.offset().equals(path.get(0)),
+                "shared player spray");
+        h.assertTrue(shots.fire(rifle,0,4,0,1,false,4)==6.75f && shots.offset().equals(path.get(2)),
+                "airborne penalty and third shot");
+        h.assertTrue(shots.fire(rifle,0,6,0,1,true,0)==4.25f,"landing penalty and burst cap");
+        h.assertFalse(shots.continues(null,7),"holstered burst was retained");
+        h.assertTrue(shots.fire(rifle,.5f,14,.625,1,true,4)==2 && shots.offset().equals(path.get(0)),
+                "partial movement penalty after recovery");
         h.succeed();
     }
 

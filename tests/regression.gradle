@@ -18,6 +18,8 @@ def checks = cases.collect { sourceFile ->
     tasks.register("run${name}", JavaExec) {
         dependsOn compileCases
         classpath = files(output) + dependenciesForTests
+        // Only these two archival checks exercise the original models and recoil tables.
+        if (name in ['CompetitiveGunsTest', 'RifleCameraTest']) classpath += files('src/main/resources')
         mainClass.set(qualified)
         enableAssertions = true
         if (name == 'ArenaTest') workingDir project.file('build')

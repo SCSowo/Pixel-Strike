@@ -18,7 +18,7 @@ public final class GunAdminListTest {
         var guns=new ArrayList<GunAdminList.Gun>();
         for(int i=0;i<61;i++) guns.add(gun("pack:r"+i,"步枪 "+i,"rifles",i%2==0?"T":"CT"));
         guns.add(gun("glock_17","Glock-17","pistols",""));
-        var m4=gun("pixelstrike:m4a1_s","M4A1-S","rifles","CT");
+        var m4=gun("pack:m4a1_s","M4A1-S","rifles","CT");
         guns.add(m4);
         list.accept(guns,"");
         assert list.total()==63 && list.size()==63 && list.last()==7 && !list.filtered();

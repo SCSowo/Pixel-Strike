@@ -16,7 +16,9 @@ public final class MatchSupply {
         return s.hasTag() && s.getTag().hasUUID(SESSION);
     }
     static KitRules.Supply supply(CompoundTag n) {
-        var base=KitRules.supply(n.getString("GunId"));
+        String id=n.getString("GunId");
+        if(CompetitiveGuns.isBuiltInRifle(id)) return null;
+        var base=KitRules.supply(id);
         int size=base!=null?base.size():n.getInt("pixelstrike:mag");
         if(size<1 || size>500) return null;
         if(n.contains(CONFIGURED_RESERVE,net.minecraft.nbt.Tag.TAG_INT)) {

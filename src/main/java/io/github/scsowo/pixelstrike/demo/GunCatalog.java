@@ -59,7 +59,7 @@ public final class GunCatalog extends SavedData {
         return pools.getOrDefault(Pool.of(t,false),Set.of()).contains(key)
                 || pools.getOrDefault(Pool.of(t,true),Set.of()).contains(key);
     }
-    // The caller checks eligibility against the live product catalog, including built-in guns.
+    // The caller checks eligibility against the live product catalog, excluding dormant IDs.
     boolean botAllowed(boolean t,String key) {
         return botAll || botSelected(t,key);
     }

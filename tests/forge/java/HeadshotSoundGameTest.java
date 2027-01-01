@@ -82,21 +82,16 @@ public final class HeadshotSoundGameTest {
         var target=new FakePlayer(level,new GameProfile(UUID.randomUUID(),"HitTarget"));
         var net=new Capture();
         new ServerGamePacketListenerImpl(level.getServer(),net,p);
-        var shot=new Snowball(level,p);
-        var src=level.damageSources().thrown(shot,p);
-        HeadshotSound.confirm(target,src,1);
-        HeadshotSound.mark(shot,p,target,CompetitiveGuns.AK);
-        HeadshotSound.confirm(target,src,0);
-        h.assertTrue(net.hits.isEmpty(),"unmarked or zero damage");
-        HeadshotSound.confirm(target,src,1);
-        h.assertTrue(net.hits.size()==1 && !net.hits.remove(0).getBoolean("helmet"),"unarmored hit");
-        if(!ModList.get().isLoaded("tacz")) {h.succeed();return;}
-
-        shot(h,p,net,target,CompetitiveGuns.M4,false,null);
-        shot(h,p,net,target,CompetitiveGuns.M4A4,true,false);
-        target.setItemSlot(EquipmentSlot.HEAD,new ItemStack(Items.IRON_HELMET));
-        shot(h,p,net,target,"tacz:glock_17",true,true);
-        shot(h,p,net,target,"other:unregistered",true,null);
+        boolean installed=ModList.get().isLoaded("tacz");
+        if(installed) {
+            shot(h,p,net,target,"tacz:m4a1",false,null);
+            shot(h,p,net,target,"tacz:m4a1",true,false);
+            target.setItemSlot(EquipmentSlot.HEAD,new ItemStack(Items.IRON_HELMET));
+            shot(h,p,net,target,"tacz:glock_17",true,true);
+            shot(h,p,net,target,"other:unregistered",true,null);
+            shot(h,p,net,target,CompetitiveGuns.M4A4,true,null);
+            target.setItemSlot(EquipmentSlot.HEAD,ItemStack.EMPTY);
+        }
 
         var clock=field(RoundDemo.class,"clock");
         var world=field(RoundDemo.class,"level");
@@ -112,19 +107,31 @@ public final class HeadshotSoundGameTest {
             clock.set(RoundDemo.state(),live);
             world.set(RoundDemo.state(),level);
             spawns.put(p.getUUID(),new SpawnPoints.Spawn(p.position(),0,0));
+            spawns.put(target.getUUID(),new SpawnPoints.Spawn(target.position(),0,0));
+            // Match feedback can be exercised without any gun pack installed.
+            var bullet=new Snowball(level,p);
+            var src=level.damageSources().thrown(bullet,p);
+            HeadshotSound.confirm(target,src,1);
+            HeadshotSound.mark(bullet,p,target,"tacz:ak47");
+            HeadshotSound.confirm(target,src,0);
+            h.assertTrue(net.hits.isEmpty(),"unmarked or zero damage");
+            HeadshotSound.confirm(target,src,1);
+            h.assertTrue(net.hits.size()==1 && !net.hits.remove(0).getBoolean("helmet"),"unarmored hit");
+            if(!installed) {h.succeed();return;}
             bot.t=!RoundDemo.attacker(p);
             var vest=new KitRules.Armor();
             armor.put(bot.key,vest);
             vest.equip(false);
-            shot(h,p,net,bot,CompetitiveGuns.M4,true,false);
+            shot(h,p,net,bot,"tacz:m4a1",true,false);
             vest.equip(true);
             vest.points=1;
-            shot(h,p,net,bot,CompetitiveGuns.AK,true,true);
+            shot(h,p,net,bot,"tacz:ak47",true,true);
             h.assertTrue(vest.points==0 && !vest.helmet,"last armor point not spent");
-            shot(h,p,net,bot,CompetitiveGuns.AK,true,false);
+            shot(h,p,net,bot,"tacz:ak47",true,false);
         } finally {
             armor.remove(bot.key);
             spawns.remove(p.getUUID());
+            spawns.remove(target.getUUID());
             clock.set(RoundDemo.state(),savedClock);
             world.set(RoundDemo.state(),savedLevel);
             DamageReport.clear();

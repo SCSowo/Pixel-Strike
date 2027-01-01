@@ -2,48 +2,33 @@ package io.github.scsowo.pixelstrike.demo;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonParser;
-import io.github.scsowo.pixelstrike.PixelStrike;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import net.minecraft.world.item.ItemStack;
-import net.minecraftforge.fml.ModList;
 
-/** Definitions live in the exported pack. Only the two exact stock IDs are retired in matches. */
+/** Retired PS IDs stay distinct from TaCZ defaults and third-party guns in saved loadouts. */
 public final class CompetitiveGuns {
     private CompetitiveGuns() {}
     static final String ROOT="/assets/pixelstrike/custom/pixelstrike_competitive";
     public static final String AK="pixelstrike:ak47", M4="pixelstrike:m4a1_s", M4A4="pixelstrike:m4a4";
 
-    public static void register() {
-        if(!ModList.get().isLoaded("tacz")) return;
-        try {
-            Class.forName("com.tacz.guns.api.resource.ResourceManager")
-                    .getMethod("registerExportResource",Class.class,String.class)
-                    .invoke(null,PixelStrike.class,ROOT);
-        } catch(ReflectiveOperationException | LinkageError ex) {
-            PixelStrike.LOGGER.warn("TaCZ could not register the Pixel Strike gun pack",ex);
-        }
-    }
-
     static String migrate(String key) {
         return switch(key) {
-            case "ak47","tacz:ak47" -> AK;
-            case "m4a1","tacz:m4a1" -> M4;
+            case "tacz:ak47" -> "ak47";
+            case "tacz:m4a1" -> "m4a1";
             default -> key;
         };
     }
 
     static boolean retired(ItemStack stack) {
-        if(!stack.hasTag()) return false;
-        String id=stack.getTag().getString("GunId");
-        return id.equals("tacz:ak47") || id.equals("tacz:m4a1");
+        return stack.hasTag() && isBuiltInRifle(stack.getTag().getString("GunId"));
     }
 
     public static boolean hipFireOnly(ItemStack gun) {
         var tag=gun.getTag();
-        return tag!=null && isBuiltInRifle(tag.getString("GunId"));
+        return tag!=null && get(tag.getString("GunId"))!=null;
     }
 
     public static boolean isBuiltInRifle(String id) {
@@ -80,7 +65,8 @@ public final class CompetitiveGuns {
     }
 
     private static final class Pack {
-        static final Rifle ak=read(AK), m4=read(M4), m4a4=read(M4A4);
+        static final boolean available=CompetitiveGuns.class.getResource(ROOT+"/gunpack.meta.json")!=null;
+        static final Rifle ak=available?read(AK):null, m4=available?read(M4):null, m4a4=available?read(M4A4):null;
     }
     static Rifle get(String id) {
         return switch(id) {

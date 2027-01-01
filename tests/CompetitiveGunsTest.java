@@ -502,8 +502,9 @@ public final class CompetitiveGunsTest {
                 && get(M4A4).rules().burstStep()<get(AK).rules().burstStep();
         assert get(M4).rules().hearing()<get(AK).rules().hearing();
         assert get(M4).rules().burstStep()<get(AK).rules().burstStep();
-        assert migrate("ak47").equals(AK) && migrate("tacz:ak47").equals(AK);
-        assert migrate("m4a1").equals(M4) && migrate("tacz:m4a1").equals(M4);
+        assert migrate("ak47").equals("ak47") && migrate("tacz:ak47").equals("ak47");
+        assert migrate("m4a1").equals("m4a1") && migrate("tacz:m4a1").equals("m4a1");
+        for(String key:new String[]{AK,M4,M4A4}) assert migrate(key).equals(key) && isBuiltInRifle(key);
         assert !isBuiltInRifle("tacz:ak47") && !isBuiltInRifle("tacz:m4a1");
         for(String key:new String[]{"cs2_wt:ak47","cs2_wt:m4a1","addon:ak47","other:m4a1","ak47_gold","m4a1_s","tacz:aug",
                 "m4a4","tacz:m4a4","cs2_wt:m4a4","addon:m4a4"}) {

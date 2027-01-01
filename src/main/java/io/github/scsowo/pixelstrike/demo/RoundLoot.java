@@ -362,12 +362,11 @@ public final class RoundLoot {
         }
     }
 
-    // Solo keeps personal items. Return the original rifles only after match items are purged,
-    // even if a loan was dropped, the player died, or the server restarted.
+    // Preserve the original slot and NBT, including rifles stored by older versions.
     private static final String RIFLES="pixelstrike:stored_rifles";
-    static void loanRifle(ServerPlayer p,int slot,ItemStack replacement) {
+    static void storeRifle(ServerPlayer p,int slot) {
         store(p,slot,p.getInventory().getItem(slot),RIFLES);
-        p.getInventory().setItem(slot,replacement);
+        p.getInventory().setItem(slot,ItemStack.EMPTY);
     }
 
     private static void store(ServerPlayer p,int slot,ItemStack stack) {

@@ -1,5 +1,6 @@
 package io.github.scsowo.pixelstrike.demo;
 
+import java.util.List;
 import java.util.UUID;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.*;
@@ -11,22 +12,34 @@ import net.minecraftforge.gametest.*;
 @GameTestHolder("pixelstrike")
 @PrefixGameTestTemplate(false)
 public final class MatchSupplyGameTest {
+    private static final List<String> RETIRED=List.of(CompetitiveGuns.AK,CompetitiveGuns.M4,CompetitiveGuns.M4A4);
+
     @GameTest(template="rollback",timeoutTicks=40)
-    public static void soloLoan(GameTestHelper h) {
+    public static void soloStorage(GameTestHelper h) {
         var p=new net.minecraftforge.common.util.FakePlayer(h.getLevel(),
-                new com.mojang.authlib.GameProfile(UUID.randomUUID(),"Loan"));
-        var original=new ItemStack(Items.STICK);
-        original.getOrCreateTag().putString("GunId","tacz:m4a1");
-        original.getOrCreateTag().putInt("GunCurrentAmmoCount",7);
-        p.getInventory().setItem(4,original.copy());
-        RoundLoot.loanRifle(p,4,new ItemStack(Items.BOW));
-        h.assertTrue(p.getInventory().getItem(4).is(Items.BOW),"missing loan");
-        p.getInventory().removeItemNoUpdate(4);
+                new com.mojang.authlib.GameProfile(UUID.randomUUID(),"Storage"));
+        var gun=BuiltInRegistries.ITEM.getOptional(ResourceLocation.tryParse("tacz:modern_kinetic_gun"));
+        var inv=p.getInventory();
+        var ids=List.of(CompetitiveGuns.AK,"tacz:ak47",CompetitiveGuns.M4,"tacz:m4a1",CompetitiveGuns.M4A4);
+        var originals=new ItemStack[ids.size()];
+        for(int i=0;i<ids.size();i++) {
+            var item=new ItemStack(gun.orElse(Items.STICK));
+            item.getOrCreateTag().putString("GunId",ids.get(i));
+            item.getOrCreateTag().putInt("GunCurrentAmmoCount",7+i);
+            originals[i]=item.copy();
+            inv.setItem(i,item);
+        }
+        Shop.storeRetiredRifles(p);
+        for(int i=0;i<ids.size();i++)
+            h.assertTrue(RETIRED.contains(ids.get(i))?inv.getItem(i).isEmpty():ItemStack.matches(originals[i],inv.getItem(i)),
+                    "unexpected solo replacement "+ids.get(i));
         RoundLoot.unlock(p);
-        h.assertTrue(ItemStack.matches(original,p.getInventory().getItem(4)),"original data lost");
-        p.getInventory().removeItemNoUpdate(4);
+        for(int i=0;i<ids.size();i++) {
+            h.assertTrue(ItemStack.matches(originals[i],inv.getItem(i)),"original data lost "+ids.get(i));
+            inv.removeItemNoUpdate(i);
+        }
         RoundLoot.unlock(p);
-        h.assertTrue(p.getInventory().isEmpty(),"loan returned twice");
+        h.assertTrue(inv.isEmpty(),"stored rifle returned twice");
         h.succeed();
     }
 
@@ -35,50 +48,59 @@ public final class MatchSupplyGameTest {
         h.assertTrue(!RoundDemo.running(),"cannot isolate shop during a match");
         var level=h.getLevel();
         boolean installed=net.minecraftforge.fml.ModList.get().isLoaded("tacz");
+        // Keep old customizations intact even when the corresponding pack is absent.
+        var saved=new GunCatalog();
+        for(String id:RETIRED) {
+            var pool=id.equals(CompetitiveGuns.AK)?GunCatalog.Pool.T_PRIMARY:GunCatalog.Pool.CT_PRIMARY;
+            h.assertTrue(saved.put(new GunCatalog.Entry(id,pool.team,3410,74,410)),id+" legacy setting");
+            saved.select(pool,id,true);
+            saved.starter(pool,id,true);
+        }
+        var original=saved.save(new CompoundTag());
+        var catalog=GunCatalog.load(original.copy());
+        var store=level.getServer().overworld().getDataStorage();
+        var previous=GunCatalog.get(level);
+        var scope=RoomScope.enter(new RoomScope());
         try {
+            store.set("pixelstrike_guns",catalog);
             Shop.beginHalf(level,java.util.Set.of());
-            for(String id:new String[]{"tacz:ak47","tacz:m4a1",CompetitiveGuns.AK,CompetitiveGuns.M4,CompetitiveGuns.M4A4}) {
+            for(String id:RETIRED) {
+                var stale=new ItemStack(Items.STICK);
+                stale.getOrCreateTag().putString("GunId",id);
+                h.assertTrue(CompetitiveGuns.retired(stale) && CompetitiveGuns.get(id)==null
+                        && !CompetitiveGuns.hipFireOnly(stale),id+" still enabled");
+                h.assertFalse(Shop.botMayPickUp(true,stale) || Shop.botMayPickUp(false,stale),id+" AI pickup");
+                h.assertFalse(Shop.catalogGun(level,id),id+" resolved from an old save");
+                var icon=new CompoundTag();
+                Shop.putIcon(icon,"",id,null);
+                h.assertFalse(icon.contains("icon"),id+" unexpected shop icon");
+            }
+            for(String id:List.of("tacz:ak47","tacz:m4a1")) {
                 var tag=new CompoundTag();
                 Shop.putIcon(tag,"",id,null);
                 var stack=ItemStack.of(tag.getCompound("icon"));
-                var rifle=CompetitiveGuns.get(id);
-                h.assertTrue(stack.isEmpty()==(!installed || rifle==null),id+" catalog availability");
+                boolean ak=id.equals("tacz:ak47");
+                h.assertTrue(Shop.catalogGun(level,id)==installed && stack.isEmpty()!=installed,id+" catalog availability");
                 if(stack.isEmpty()) continue;
                 h.assertTrue(id.equals(stack.getTag().getString("GunId")),id+" unexpected replacement");
-                h.assertTrue(Shop.weaponValue(stack)==rifle.rules().price(),id+" market price");
+                h.assertFalse(CompetitiveGuns.retired(stack),id+" stock rifle disabled");
+                h.assertTrue(Shop.weaponValue(stack)==(ak?2700:2900),id+" market price");
                 MatchSupply.refill(stack,UUID.randomUUID());
                 var n=stack.getTag();
-                if(id.equals(CompetitiveGuns.M4)) {
-                    var stock=n.getCompound("AttachmentSTOCK").getCompound("tag");
-                    h.assertTrue("pixelstrike:m4a1_s_stock".equals(stock.getString("AttachmentId")),id+" stock");
-                    var muzzle=n.getCompound("AttachmentMUZZLE").getCompound("tag");
-                    h.assertTrue("pixelstrike:m4a1_s_suppressor".equals(muzzle.getString("AttachmentId")),id+" muzzle");
-                } else h.assertTrue(!n.contains("AttachmentSTOCK") && !n.contains("AttachmentMUZZLE"),id+" unexpected attachments");
-                h.assertTrue(n.getInt("GunCurrentAmmoCount")+1==rifle.supply().size()
-                        && n.getBoolean("HasBulletInBarrel") && n.getInt("DummyAmmo")==rifle.supply().reserve(),id+" ammo");
-                // A visible built-in muzzle alone is insufficient. Check TaCZ's effective sound flag.
-                var index=Shop.gunIndex(ResourceLocation.tryParse(id)).orElseThrow();
-                var data=index.getClass().getMethod("getGunData").invoke(index);
-                h.assertTrue((float)data.getClass().getMethod("getPutAwayTime").invoke(data)==0,id+" holster delay");
-                h.assertTrue((float)data.getClass().getMethod("getDrawTime").invoke(data)==.9f,id+" draw time");
-                if(id.equals(CompetitiveGuns.AK)) {
-                    var bullet=data.getClass().getMethod("getBulletData").invoke(data);
-                    var extra=bullet.getClass().getMethod("getExtraDamage").invoke(bullet);
-                    h.assertTrue((float)extra.getClass().getMethod("getHeadShotMultiplier").invoke(extra)==6f,id+" 600% headshot");
-                }
-                var type=Class.forName("com.tacz.guns.resource.modifier.AttachmentCacheProperty");
-                var cache=type.getConstructor().newInstance();
-                type.getMethod("eval",ItemStack.class,data.getClass()).invoke(cache,stack,data);
-                var silence=(it.unimi.dsi.fastutil.Pair<?,?>)type.getMethod("getCache",String.class).invoke(cache,"silence");
-                h.assertTrue(Boolean.valueOf(id.equals(CompetitiveGuns.M4)).equals(silence.right()),id+" suppressor");
-                if(id.equals(CompetitiveGuns.M4) || id.equals(CompetitiveGuns.M4A4)) {
-                    var weightKey=Class.forName("com.tacz.guns.resource.modifier.custom.WeightModifier").getField("ID").get(null);
-                    float weight=(Float)type.getMethod("getCache",String.class).invoke(cache,weightKey);
-                    h.assertTrue(Math.abs(weight-3.25f)<.001f,id+" equipped weight "+weight);
-                }
+                h.assertTrue(n.getInt("GunCurrentAmmoCount")==29 && n.getBoolean("HasBulletInBarrel")
+                        && n.getInt("DummyAmmo")==(ak?90:120),id+" ammo");
             }
+            // Inspect every candidate, including those from TaCZ's index before lazy resolution.
+            var ffa=new Shop.FfaPool();
+            var candidates=Shop.FfaPool.class.getDeclaredField("keys");
+            candidates.setAccessible(true);
+            var keys=(List<?>)candidates.get(ffa);
+            for(String id:RETIRED) h.assertFalse(keys.contains(id),id+" leaked into FFA");
+            if(installed) h.assertTrue(keys.contains("ak47") && keys.contains("m4a1"),"missing stock FFA rifles");
+            h.assertTrue(catalog.save(new CompoundTag()).equals(original),"old settings changed on catalog rebuild");
         } finally {
-            Shop.clear(level);
+            store.set("pixelstrike_guns",previous);
+            RoomScope.enter(scope);
         }
         h.succeed();
     }
@@ -93,15 +115,15 @@ public final class MatchSupplyGameTest {
             var state=operator.getMethod("getDataHolder").invoke(shooter);
             var aiming=state.getClass().getField("isAiming");
             var gun=BuiltInRegistries.ITEM.get(ResourceLocation.tryParse("tacz:modern_kinetic_gun"));
-            for(String id:new String[]{"tacz:aug",CompetitiveGuns.AK,"tacz:m4a1",CompetitiveGuns.M4,"tacz:ak47",CompetitiveGuns.M4A4}) {
+            for(String id:List.of("tacz:aug","tacz:m4a1","tacz:ak47")) {
                 var stack=new ItemStack(gun);
                 stack.getOrCreateTag().putString("GunId",id);
                 shooter.getInventory().setItem(0,stack);
                 aim.invoke(shooter,true);
-                h.assertTrue(aiming.getBoolean(state)==id.startsWith("tacz:"),id+" server aim");
+                h.assertTrue(aiming.getBoolean(state),id+" server aim");
+                aim.invoke(shooter,false);
+                h.assertTrue(!aiming.getBoolean(state),id+" aim release");
             }
-            aim.invoke(shooter,false);
-            h.assertTrue(!aiming.getBoolean(state),"aim release");
         }
         h.succeed();
     }
@@ -114,9 +136,6 @@ public final class MatchSupplyGameTest {
             check(h,item.get(),"tacz:m249",75,true);
             check(h,item.get(),"tacz:ak47",30,false);
             check(h,item.get(),"tacz:m4a1",30,false);
-            check(h,item.get(),"pixelstrike:ak47",30,false);
-            check(h,item.get(),"pixelstrike:m4a1_s",20,false);
-            check(h,item.get(),"pixelstrike:m4a4",30,false);
             check(h,item.get(),"tacz:ai_awp",5,false);
         }
         h.succeed();

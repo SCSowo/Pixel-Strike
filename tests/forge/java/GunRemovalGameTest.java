@@ -19,7 +19,7 @@ import static io.github.scsowo.pixelstrike.network.ArenaPackets.GUN_ADMIN_CODE;
 @GameTestHolder("pixelstrike")
 @PrefixGameTestTemplate(false)
 public final class GunRemovalGameTest {
-    private static final String KEY=CompetitiveGuns.M4;
+    private static final String KEY="m4a1";
 
     private static final class Capture extends Connection {
         CompoundTag menu=new CompoundTag();
@@ -52,8 +52,9 @@ public final class GunRemovalGameTest {
                 h.assertTrue(!row.contains("slot") && !row.contains("T") && !row.contains("CT")
                         && !row.contains("startT") && !row.contains("startCT"),"personal slots in gun catalog");
             }
-            h.assertTrue(keys.size()==count && keys.contains("ump45") && keys.contains(CompetitiveGuns.AK),
+            h.assertTrue(keys.size()==count && keys.contains("ump45") && keys.contains("ak47"),
                     "expected all categories and teams");
+            h.assertTrue(keys.stream().noneMatch(CompetitiveGuns::isBuiltInRifle),"retired rifle in gun catalog");
         }
     }
 
@@ -83,6 +84,11 @@ public final class GunRemovalGameTest {
             handle.invoke(null,player,new ArenaPackets.Request("botBoard",0,""));
             h.assertTrue(capture.menu.getString("group").equals("botBoard") && capture.menu.getBoolean("all")
                     && capture.menu.getList("items",Tag.TAG_COMPOUND).size()==Shop.gunCount(level),"missing AI catalog");
+            h.assertTrue(capture.rifle().getString("team").equals("CT") && capture.rifle().getInt("price")==2900
+                    && capture.gun("ak47").getString("team").equals("T") && capture.gun("ak47").getInt("price")==2700,
+                    "wrong default rifle teams or prices");
+            for(String id:new String[]{CompetitiveGuns.AK,CompetitiveGuns.M4,CompetitiveGuns.M4A4})
+                h.assertTrue(capture.gun(id).isEmpty(),"retired rifle in bot board "+id);
             handle.invoke(null,player,manual);
             handle.invoke(null,player,new ArenaPackets.Request("botAdd",0,KEY));
             handle.invoke(null,player,new ArenaPackets.Request("botAdd",0,"ump45"));
@@ -108,12 +114,21 @@ public final class GunRemovalGameTest {
             var t=UUID.randomUUID();
             Shop.beginHalf(level,java.util.Set.of(ct,t),true);
             var defender=Shop.equipBot(ct,false);
-            h.assertTrue(KEY.equals(defender.primary().getOrCreateTag().getString("GunId"))
+            h.assertTrue("tacz:m4a1".equals(defender.primary().getOrCreateTag().getString("GunId"))
                     && "tacz:m1911".equals(defender.pistol().getOrCreateTag().getString("GunId")),"CT buy");
             h.assertTrue("tacz:ump45".equals(Shop.equipBot(t,true).primary().getOrCreateTag().getString("GunId")),"T buy");
             handle.invoke(null,player,drop);
             h.assertTrue(!Shop.botMayPickUp(false,defender.primary()) && Shop.botMayPickUp(true,ump),
                     "removing the final CT gun enabled fallback or changed T");
+            // Even with an old pack installed, an OP holding its item cannot re-register it.
+            for(String id:new String[]{CompetitiveGuns.AK,CompetitiveGuns.M4,CompetitiveGuns.M4A4}) {
+                var stale=defender.primary().copy();
+                stale.getOrCreateTag().putString("GunId",id);
+                player.getInventory().setItem(0,stale);
+                Shop.editGun(player,new ArenaPackets.GunEdit(GUN_ADMIN_CODE,true,id,"",3000,90,300));
+                h.assertTrue("gunAdmin".equals(capture.menu.getString("group")) && !capture.menu.contains("heldGun")
+                        && capture.gun(id).isEmpty() && catalog.entries().isEmpty(),"re-registered retired rifle "+id);
+            }
         } finally {
             store.set("pixelstrike_guns",previous);
             RoomScope.enter(scope);
@@ -127,9 +142,9 @@ public final class GunRemovalGameTest {
         var level=h.getLevel();
         var catalog=GunCatalog.get(level);
         h.assertTrue(!RoundDemo.running() && !catalog.removed(KEY) &&
-                catalog.entries().stream().noneMatch(e->KEY.equals(e.key())),"requires unmodified M4A1-S");
+                catalog.entries().stream().noneMatch(e->KEY.equals(e.key())),"requires unmodified TaCZ M4A1");
         for(var pool:GunCatalog.Pool.values()) for(boolean start:new boolean[]{false,true})
-            h.assertTrue(!catalog.choices(pool,start).contains(KEY),"requires unassigned M4A1-S");
+            h.assertTrue(!catalog.choices(pool,start).contains(KEY),"requires unassigned TaCZ M4A1");
         var player=new FakePlayer(level,new GameProfile(UUID.randomUUID(),"GunEditor")) {
             boolean op;
             @Override public boolean hasPermissions(int level) {return op && level<=2;}

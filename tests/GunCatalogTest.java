@@ -1,6 +1,8 @@
 package io.github.scsowo.pixelstrike.demo;
 
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.StringTag;
+import net.minecraft.nbt.Tag;
 import static io.github.scsowo.pixelstrike.demo.GunCatalog.Pool.*;
 
 public class GunCatalogTest {
@@ -21,8 +23,7 @@ public class GunCatalogTest {
         var tag=catalog.save(new CompoundTag());
         var restored=GunCatalog.load(tag);
         assert !restored.isDirty() && restored.entries().size()==3;
-        var migrated=new GunCatalog.Entry("pixelstrike:m4a1_s","",1,9999);
-        assert restored.entries().containsAll(java.util.List.of(ct,t,migrated));
+        assert restored.entries().containsAll(java.util.List.of(ct,t,both));
         var updated=new GunCatalog.Entry("ak12","",3400,45);
         assert restored.put(updated) && restored.entries().size()==3;
         assert !restored.entries().contains(ct) && restored.entries().contains(updated);
@@ -30,6 +31,7 @@ public class GunCatalogTest {
         for(String kind:new String[]{"smg","shotgun","mg"}) assert GunCatalog.group(kind).equals("smgs");
         for(String kind:new String[]{"sniper","rifle","dmr"}) assert GunCatalog.group(kind).equals("rifles");
         assert GunCatalog.group("pistol").equals("pistols");
+        archivedRifles();
         rewardsAndBotPools();
         removeFromPools("ump45",true);
         removeFromPools("addon:ump45",false);
@@ -66,6 +68,43 @@ public class GunCatalogTest {
         System.out.println("Gun catalog and reserve tests passed");
     }
 
+    private static void archivedRifles() {
+        // This suite runs with the packaged resources. Only archive tests see the old rifle data.
+        assert GunCatalogTest.class.getResource(CompetitiveGuns.ROOT+"/gunpack.meta.json")==null;
+        for(String id:new String[]{CompetitiveGuns.AK,CompetitiveGuns.M4,CompetitiveGuns.M4A4}) {
+            assert CompetitiveGuns.isBuiltInRifle(id) && CompetitiveGuns.get(id)==null : id;
+            assert KitRules.supply(id)==null : id;
+            var legacy=new CompoundTag();
+            legacy.putString("GunId",id);
+            legacy.putInt("pixelstrike:mag",30);
+            legacy.putInt(MatchSupply.CONFIGURED_RESERVE,90);
+            assert MatchSupply.supply(legacy)==null : id;
+        }
+        for(String id:new String[]{"tacz:ak47","tacz:m4a1","addon:m4a4","pixelstrike:ak47_gold","pixelstrike:m4a1"})
+            assert !CompetitiveGuns.isBuiltInRifle(id) : id;
+        assert KitRules.supply("tacz:ak47").equals(new KitRules.Supply(30,90));
+        assert KitRules.supply("tacz:m4a1").equals(new KitRules.Supply(30,120));
+
+        // Old PS overrides and removals must never be transferred to a stock gun with a similar ID.
+        var data=new GunCatalog();
+        var original=new GunCatalog.Entry("ak47","T",2800,90,350);
+        var custom=new GunCatalog.Entry(CompetitiveGuns.AK,"T",2500,60,175);
+        assert data.put(original) && data.put(custom);
+        data.select(T_PRIMARY,CompetitiveGuns.AK,true);
+        data.starter(CT_PRIMARY,CompetitiveGuns.M4,true);
+        assert data.remove(CompetitiveGuns.M4A4,true);
+        var tag=data.save(new CompoundTag());
+        tag.getList("guns",Tag.TAG_COMPOUND).getCompound(0).putString("key","tacz:ak47");
+        tag.getCompound("botPools").getList(T_PRIMARY.name(),Tag.TAG_STRING).add(StringTag.valueOf("tacz:ak47"));
+        tag.getCompound("starters").getList(CT_PRIMARY.name(),Tag.TAG_STRING).add(StringTag.valueOf("tacz:m4a1"));
+        var saved=GunCatalog.load(GunCatalog.load(tag).save(new CompoundTag()));
+        assert saved.entries().size()==2 && saved.entries().containsAll(java.util.List.of(original,custom));
+        assert saved.pool(T_PRIMARY).equals(java.util.Set.of("ak47",CompetitiveGuns.AK));
+        assert saved.starters(CT_PRIMARY).equals(java.util.Set.of("m4a1",CompetitiveGuns.M4));
+        assert saved.removed(CompetitiveGuns.M4A4) && !saved.removed("m4a4");
+        assert saved.reward("tacz:ak47")==350;
+    }
+
     private static void rewardsAndBotPools() {
         var data=new GunCatalog();
         assert !data.put(new GunCatalog.Entry("ump45","",1200,90,-1));
@@ -91,18 +130,18 @@ public class GunCatalogTest {
         var loaded=GunCatalog.load(tag);
         assert !loaded.isDirty();
         assert loaded.starters(T_PISTOL).equals(java.util.Set.of("glock_17"));
-        assert loaded.starters(CT_PRIMARY).equals(java.util.Set.of("addon:ump45","pixelstrike:m4a1_s","pixelstrike:m4a4"));
+        assert loaded.starters(CT_PRIMARY).equals(java.util.Set.of("addon:ump45","m4a1",CompetitiveGuns.M4A4));
         assert loaded.starters(CT_PISTOL).isEmpty();
         assert loaded.reward("tacz:ump45")==0 && loaded.reward("addon:ump45")==16000;
         assert loaded.reward("other:ump45")==300 && loaded.reward("tacz:ai_awp")==100;
         assert loaded.reward("knife")==1500 && loaded.reward("he_grenade")==300;
-        assert loaded.pool(T_PRIMARY).equals(java.util.Set.of("pixelstrike:ak47","ump45"));
+        assert loaded.pool(T_PRIMARY).equals(java.util.Set.of("ak47","ump45"));
         assert loaded.pool(CT_PRIMARY).equals(java.util.Set.of("ump45","pixelstrike:m4a4"));
         assert loaded.pool(T_PISTOL).isEmpty() && loaded.pool(CT_PISTOL).contains("cz75");
         loaded.select(T_PRIMARY,"ump45",true);
         assert !loaded.isDirty();
         assert loaded.put(new GunCatalog.Entry("ump45","CT",1000,90,75));
-        assert loaded.pool(T_PRIMARY).equals(java.util.Set.of("pixelstrike:ak47"));
+        assert loaded.pool(T_PRIMARY).equals(java.util.Set.of("ak47"));
         assert loaded.pool(CT_PRIMARY).contains("ump45");
         loaded.automatic(CT_PRIMARY);
         var paused=GunCatalog.load(loaded.save(new CompoundTag()));
@@ -117,7 +156,7 @@ public class GunCatalogTest {
         assert paused.starters(T_PISTOL).equals(loaded.starters(T_PISTOL));
         assert !paused.starters(T_PISTOL).isEmpty();
         assert loaded.pool(CT_PRIMARY).isEmpty() && loaded.pool(CT_PISTOL).contains("cz75");
-        loaded.select(T_PRIMARY,"pixelstrike:ak47",false);
+        loaded.select(T_PRIMARY,"ak47",false);
         assert loaded.pool(T_PRIMARY).isEmpty();
         loaded.resetStarter(CT_PRIMARY);
         assert loaded.starters(CT_PRIMARY).isEmpty() && loaded.starters(T_PISTOL).size()==1;
