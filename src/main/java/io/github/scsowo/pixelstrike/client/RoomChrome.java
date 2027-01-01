@@ -8,9 +8,9 @@ import io.github.scsowo.pixelstrike.client.RoomPage.Tab;
 import static io.github.scsowo.pixelstrike.client.VanillaIcons.*;
 import static io.github.scsowo.pixelstrike.client.UiStyle.*;
 
-/** Shared 550 x 306 canvas. Drawing and hit testing use the same centered set of visible tabs. */
+/** The settings tab stays at the right edge independently of the centered navigation. */
 final class RoomChrome {
-    private static final int STEP=70;
+    private static final int STEP=70, SETTINGS_X=MenuPage.W-STEP-6;
     private static final ResourceLocation SKY=ResourceLocation.fromNamespaceAndPath("pixelstrike","textures/gui/room_sky.png");
     private RoomChrome() {}
 
@@ -53,9 +53,13 @@ final class RoomChrome {
         pose.popPose();
     }
 
+    private static boolean hasSettings(ArenaScreen room) {
+        return room!=null && RoomPage.settings(room.n)!=RoomPage.ROOM;
+    }
+
     static Tab hit(double x,double y,ArenaScreen room) {
         if(room==null || y<0 || y>=44) return null;
-        if(RoomPage.settings(room.n)!=RoomPage.ROOM && x>=512 && x<538 && y>=9 && y<35) return Tab.SETTINGS;
+        if(x>=SETTINGS_X && x<SETTINGS_X+STEP && hasSettings(room)) return Tab.SETTINGS;
         var tabs=room.tabs();
         int start=(MenuPage.W-tabs.size()*STEP)/2;
         if(x<start || x>=start+tabs.size()*STEP) return null;
@@ -92,9 +96,10 @@ final class RoomChrome {
         var over=hit(mx,my,room);
         var tabs=room==null?java.util.List.<Tab>of():room.tabs();
         int start=(MenuPage.W-tabs.size()*STEP)/2;
-        for(int i=0;i<tabs.size();i++) {
-            var target=tabs.get(i);
-            int x=start+STEP*i;
+        int count=tabs.size()+(hasSettings(room)?1:0);
+        for(int i=0;i<count;i++) {
+            var target=i<tabs.size()?tabs.get(i):Tab.SETTINGS;
+            int x=target==Tab.SETTINGS?SETTINGS_X:start+STEP*i;
             if(tab==target) {
                 g.fillGradient(x,0,x+STEP,44,0x00b8a5ff,0x24b8a5ff);
                 g.fill(x+6,43,x+STEP-6,45,ACCENT);
@@ -111,11 +116,6 @@ final class RoomChrome {
             int left=x+(STEP-20-font.width(name))/2;
             icon(target).draw(g,left,14,16,ink);
             g.drawString(font,name,left+20,18,ink,false);
-        }
-        if(room!=null && RoomPage.settings(room.n)!=RoomPage.ROOM) {
-            boolean lit=over==Tab.SETTINGS || tab==Tab.SETTINGS;
-            if(lit) g.fill(515,12,535,32,0xff222137);
-            GEAR.draw(g,517,14,16,lit?ACCENT:0xffb8bad3);
         }
     }
 
