@@ -174,7 +174,6 @@ public final class DemoC4 {
         roomState.wave = null;
 
         // 回合结束冲击波独立于伤害和方块破坏。
-        ExplosionEngine.spawnFlash(roomState.level, roomState.center);
         PixelStrikeNetwork.sendExplosion(roomState.level, roomState.center, ExplosionEngine.BREAK_RADIUS);
 
         C4Sound.detonate(roomState.level,roomState.center);

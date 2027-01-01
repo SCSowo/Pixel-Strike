@@ -65,13 +65,12 @@ public final class ExplosionTrafficGameTest {
                 if(i>0) handle.invoke(null,p,new ArenaPackets.Request("compact1",i==1?0:1,""));
                 h.assertTrue(ArenaPackets.compact(p)==(i>0),"connection capability leaked");
             }
-            ExplosionEngine.spawnFlash(level,center);
             PixelStrikeNetwork.sendExplosion(level,center,ExplosionEngine.BREAK_RADIUS);
             int total=0;
             for(int i=0;i<clients.size();i++) {
                 var client=clients.get(i);
                 h.assertTrue(client.waves==1 && client.local==(i>=2),"wave count or capability "+i);
-                h.assertTrue(client.particles==(i<2?4:2),"unexpected particle packets "+i+" count="+client.particles);
+                h.assertTrue(client.particles==(i<2?4:0),"unexpected particle packets "+i+" count="+client.particles);
                 total+=client.waves+client.particles;
             }
             PixelStrike.LOGGER.info("C4 effects 9 receivers, 7 local and 2 legacy, total packets={}",total);

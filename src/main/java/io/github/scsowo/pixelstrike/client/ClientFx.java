@@ -1,9 +1,12 @@
 package io.github.scsowo.pixelstrike.client;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.ParticleStatus;
+import net.minecraft.client.particle.SimpleAnimatedParticle;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import io.github.scsowo.pixelstrike.demo.C4Sound;
 import net.minecraft.client.resources.sounds.SoundInstance;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.phys.Vec3;
 
@@ -89,12 +92,23 @@ public final class ClientFx {
         if(EFFECTS.isEmpty()) return;
         checkWorld();
         if(world==null) return;
-        var camera=Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
+        var mc=Minecraft.getInstance();
+        var camera=mc.gameRenderer.getMainCamera().getPosition();
+        var density=mc.options.particles().get();
         for(var fx:EFFECTS) if(fx.particles!=null) {
             long age=world.getGameTime()-fx.start;
-            fx.particles.tick(age,camera,(spark,x,y,z,vx,vy,vz)->world.addParticle(
-                    spark?net.minecraft.core.particles.ParticleTypes.ELECTRIC_SPARK:
-                            net.minecraft.core.particles.ParticleTypes.SMALL_FLAME,x,y,z,vx,vy,vz));
+            fx.particles.tick(age,camera,(spark,x,y,z,vx,vy,vz)->{
+                // The particle engine lets us tint a full-bright sprite. Apply the usual client
+                // distance and density limits here because this bypasses LevelRenderer.
+                if (density==ParticleStatus.MINIMAL || camera.distanceToSqr(x,y,z)>32*32) return;
+                if (density==ParticleStatus.DECREASED && world.random.nextInt(3)==0) return;
+                var dot=mc.particleEngine.createParticle(ParticleTypes.END_ROD,x,y,z,vx,vy,vz);
+                if (dot==null) return;
+                dot.setLifetime(spark?8:11);
+                dot.scale(spark?.62f:.78f);
+                dot.setColor(1,spark?.42f:.04f,spark?.52f:.12f);
+                if (dot instanceof SimpleAnimatedParticle p) p.setFadeColor(0xb70014);
+            });
             if(age>=BlastParticles.TICKS) fx.particles=null;
         }
     }

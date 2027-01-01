@@ -29,7 +29,7 @@ public class ExplosionTrafficTest {
             int[] counts={0,0};
             BlastParticles.Sink out=(spark,x,y,z,vx,vy,vz)->{
                 double dx=x-origin.x,dz=z-origin.z;
-                assert Math.hypot(dx,dz)<=8 && y>=origin.y && y<=origin.y+(spark?1.25:.45);
+                assert Math.hypot(dx,dz)<=8 && y>=origin.y && y<=origin.y+(spark?.76:.36);
                 assert dx*vx+dz*vz>0 && vy>0 && Double.isFinite(vx+vy+vz);
                 counts[spark?1:0]++;
             };
@@ -42,7 +42,7 @@ public class ExplosionTrafficTest {
             peak=Math.max(peak,counts[0]+counts[1]);
         }
         burst.tick(17,origin,(spark,x,y,z,vx,vy,vz)->{throw new AssertionError("extra burst");});
-        assert total==239 && peak==80;
+        assert total==126 && peak==18;
         System.out.printf("C4 burst samples=%d peak=%d/tick explosion payload=%d B legacy=%d B%n",total,peak,local,legacy);
     }
 }

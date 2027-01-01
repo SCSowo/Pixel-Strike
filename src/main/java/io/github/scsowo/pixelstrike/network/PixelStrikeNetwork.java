@@ -1,6 +1,7 @@
 package io.github.scsowo.pixelstrike.network;
 
 import io.github.scsowo.pixelstrike.PixelStrike;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -92,10 +93,14 @@ public final class PixelStrikeNetwork {
             boolean sparks=ArenaPackets.localSparks(player);
             CHANNEL.send(PacketDistributor.PLAYER.with(() -> player),sparks?local:legacy);
             if(!sparks) {
-                // Older builds still draw the wave. Use two grouped bursts for its core.
-                level.sendParticles(player,net.minecraft.core.particles.ParticleTypes.END_ROD,false,
+                // Keep the vanilla flash and spark bursts off the locally rendered beam.
+                level.sendParticles(player,ParticleTypes.FLASH,false,
+                        pos.x,pos.y+.5,pos.z,12,.6,.6,.6,0);
+                level.sendParticles(player,ParticleTypes.GLOW,false,
+                        pos.x,pos.y+.5,pos.z,40,1.2,1.2,1.2,.05);
+                level.sendParticles(player,ParticleTypes.END_ROD,false,
                         pos.x,pos.y,pos.z,40,1,1,1,.02);
-                level.sendParticles(player,net.minecraft.core.particles.ParticleTypes.ELECTRIC_SPARK,false,
+                level.sendParticles(player,ParticleTypes.ELECTRIC_SPARK,false,
                         pos.x,pos.y,pos.z,20,1,1,1,.1);
             }
         }

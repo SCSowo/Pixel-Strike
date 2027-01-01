@@ -59,9 +59,9 @@
 
 ## C4 爆炸峰值
 
-早期球面在半径 8、完整播放时逐点调用 1,760 次 `sendParticles`，峰值每刻 240 次。实际接收数受距离限制。爆心闪光保留两个原版粒子包，支持端在已有冲击波消息末尾多收 1 字节。客户端改用向外喷射的电火花和余烬后，[ExplosionTrafficTest](../tests/ExplosionTrafficTest.java) 在近处完整播放时计得 239 次本地粒子请求，峰值每刻 80 次。光晕、喷射光迹和双环由客户端直接绘制。旧端仍收到两组集中粒子和冲击波。
+早期球面在半径 8、完整播放时逐点调用 1,760 次 `sendParticles`，峰值每刻 240 次。实际接收数受距离限制。支持端在已有冲击波消息末尾多收 1 字节。[ExplosionTrafficTest](../tests/ExplosionTrafficTest.java) 在近处完整播放时计得 126 次本地尘粒请求，峰值每刻 18 次。光柱、光晕和贴地冲击环由客户端直接绘制。旧端仍收到原有四组粒子和冲击波。
 
-[ExplosionTrafficGameTest](../tests/forge/java/ExplosionTrafficGameTest.java) 对 9 个近距离模拟接收端实际计数，7 个支持本地粒子的端各收 3 包，2 个兼容端各收 5 包，共 31 包。只统计冲击波和粒子。声音、掉落物、飞散方块、地形破坏和区块更新另计。
+[ExplosionTrafficGameTest](../tests/forge/java/ExplosionTrafficGameTest.java) 对 9 个近距离模拟接收端实际计数，7 个支持本地粒子的端各收 1 包，2 个兼容端各收 5 包，共 17 包。只统计冲击波和粒子。声音、掉落物、飞散方块、地形破坏和区块更新另计。
 
 ## 复测
 

@@ -408,12 +408,6 @@ public final class ExplosionEngine {
         }
     }
 
-    /** 爆心闪光。 */
-    public static void spawnFlash(ServerLevel level, Vec3 center) {
-        level.sendParticles(ParticleTypes.FLASH, center.x, center.y + 0.5, center.z, 12, 0.6, 0.6, 0.6, 0.0);
-        level.sendParticles(ParticleTypes.GLOW, center.x, center.y + 0.5, center.z, 40, 1.2, 1.2, 1.2, 0.05);
-    }
-
     public static int debugObstacles(ServerLevel level, Vec3 from, Vec3 to) {
         return countObstacles(level, from, to);
     }

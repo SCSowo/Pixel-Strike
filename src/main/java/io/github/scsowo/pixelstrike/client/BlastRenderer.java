@@ -14,30 +14,28 @@ import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 
 import java.util.List;
-import java.util.Random;
 
-/** World-space C4 light. One depth-tested additive pass, without a screen texture or post chain. */
+/** The C4 strike has a dark red body even in sunlight, with additive light on top. */
 final class BlastRenderer {
-    private static final int RED = 0xff240c, ORANGE = 0xff6518, GOLD = 0xffb64b, HOT = 0xfff4d2;
-    private static final int SIDES = 128;
+    private static final int WHITE = 0xfffaff, PINK = 0xff4077, RED = 0xff031a;
+    private static final int SIDES = 160;
     private static final float[] COS = new float[SIDES + 1], SIN = new float[SIDES + 1];
-    private static final Jet[] JETS = new Jet[64];
+    private static final int AFTERGLOW = 28;
+
+    // Half of the vertical column, from its white spine out to the dark rim and scattered light.
+    private record Stop(float x, int color, float opacity) {}
+    private static final Stop[] COLUMN = {
+            new Stop(0, WHITE, 1), new Stop(.041f, WHITE, 1), new Stop(.054f, 0xff96a1, 1),
+            new Stop(.085f, 0xf51a28, 1), new Stop(.24f, 0xcb000b, 1),
+            new Stop(.68f, 0x91000a, .98f), new Stop(.94f, 0x4c0006, .98f),
+            new Stop(1, 0x8d000b, .92f), new Stop(1.04f, RED, .35f), new Stop(1.42f, RED, 0)
+    };
 
     static {
         for (int i = 0; i <= SIDES; i++) {
             double a = i * 2 * Math.PI / SIDES;
             COS[i] = (float) Math.cos(a);
             SIN[i] = (float) Math.sin(a);
-        }
-        // Stable trajectories at every frame rate. A few heavy plumes among the thin streaks.
-        var random = new Random(0xc4);
-        for (int i = 0; i < JETS.length; i++) {
-            boolean heavy = i % 5 == 0;
-            double angle = (i + random.nextDouble()) * 2 * Math.PI / JETS.length;
-            double reach = .42 + random.nextDouble() * .94;
-            JETS[i] = new Jet(Math.cos(angle) * reach, .15 + random.nextDouble() * 1.03,
-                    Math.sin(angle) * reach, random.nextFloat() * 2, 11 + random.nextFloat() * 13,
-                    heavy ? .14f : .022f + random.nextFloat() * .035f);
         }
     }
 
@@ -48,14 +46,15 @@ final class BlastRenderer {
         RenderSystem.depthMask(false);
         RenderSystem.disableCull();
         RenderSystem.enableBlend();
-        RenderSystem.blendFuncSeparate(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE,
-                GlStateManager.SourceFactor.ZERO, GlStateManager.DestFactor.ONE);
         try {
             RenderSystem.setShader(GameRenderer::getPositionColorShader);
-            var out = Tesselator.getInstance().getBuilder();
-            out.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-            for (var fx : effects) emit(out, view, camera.rotation(), camera.getPosition(), fx, now, partial);
-            BufferUploader.drawWithShader(out.end());
+            for (var fx : effects) {
+                if (now - fx.start < AFTERGLOW) {
+                    pass(view, camera, effects, now, partial, false);
+                    break;
+                }
+            }
+            pass(view, camera, effects, now, partial, true);
         } finally {
             RenderSystem.defaultBlendFunc();
             RenderSystem.disableBlend();
@@ -64,114 +63,159 @@ final class BlastRenderer {
         }
     }
 
+    private static void pass(Matrix4f view, Camera camera, List<ClientFx.Fx> effects,
+                             long now, float partial, boolean light) {
+        RenderSystem.blendFuncSeparate(GlStateManager.SourceFactor.SRC_ALPHA,
+                light ? GlStateManager.DestFactor.ONE : GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA,
+                GlStateManager.SourceFactor.ZERO, GlStateManager.DestFactor.ONE);
+        var out = Tesselator.getInstance().getBuilder();
+        out.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+        for (var fx : effects)
+            emit(out, view, camera.rotation(), camera.getPosition(), fx, now, partial, light);
+        BufferUploader.drawWithShader(out.end());
+    }
+
     static void emit(VertexConsumer out, Matrix4f view, Quaternionf rotation, Vec3 eye,
-                     ClientFx.Fx fx, long now, float partial) {
+                     ClientFx.Fx fx, long now, float partial, boolean light) {
         float age = now - fx.start + partial;
-        if (age < 0 || age >= fx.life) return;
+        if (age < 0 || age >= fx.life || (!light && age >= AFTERGLOW)) return;
         Vec3 delta = fx.pos.subtract(eye);
         Matrix4f local = new Matrix4f(view).translate((float) delta.x, (float) delta.y, (float) delta.z);
 
-        // The low crest follows the same clock as GlassRules.arrival, even on a very large map.
+        // Keep the leading edge on the GlassRules clock even for very distant observers.
         float progress = fx.progress(now, partial);
         float radius = fx.visualRadius * progress;
-        float light = Math.min(1, (1 - progress) * 4) / (1 + .018f * radius);
-        wave(out, local, radius, -.32f, 1 + Math.min(2, radius * .02f), light);
-
-        // Everything at the origin runs on its own short clock, independent of the furthest viewer.
-        if (age >= 26) return;
-        float reach = Math.min(8, fx.damageRadius);
-        if (age < 14) {
-            float kick = 1 - (float) Math.exp(-age * .43f);
-            wave(out, local, reach * kick, .12f + .15f * age, .65f, 1 - age / 14);
+        float width = 0;
+        if (age < AFTERGLOW) {
+            width = Math.min(8, fx.damageRadius) * (.06f + .8f * (1 - (float) Math.exp(-age * .57f)))
+                    * (1 - smooth(10, 22, age));
+            float distance = (float) delta.length();
+            float heat = (1 - smooth(11, AFTERGLOW, age)) * smooth(0, 5, distance);
+            if (!light) {
+                // Atmosphere around the line of sight to the strike. Turning away takes it out of view.
+                // Keep it close to the eye to avoid a hard intersection with the floor at long range.
+                float scale = .3f / Math.max(.01f, distance);
+                var air = new Matrix4f(view).translate((float) delta.x * scale, (float) delta.y * scale,
+                        (float) delta.z * scale).rotate(rotation);
+                float tint = heat * (1 - smooth(30, 98, distance));
+                glow(out, air, 1.125f, 1, 0x540011, .87f * tint);
+                if (width > 0) {
+                    var floor = new Matrix4f(local).translate(0, -.39f, 0).rotateX((float) (Math.PI / 2));
+                    glow(out, floor, 2 * width, 2 * width, 0x280008, heat);
+                    glow(out, floor, width * 1.12f, width * 1.12f, 0xac0012, .96f * heat);
+                    column(out, local, delta, width, heat);
+                }
+            } else {
+                var face = new Matrix4f(local).rotate(rotation);
+                float pulse = 1 - smooth(0, 5, age);
+                glow(out, face, 2 * width, 1.65f * width, RED, .26f * heat);
+                glow(out, face, 4 + width * .42f, 4 + width * .42f, RED, .48f * heat);
+                glow(out, face, 1.2f + pulse * 3, 2.3f + pulse * 3, PINK, heat);
+                glow(out, face, .55f + pulse * 1.8f, 1.14f + pulse * 1.8f, WHITE, heat);
+            }
         }
-        for (Jet jet : JETS) jet.draw(out, local, delta, reach, age);
-        if (age < 19) core(out, local, rotation, age, (float) delta.length());
+        if (light && radius > .04f) {
+            float strength = Math.min(1, (1 - progress) * 4) / (1 + .01f * radius);
+            wave(out, local, radius, age, strength, delta, width);
+        }
     }
 
-    private static void core(VertexConsumer out, Matrix4f local, Quaternionf rotation, float age, float distance) {
-        float heat = 1 - age / 19;
-        float size = (.3f + 1.3f * (1 - (float) Math.exp(-age * 1.35f))) * heat;
-        // Limit the eye-facing flare when a spectator flies straight through the origin.
-        float strength = heat * Math.min(1, distance / 5);
-        var face = new Matrix4f(local).translate(0, age * .09f, 0).rotate(rotation);
-        glow(out, face, 5.4f * size, 4.6f * size, RED, .34f * strength);
-        glow(out, face, 2.7f * size, 2.4f * size, ORANGE, .76f * strength);
-        glow(out, face, 1.65f * size, 1.55f * size, GOLD, strength);
-        glow(out, face, size, size, HOT, strength);
-        if (age < 9) {
-            float flash = strength * (1 - age / 9);
-            glow(out, face, 8 * size, .36f * size, ORANGE, flash);
-            glow(out, face, 7 * size, .065f * size, HOT, flash);
-            glow(out, face, .26f * size, 6 * size, GOLD, flash);
-            glow(out, face, .045f * size, 5 * size, HOT, flash);
+    private static float smooth(float start, float end, float t) {
+        float u = Math.max(0, Math.min(1, (t - start) / (end - start)));
+        return u * u * (3 - 2 * u);
+    }
+
+    // The beam stays vertical. Its lower edge curves down into the crater and fades below ground.
+    private static void column(VertexConsumer out, Matrix4f local, Vec3 delta, float width, float heat) {
+        var m = new Matrix4f(local).rotateY((float) Math.atan2(-delta.x, -delta.z));
+        float visible = heat * smooth(0, 3, (float) delta.horizontalDistance());
+        for (int sign = -1; sign <= 1; sign += 2) {
+            for (int i = 1; i < COLUMN.length; i++) {
+                Stop a = COLUMN[i - 1], b = COLUMN[i];
+                float ax = sign * width * a.x, bx = sign * width * b.x;
+                float ay = 1.6f * a.x * a.x - .25f, by = 1.6f * b.x * b.x - .25f;
+                vertex(out, m, ax, ay, 0, a.color, a.opacity * visible);
+                vertex(out, m, bx, by, 0, b.color, b.opacity * visible);
+                vertex(out, m, bx * 1.6f, 160, 0, b.color, b.opacity * visible);
+                vertex(out, m, ax * 1.6f, 160, 0, a.color, a.opacity * visible);
+                vertex(out, m, ax, ay, 0, a.color, a.opacity * visible);
+                vertex(out, m, bx, by, 0, b.color, b.opacity * visible);
+                vertex(out, m, bx * .88f, by - 4, 0, 0x92000c, 0);
+                vertex(out, m, ax * .88f, ay - 4, 0, 0x92000c, 0);
+            }
         }
     }
 
-    // A fan of paired triangles. A zero-alpha rim keeps even the long diffraction spikes soft.
     private static void glow(VertexConsumer out, Matrix4f m, float w, float h, int rgb, float alpha) {
-        for (int i = 0; i < SIDES; i += 8) {
+        for (int i = 0; i < SIDES; i += 10) {
             vertex(out, m, 0, 0, 0, rgb, alpha);
-            for (int j = i; j <= i + 8; j += 4) vertex(out, m, w * COS[j], h * SIN[j], 0, rgb, 0);
+            for (int j = i; j <= i + 10; j += 5) vertex(out, m, w * COS[j], h * SIN[j], 0, rgb, 0);
         }
     }
 
-    // Cross section from trailing red light up to a narrow white lip and down its leading edge.
-    private static void wave(VertexConsumer out, Matrix4f m, float r, float y, float width, float light) {
-        if (r < .04f) return;
-        width = Math.min(r * .45f, width);
-        band(out, m, r - 2 * width, y, RED, 0, r - .28f * width, y, RED, .64f * light);
-        band(out, m, r - .28f * width, y, RED, .64f * light, r, y + .14f * width, HOT, light);
-        band(out, m, r, y + .14f * width, HOT, light, r + .09f * width, y, GOLD, .9f * light);
-        band(out, m, r + .09f * width, y, GOLD, .9f * light, r + .45f * width, y, ORANGE, 0);
-        band(out, m, r, y, ORANGE, .48f * light, r - .43f * width, y + .87f * width, RED, 0);
-    }
+    // Cross-section of one shock front, in units of its current thickness. Fold the lip upward
+    // so that a player standing at ground level sees the white edge as well as the pink wake.
+    private record Edge(float radius, float height, int color, float alpha) {}
+    private static final Edge[] FRONT = {
+            new Edge(-2.3f, -.25f, RED, 0), new Edge(-.62f, 0, RED, .57f),
+            new Edge(-.32f, 0, PINK, .74f), new Edge(0, 0, WHITE, 1),
+            new Edge(.38f, 0, WHITE, .99f), new Edge(.66f, 0, PINK, .7f),
+            new Edge(1.8f, -.18f, RED, 0)
+    };
+    private static final Edge[] LIP = {
+            new Edge(0, -.22f, PINK, 0), new Edge(0, 0, WHITE, 1),
+            new Edge(-.08f, .22f, 0xffbedc, .92f), new Edge(-.38f, .84f, RED, 0)
+    };
 
-    private static void band(VertexConsumer out, Matrix4f m, float a, float ay, int ca, float aa,
-                             float b, float by, int cb, float ab) {
+    private static void wave(VertexConsumer out, Matrix4f m, float r, float age, float light,
+                             Vec3 delta, float width) {
+        float w = Math.min(.42f * r, 1 + Math.min(1.6f, .018f * r));
+        float ripple = 1 - smooth(12, 26, age);
+        float last = ripple > 0 ? crest(0, age) * ripple : 0;
+        float distance = (float) delta.horizontalDistance();
+        float vx = (float) -delta.x / Math.max(.01f, distance), vz = (float) -delta.z / Math.max(.01f, distance);
+        float mask = smooth(0, 3, distance) * (1 - smooth(11, AFTERGLOW, age));
         for (int i = 0; i < SIDES; i++) {
-            vertex(out, m, a * COS[i], ay, a * SIN[i], ca, aa);
-            vertex(out, m, b * COS[i], by, b * SIN[i], cb, ab);
-            vertex(out, m, b * COS[i + 1], by, b * SIN[i + 1], cb, ab);
-            vertex(out, m, a * COS[i + 1], ay, a * SIN[i + 1], ca, aa);
+            float next = ripple > 0 ? crest(i + 1, age) * ripple : 0;
+            float a = r + last * w, b = r + next * w;
+            float ya = -.1f + w * Math.abs(last), yb = -.1f + w * Math.abs(next);
+            // The translucent column does not write depth. Mask just the part of the rear arc
+            // whose sightline passes through its solid red centre.
+            float brightness = light;
+            float along = vx * COS[i] + vz * SIN[i];
+            if (width > 0 && along < 0 && distance > .01f) {
+                float offset = Math.abs(vx * SIN[i] - vz * COS[i]) * r * distance / (distance - r * along);
+                brightness *= 1 - (1 - smooth(.86f * width, 1.1f * width, offset)) * mask;
+            }
+            if (brightness > 0) {
+                strip(out, m, i, a, b, ya, yb, w, brightness, FRONT);
+                strip(out, m, i, a, b, ya, yb, w, brightness, LIP);
+            }
+            last = next;
         }
     }
 
-    private record Jet(double x, double lift, double z, float delay, float life, float width) {
-        private Vec3 point(float t, float reach) {
-            double travel = reach * (1 - Math.exp(-t * .23));
-            return new Vec3(x * travel, lift * travel - .016 * t * t, z * travel);
-        }
+    private static float crest(int i, float age) {
+        double angle = i * 2 * Math.PI / SIDES;
+        return (float) (.17 * Math.sin(7 * angle + .75 * age) + .08 * Math.sin(19 * angle - age)
+                + .045 * Math.sin(47 * angle + .5 * age));
+    }
 
-        void draw(VertexConsumer out, Matrix4f m, Vec3 delta, float reach, float age) {
-            float t = age - delay;
-            if (t <= 0 || t >= life) return;
-            Vec3 tip = point(t, reach);
-            if (tip.y < -.5) return;
-            Vec3 tail = point(Math.max(0, t - 2.4f), reach);
-            Vec3 side = tip.add(delta).cross(tip.subtract(tail)).normalize();
-            float heat = 1 - t / life;
-            Vec3 point = tip.lerp(tail, -.12);
-            streak(out, m, tail, tip, point, side.scale(width * 3.4 * heat), ORANGE, heat * .65f);
-            streak(out, m, tail, tip, point, side.scale(width * heat), HOT, heat);
+    private static void strip(VertexConsumer out, Matrix4f m, int i, float a, float b, float ya, float yb,
+                              float w, float brightness, Edge[] profile) {
+        for (int j = 1; j < profile.length; j++) {
+            Edge inner = profile[j - 1], outer = profile[j];
+            edge(out, m, i, a, ya, w, brightness, inner);
+            edge(out, m, i+1, b, yb, w, brightness, inner);
+            edge(out, m, i+1, b, yb, w, brightness, outer);
+            edge(out, m, i, a, ya, w, brightness, outer);
         }
     }
 
-    // Two pairs of triangles share the hot spot. Fade across the streak as well as along it.
-    private static void streak(VertexConsumer out, Matrix4f m, Vec3 tail, Vec3 tip, Vec3 point,
-                               Vec3 side, int color, float alpha) {
-        Vec3 a = tip.subtract(side), b = tip.add(side);
-        vertex(out, m, tail, RED, 0);
-        vertex(out, m, a, ORANGE, 0);
-        vertex(out, m, tip, color, alpha);
-        vertex(out, m, b, ORANGE, 0);
-        vertex(out, m, point, GOLD, 0);
-        vertex(out, m, a, ORANGE, 0);
-        vertex(out, m, tip, color, alpha);
-        vertex(out, m, b, ORANGE, 0);
-    }
-
-    private static void vertex(VertexConsumer out, Matrix4f m, Vec3 p, int rgb, float alpha) {
-        vertex(out, m, (float) p.x, (float) p.y, (float) p.z, rgb, alpha);
+    private static void edge(VertexConsumer out, Matrix4f m, int i, float r, float y,
+                             float w, float brightness, Edge e) {
+        float radius = r + e.radius * w;
+        vertex(out, m, radius * COS[i], y + e.height * w, radius * SIN[i], e.color, e.alpha * brightness);
     }
 
     private static void vertex(VertexConsumer out, Matrix4f m, float x, float y, float z, int rgb, float alpha) {
