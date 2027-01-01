@@ -114,7 +114,8 @@ public final class RoundDemo {
         } else if(!add && Guards.state().ids.remove(roomState.seats[i])) {
             roomState.teams.remove(roomState.seats[i]);
             roomState.seats[i]=null;
-        }
+        } else return;
+        Guards.state().roster.balanceStyles(roomState.teams,MatchSeats.attacker(i));
     }
     public static void editBot(String key,int level) {
         if(running()) return;
@@ -516,6 +517,9 @@ public final class RoundDemo {
         var roomState=state();
         var info=new CompoundTag();
         MatchArchive.putMap(info,roomState.arena);
+        var skins=new CompoundTag();
+        for(var id:Guards.state().ids) skins.putByte(id.toString(),Guards.skin(id));
+        if(!skins.isEmpty()) info.put("botSkins",skins);
         boolean planted=DemoC4.isActive() && roomState.clock.phase!=RESULT;
         info.putInt("timerTicks",planted?DemoC4.ticksLeft():roomState.clock.remaining);
         info.putInt("timerTotal",timerTotal(planted));

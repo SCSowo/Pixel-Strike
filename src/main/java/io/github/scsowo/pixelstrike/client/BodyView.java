@@ -36,7 +36,7 @@ public final class BodyView {
     private static PlayerModel<AbstractClientPlayer> normal,slim;
     private static double received;
 
-    private record Body(UUID id,boolean bot,Vec3[] from,Vec3[] to,double at) {
+    private record Body(UUID id,boolean bot,byte skin,Vec3[] from,Vec3[] to,double at) {
         Vec3[] sample(double age) {
             if(age>=2 || from==to) return to;
             var pose=new Vec3[Ragdoll.COUNT];
@@ -64,7 +64,7 @@ public final class BodyView {
             if(!delta) next.add(id);
             var old=bodies.get(id);
             var before=old==null?pose:old.sample(now-old.at);
-            bodies.put(id,new Body(id,entry.getBoolean("bot"),before,pose,now));
+            bodies.put(id,new Body(id,entry.getBoolean("bot"),entry.getByte("botSkin"),before,pose,now));
         }
         if(!delta) bodies.keySet().retainAll(next);
         received=now;
@@ -96,7 +96,7 @@ public final class BodyView {
             var center=body.to[Ragdoll.PELVIS];
             if(camera.distanceToSqr(center)>128*128 || !event.getFrustum().isVisible(AABB.ofSize(center,3,3,3))) continue;
             var info=body.bot?null:mc.getConnection().getPlayerInfo(body.id);
-            var skin=info==null?DefaultPlayerSkin.getDefaultSkin(body.id):info.getSkinLocation();
+            var skin=body.bot?BotRenderer.skin(body.skin,body.id):info==null?DefaultPlayerSkin.getDefaultSkin(body.id):info.getSkinLocation();
             boolean thin=info!=null && "slim".equals(info.getModelName());
             if(thin && slim==null) slim=new PlayerModel<>(mc.getEntityModels().bakeLayer(ModelLayers.PLAYER_SLIM),true);
             if(!thin && normal==null) normal=new PlayerModel<>(mc.getEntityModels().bakeLayer(ModelLayers.PLAYER),false);

@@ -4,6 +4,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.*;
 import io.github.scsowo.pixelstrike.PixelStrike;
 import io.github.scsowo.pixelstrike.demo.C4Item;
+import io.github.scsowo.pixelstrike.demo.Guards;
 import io.github.scsowo.pixelstrike.demo.Defuse;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -167,7 +168,8 @@ public final class ObjectiveHands {
             rig.draw(mesh);
             var human=p instanceof AbstractClientPlayer player?player:null;
             boolean slim=human!=null && human.getModelName().equals("slim");
-            var skin=human!=null?human.getSkinTextureLocation():DefaultPlayerSkin.getDefaultSkin(p.getUUID());
+            var skin=human!=null?human.getSkinTextureLocation():
+                    p instanceof Guards.Guard bot?BotRenderer.skin(bot.skin(),bot.getUUID()):DefaultPlayerSkin.getDefaultSkin(p.getUUID());
             mesh.out=gui.bufferSource().getBuffer(RenderType.entityCutoutNoCull(skin));
             mesh.arm(rig,true,true,slim,human==null || human.isModelPartShown(PlayerModelPart.RIGHT_SLEEVE));
             mesh.arm(rig,false,true,slim,human==null || human.isModelPartShown(PlayerModelPart.LEFT_SLEEVE));

@@ -129,7 +129,7 @@ final class BotProfileScreen extends MenuPage {
         int number=row<bots?parent.n.getInt("number"+slots[row]):row+1;
         if(row<bots && parent.n.hasUUID("u"+slots[row])) {
             int size=height>20?18:12;
-            MatchView.face(g,minecraft,parent.n.getUUID("u"+slots[row]),x+14-size/2,mid-size/2,size);
+            MatchView.seatFace(g,minecraft,parent.n,slots[row],x+14-size/2,mid-size/2,size);
         }
         var label=tr("skill"+skill);
         int w=font.width(label);

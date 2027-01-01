@@ -143,7 +143,7 @@ final class BotNameScreen extends Screen {
             g.drawString(font,team,left+12,top+14,ink,false);
             if(room.casual()) g.drawString(font,seat<MatchSeats.PAGE?"01–05":"06–10",left+155,top+14,MUTED,false);
         } else {
-            MatchView.face(g,minecraft,id,left+12,top+8,20);
+            MatchView.seatFace(g,minecraft,data,seat,left+12,top+8,20);
             g.drawString(font,BotRoster.label("",data.getInt("number"+seat)),left+48+font.width(getTitle()),top+14,ink,false);
         }
         g.drawString(font,getTitle(),left+(group?66:40),top+14,WHITE,false);

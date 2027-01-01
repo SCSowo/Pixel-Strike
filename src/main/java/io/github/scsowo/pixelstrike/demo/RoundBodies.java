@@ -38,6 +38,7 @@ public final class RoundBodies {
     private static final class Body {
         final UUID id;
         final boolean attack,bot;
+        final byte skin;
         final float yaw;
         boolean seen;
         CompoundTag cached;
@@ -47,6 +48,7 @@ public final class RoundBodies {
             this.id=victim.getUUID();
             this.attack=attack;
             this.bot=victim instanceof Guards.Guard;
+            this.skin=victim instanceof Guards.Guard guard?guard.skin():0;
             this.yaw=victim.yBodyRot;
             this.seen=seen;
         }
@@ -87,6 +89,7 @@ public final class RoundBodies {
             tag.putUUID("id",id);
             tag.putBoolean("attack",attack);
             tag.putBoolean("bot",bot);
+            if(bot) tag.putByte("botSkin",skin);
             tag.putFloat("yaw",yaw);
             write(tag,doll.pose());
             cached=tag;

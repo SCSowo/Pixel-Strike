@@ -2,20 +2,56 @@ package io.github.scsowo.pixelstrike.demo;
 
 import java.util.*;
 
-/** Names and difficulty follow the bot across rounds and side switches, never the seat. */
+/** Names, outfits and difficulty follow the bot across rounds and side switches, never the seat. */
 public final class BotRoster {
+    public static final List<String> STYLES=List.of("sailor","braids","phones","ribbon","hood");
     public static final int NAME_LIMIT=16, TEAM_LIMIT=24;
     public static final List<String> RANDOM_NAMES=List.of(
             "Nova","Echo","Scout","River","Frost","Kite","Flint","Ash","Sage","Bolt");
 
     private static final class Bot {
-        int skill=1;
+        int skill=1,style;
         String name="";
         boolean manual;
     }
     private final Map<UUID,Bot> bots=new LinkedHashMap<>();
     Set<UUID> ids() {return bots.keySet();}
     void add(UUID id) {bots.computeIfAbsent(id,key->new Bot());}
+
+    // Called only on roster edits. Keep existing outfits unless a removal leaves
+    // a duplicate while another style is unused. Team switches only flip the sign.
+    void balanceStyles(Map<UUID,Boolean> teams,boolean attack) {
+        int[] counts=new int[STYLES.size()];
+        var ids=new ArrayList<UUID>();
+        bots.forEach((id,bot)->{
+            if(Boolean.valueOf(attack).equals(teams.get(id))) {
+                ids.add(id);
+                if(bot.style!=0) counts[bot.style-1]++;
+            }
+        });
+        for(int i=ids.size()-1;i>=0;i--) {
+            UUID id=ids.get(i);
+            var bot=bots.get(id);
+            int best=Math.floorMod(id.hashCode(),counts.length);
+            for(int step=1,start=best;step<counts.length;step++) {
+                int next=(start+step)%counts.length;
+                if(counts[next]<counts[best]) best=next;
+            }
+            if(bot.style!=0) {
+                if(counts[bot.style-1]<=counts[best]+1) continue;
+                counts[bot.style-1]--;
+            }
+            bot.style=best+1;
+            counts[best]++;
+        }
+    }
+
+    // Zero is reserved for humans and legacy snapshots. T positive, CT negative.
+    byte skin(UUID id,boolean attack) {
+        var bot=bots.get(id);
+        return bot==null?0:(byte)(attack?bot.style:-bot.style);
+    }
+
     int skill(UUID id) {return bots.containsKey(id)?bots.get(id).skill:1;}
     String nickname(UUID id) {return bots.containsKey(id)?bots.get(id).name:"";}
 

@@ -201,7 +201,7 @@ final class RoomLobby {
             g.fill(x+1,y,x+WIDTH-1,y+ROW-1,0xff30304b);
             g.fill(x,y,x+2,y+ROW-1,ACCENT);
         }
-        MatchView.face(g,mc,id,x+5,y+5,15);
+        MatchView.seatFace(g,mc,n,i,x+5,y+5,15);
         String label=n.getString("p"+i);
         if(!bot) {
             if(n.hasUUID("ownerId") && id.equals(n.getUUID("ownerId"))) label="★ "+label;

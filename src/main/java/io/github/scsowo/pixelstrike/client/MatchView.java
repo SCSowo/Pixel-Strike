@@ -12,7 +12,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.PlayerFaceRenderer;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.resources.DefaultPlayerSkin;
 import net.minecraft.network.chat.Component;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraftforge.api.distmarker.Dist;
@@ -40,7 +39,19 @@ public final class MatchView {
     private static final java.util.Deque<Frag> feed=new java.util.ArrayDeque<>();
     static void face(GuiGraphics g,Minecraft mc,java.util.UUID id,int x,int y,int size) {
         var info=mc.getConnection()==null?null:mc.getConnection().getPlayerInfo(id);
-        PlayerFaceRenderer.draw(g,info==null?DefaultPlayerSkin.getDefaultSkin(id):info.getSkinLocation(),x,y,size);
+        if(info!=null) {
+            PlayerFaceRenderer.draw(g,info.getSkinLocation(),x,y,size);
+            return;
+        }
+        var data=ShopScreen.enrolled()?ShopScreen.boardInfo():tv==null?null:tv.boardInfo();
+        byte code=data==null?0:data.getCompound("botSkins").getByte(id.toString());
+        PlayerFaceRenderer.draw(g,BotRenderer.skin(code,id),x,y,size);
+    }
+    static void seatFace(GuiGraphics g,Minecraft mc,CompoundTag data,int seat,int x,int y,int size) {
+        UUID id=data.getUUID("u"+seat);
+        byte code=data.getByte("botSkin"+seat);
+        if(code==0) face(g,mc,id,x,y,size);
+        else PlayerFaceRenderer.draw(g,BotRenderer.skin(code,id),x,y,size);
     }
     private static final Map<UUID,Long> recentVictims=new HashMap<>();
     static void clock(io.github.scsowo.pixelstrike.demo.HudClock tick) {
@@ -526,8 +537,7 @@ public final class MatchView {
             } else if (total%2==1) g.fill(70,y,W-10,y+step-1,0x10ffffff);
             y+=(step-17)/2;
             var info=mc.getConnection().getPlayerInfo(row.id());
-            var skin=info==null ? DefaultPlayerSkin.getDefaultSkin(row.id()) : info.getSkinLocation();
-            PlayerFaceRenderer.draw(g,skin,80,y+2,12);
+            face(g,mc,row.id(),80,y+2,12);
             if (!row.alive()) {
                 g.fill(80,y+2,92,y+14,0xc0101520);
                 g.drawCenteredString(font,"×",86,y+4,MUTED);

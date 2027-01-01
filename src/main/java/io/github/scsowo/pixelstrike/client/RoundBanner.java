@@ -5,8 +5,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.PlayerFaceRenderer;
-import net.minecraft.client.resources.DefaultPlayerSkin;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -158,9 +156,7 @@ final class RoundBanner {
             tiles.vertex(matrix,x,y+10,0).color(shade).endVertex();
         }
         g.flush();
-        var info=mc.getConnection()==null ? null : mc.getConnection().getPlayerInfo(m.id());
-        var skin=info==null ? DefaultPlayerSkin.getDefaultSkin(m.id()) : info.getSkinLocation();
-        PlayerFaceRenderer.draw(g,skin,54,6,44);
+        MatchView.face(g,mc,m.id(),54,6,44);
         int x=105;
         long count=m.total()>0 ? m.total() : MatchView.awards(m.id());
         var lines=new java.util.ArrayList<Component>(2);

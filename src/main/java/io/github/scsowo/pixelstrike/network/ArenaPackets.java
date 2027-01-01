@@ -200,6 +200,7 @@ public final class ArenaPackets {
             n.putUUID("u"+i,id);
             if(Guards.isBot(id)) {
                 n.putBoolean("bot"+i,true);
+                n.putByte("botSkin"+i,Guards.skin(id));
                 n.putString("p"+i,Guards.nickname(id));
                 n.putInt("number"+i,Guards.number(id));
                 n.putInt("skill"+i,Guards.skill(id));

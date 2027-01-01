@@ -2,6 +2,11 @@ package io.github.scsowo.pixelstrike.demo;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientGamePacketListener;
+import net.minecraftforge.entity.IEntityAdditionalSpawnData;
+import net.minecraftforge.network.NetworkHooks;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.*;
@@ -56,6 +61,9 @@ public final class Guards {
     private static final RoomScope.Local<State> LOCAL=new RoomScope.Local<>(State::new);
     static State state() {return LOCAL.get();}
 
+    public static byte skin(UUID id) {
+        return state().roster.skin(id,Boolean.TRUE.equals(RoundDemo.state().teams.get(id)));
+    }
     public static int skill(UUID id) {return state().roster.skill(id);}
     public static String nickname(UUID id) {return state().roster.nickname(id);}
     public static void cycleSkill(String compactId) {
@@ -170,7 +178,7 @@ public final class Guards {
         var roomState=state();
         var pos=spawn.pos();
         var g=new Guard(TYPE.get(),w);
-        g.key=id; g.t=t; g.skill=skill(id);
+        g.key=id; g.t=t; g.skin=roomState.roster.skin(id,t); g.skill=skill(id);
         g.role=role(id);
         g.persona=BotTactics.personality(id.hashCode());
         g.mind=mind(id);
@@ -548,7 +556,17 @@ public final class Guards {
         return false;
     }
 
-    public static final class Guard extends PathfinderMob {
+    public static final class Guard extends PathfinderMob implements IEntityAdditionalSpawnData {
+        private byte skin;
+        public byte skin() {return skin;}
+        @Override public Packet<ClientGamePacketListener> getAddEntityPacket() {
+            return NetworkHooks.getEntitySpawningPacket(this);
+        }
+        @Override public void writeSpawnData(FriendlyByteBuf buf) {buf.writeByte(skin);}
+        @Override public void readSpawnData(FriendlyByteBuf buf) {
+            skin=buf.isReadable()?buf.readByte():0;
+        }
+
         UUID key;
         boolean t;
         Shop.BotLoadout loadout;
