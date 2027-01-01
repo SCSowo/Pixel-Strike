@@ -84,6 +84,8 @@ public final class WatchHud {
         if(p==null || mc.options.hideGui || mc.screen!=null || MatchView.held(mc) || MatchView.forced()) return;
         if(hearts==null) hearts=new Hearts(mc);
         hearts.draw(e.getGuiGraphics(),mc,p);
+        if(bar!=null && mc.options.getCameraType().isFirstPerson())
+            WatchAmmo.draw(mc,e.getGuiGraphics(),e.getPartialTick(),GUN_HUD,p,slots[selected]);
     }
 
     // Vanilla hearts and widget atlas, using a separate slot buffer so neither inventory is mutated.
@@ -111,12 +113,6 @@ public final class WatchHud {
                 int at=i==9?(left?x-26:x+192):x+3+20*i;
                 g.renderItem(p,slots[i],at,y+3,i+1);
                 g.renderItemDecorations(mc.font,slots[i],at,y+3);
-            }
-            var gun=slots[selected].getTag();
-            if(gun!=null && gun.contains("GunCurrentAmmoCount")) {
-                int rounds=gun.getInt("GunCurrentAmmoCount")+(gun.getBoolean("HasBulletInBarrel")?1:0);
-                String ammo=rounds+" / "+gun.getInt("DummyAmmo");
-                g.drawString(mc.font,ammo,x+182-mc.font.width(ammo),y-29,0xffffff,true);
             }
         }
     }

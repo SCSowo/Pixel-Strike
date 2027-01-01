@@ -108,6 +108,8 @@ final class WatchFrame {
         if(tag!=null && tag.contains("GunId")) {
             for(String key:List.of("GunId","GunFireMode","GunCurrentAmmoCount","HasBulletInBarrel","DummyAmmo"))
                 if(tag.contains(key)) icon.getOrCreateTag().put(key,tag.get(key).copy());
+            int capacity=MatchSupply.capacity(stack);
+            if(capacity>0) icon.getOrCreateTag().putInt("ammoCapacity",capacity);
         }
         bar.put(Integer.toString(index),icon.save(new CompoundTag()));
     }

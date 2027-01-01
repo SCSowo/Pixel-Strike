@@ -42,6 +42,24 @@ public final class MatchHudGameTest {
         h.assertTrue(human.getInt("selected")==8 && ItemStack.of(human.getCompound("8")).is(Items.COMPASS)
                 && ItemStack.of(human.getCompound("9")).is(Items.SHIELD),"player selection or offhand moved");
 
+        var rifle=new ItemStack(Items.CROSSBOW);
+        var tag=rifle.getOrCreateTag();
+        tag.putString("GunId","test:rifle");
+        tag.putString("GunFireMode","AUTO");
+        tag.putInt("GunCurrentAmmoCount",11);
+        tag.putInt("DummyAmmo",47);
+        tag.putBoolean("HasBulletInBarrel",true);
+        tag.putUUID("pixelstrike:supply",UUID.randomUUID());
+        tag.putInt(MatchSupply.MAGAZINE,41);
+        tag.putString("private","not for the observer");
+        inv.setItem(8,rifle);
+        var icon=ItemStack.of(WatchFrame.bar(player).getCompound("8")).getTag();
+        h.assertTrue(icon!=null && icon.getInt("GunCurrentAmmoCount")==11 && icon.getInt("DummyAmmo")==47
+                && icon.getBoolean("HasBulletInBarrel") && icon.getInt("ammoCapacity")==40
+                && icon.getString("GunFireMode").equals("AUTO"),"observer ammo, chamber or fitted capacity");
+        h.assertTrue(!icon.contains("private") && !icon.contains("pixelstrike:supply") && !tag.contains("ammoCapacity"),
+                "watch frame must not leak or mutate the original gun");
+
         var bot=Guards.TYPE.get().create(h.getLevel());
         var primary=new ItemStack(Items.CROSSBOW);
         var pistol=new ItemStack(Items.BOW);
