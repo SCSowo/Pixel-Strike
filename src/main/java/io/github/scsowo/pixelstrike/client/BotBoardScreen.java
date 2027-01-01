@@ -31,6 +31,7 @@ final class BotBoardScreen extends MenuPage {
     private final ItemStack shears=new ItemStack(Items.SHEARS),tnt=new ItemStack(Items.TNT);
     private EditBox search;
     private Button clear;
+    private Button clickedButton;
     private boolean all;
     private int revision,hovered=-1,dragging=-1;
     private double grab;
@@ -92,6 +93,7 @@ final class BotBoardScreen extends MenuPage {
     }
     @Override protected void init() {
         if(parent.width!=width || parent.height!=height) parent.resize(minecraft,width,height);
+        clickedButton=null;
         dragging=-1;
         search=addRenderableWidget(new EditBox(font,185,14,134,12,Component.translatable("gui.recipebook.search_hint")));
         search.setBordered(false);
@@ -118,7 +120,7 @@ final class BotBoardScreen extends MenuPage {
             rows[i][j]=addRenderableWidget(new Button(x,y,WIDTH,STEP,Component.empty(),
                     b->transfer(column,index),s->s.get()) {
                 @Override protected void renderWidget(GuiGraphics g,int mx,int my,float partial) {
-                    drawRow(g,x,y,column,column.row(index),active && isHoveredOrFocused());
+                    drawRow(g,x,y,column,column.row(index),active && (isFocused() || (isHovered() && clickedButton!=this)));
                 }
             });
         }
@@ -178,7 +180,13 @@ final class BotBoardScreen extends MenuPage {
                 }
             }
         }
-        return super.mouseClicked(x,y,button);
+        boolean handled=super.mouseClicked(x,y,button);
+        if(handled && getFocused() instanceof Button pressed) {
+            // Rows are reused after a transfer. Don't leave mouse focus on the replacement gun.
+            clickedButton=pressed;
+            setFocused(null);
+        }
+        return handled;
     }
     @Override public boolean mouseDragged(double x,double y,int button,double dx,double dy) {
         if(dragging<0) return super.mouseDragged(x,y,button,dx,dy);
@@ -244,6 +252,7 @@ final class BotBoardScreen extends MenuPage {
         if(tip!=null) g.renderTooltip(font,tip,mx,my);
     }
     @Override void renderPage(GuiGraphics g,int mx,int my,float partial) {
+        if(clickedButton!=null && !clickedButton.isMouseOver(mx,my)) clickedButton=null;
         hovered=columnAt(mx,my);
         RoomChrome.background(g);
         g.fill(0,0,W,36,0xf0101122);
