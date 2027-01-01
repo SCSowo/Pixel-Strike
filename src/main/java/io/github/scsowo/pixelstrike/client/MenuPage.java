@@ -21,8 +21,7 @@ abstract class MenuPage extends Screen {
         int y=field.getY(),dim=field.active?0xffb1b0ca:0xff797989;
         g.fill(left,y-6,right,y+14,0xff171627);
         g.renderOutline(left,y-6,right-left,20,field.isFocused()?ACCENT:0xff393951);
-        g.renderOutline(left+6,y,6,6,dim);
-        for(int i=0;i<3;i++) g.fill(left+11+i,y+5+i,left+13+i,y+6+i,dim);
+        VanillaIcons.search(g,left+5,y-2);
         if(!field.isFocused() && field.getValue().isEmpty())
             g.drawString(font,field.getMessage(),field.getX(),y,dim,false);
     }

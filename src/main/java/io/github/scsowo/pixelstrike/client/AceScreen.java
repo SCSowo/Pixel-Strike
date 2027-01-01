@@ -7,33 +7,8 @@ import net.minecraft.network.chat.Component;
 
 /** A two-page joke during the result countdown. Both buttons are local. */
 final class AceScreen extends Screen {
-    private static final String[] MARK={
-        "............###################...##################",
-        "...........#####################.####################",
-        "...........#.#####################.##################",
-        "..........#...###################...##################",
-        "..........#...###################...##################",
-        ".........#.....######............#...#####...........#",
-        ".........#.....######...........#....######.........#",
-        "........#...#...######..........#.....#####.........#",
-        "........#...#...#################.....##################",
-        ".......#...###...######.........#......##################",
-        ".......#...###...######.........#......##################",
-        "......#...#####...######.........#......##################",
-        "......#...#####...######.........#......##################",
-        ".....#...#####.#...######.........#......#####...........#",
-        ".....#...#####.#...######.........#......######.........#",
-        "....#...#####...#...######.........#......#####.........#",
-        "....#...#####...#...###################...##################",
-        "...#...#####.#...#...###################...##################",
-        "...#...#####.#...#...###################...##################",
-        "..#...#####...#...#...###################...##################",
-        "..#...#####...#...#...###################...##################",
-        ".#...###########...#..#.................#...#................#",
-        "..#..##########....#.#.................#...#................#",
-        "..#.###########.....##.................#..##................#",
-        "...###########......###################...##################"
-    };
+    private static final Component MARK=Component.literal("ACE")
+            .withStyle(net.minecraft.ChatFormatting.BOLD,net.minecraft.ChatFormatting.ITALIC);
     private final Component fact;
     private boolean revealed;
     private float scale;
@@ -73,30 +48,11 @@ final class AceScreen extends Screen {
         int margin=width/38,line=height/23;
         g.fill(margin,line,width-margin,line+1,0x99ffffff);
         g.fill(margin,height-line-1,width-margin,height-line,0x99ffffff);
-        var pose=g.pose();
-        pose.pushPose();
-        pose.translate(width*.5f,height*.333f,0);
-        pose.scale(1.24f*scale,1.24f*scale,1);
-        pose.translate(-31.5f,-12.5f,0);
-        g.drawManaged(()->mark(g));
-        pose.popPose();
+        label(g,MARK,width*.5f,height*.333f,4f,78*scale);
         label(g,heading(),width*.5f,height*.46f,2.32f,width*.92f);
         label(g,subtitle(),width*.5f,height*.55f,1.10f,width*.92f);
         label(g,detail(),width*.5f,height*.59f,revealed?.76f:.66f,width*.92f);
         super.render(g,mouseX,mouseY,partial);
-    }
-
-    // Batch contiguous runs into a single draw, including the hollow bevels.
-    private static void mark(GuiGraphics g) {
-        for(int y=0;y<MARK.length;y++) {
-            String row=MARK[y];
-            for(int start=row.indexOf('#');start>=0;) {
-                int end=row.indexOf('.',start);
-                if(end<0) end=row.length();
-                g.fill(start,y,end,y+1,0xffffffff);
-                start=row.indexOf('#',end);
-            }
-        }
     }
 
     private void label(GuiGraphics g,Component value,float x,float y,float size,float limit) {
@@ -123,11 +79,8 @@ final class AceScreen extends Screen {
             int x=getX(),y=getY(),w=getWidth(),h=getHeight();
             if(back) {
                 if(isHoveredOrFocused()) g.fill(x,y,x+w,y+h,0x20ffffff);
-                int step=Math.max(1,Math.round(scale));
-                for(int i=-4;i<=4;i++) {
-                    int u=x+step*(3+Math.abs(i)),v=y+h/2+i*step;
-                    g.fill(u,v,u+step*2,v+step,0xffffffff);
-                }
+                int size=Math.round(11*scale);
+                VanillaIcons.arrow(g,x+Math.round(2*scale),y+(h-size)/2,size,180,0xffffffff);
                 label(g,getMessage(),x+w*.65f,y+h*.5f,.64f,w*.58f);
             } else {
                 g.fill(x,y,x+w,y+h,isHoveredOrFocused()?0x44ffffff:0x30ffffff);

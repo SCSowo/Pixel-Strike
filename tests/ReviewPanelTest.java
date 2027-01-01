@@ -5,7 +5,8 @@ import java.util.*;
 
 public class ReviewPanelTest {
     static class Probe implements ReviewPanel.Surface {
-        int a,b,icons;
+        int a,b,icons,stars;
+        final List<Integer> sortArrows=new ArrayList<>();
         String scoreA,scoreB,personalRating,firstRating;
         final Set<String> topPlayers=new HashSet<>();
         String firstName,caption,firstSlot,heading;
@@ -17,9 +18,14 @@ public class ReviewPanelTest {
         @Override public void logo(int x,int y,int size) {
             assert x>=0 && y>=0 && x+size<=ReviewPanel.LEFT && y+size<=30;
         }
-        @Override public void art(int x,int y,int u,int v,int w,int h) {
-            assert u>=0 && v>=0 && u+w<=36 && v+h<=16;
-            assert x>=0 && y>=0 && x+w<=ReviewPanel.W && y+h<=ReviewPanel.H;
+        @Override public void mvpStar(int x,int y,int size) {
+            assert x==459 && size==11 && x+size<=479-8;
+            assert y>=116 && y+size<=ReviewPanel.H;
+            stars++;
+        }
+        @Override public void sortArrow(int cx,int cy,boolean ascending,int color) {
+            assert cy==109 || cy==263;
+            sortArrows.add(ascending?cx:-cx);
         }
         @Override public void face(UUID id,int x,int y,int size) {}
         @Override public void outcome(int x,int y,char reason,float scale) {
@@ -147,16 +153,19 @@ public class ReviewPanelTest {
         assert remote.click(110,14) && target[0]==0;
         var panel=new ReviewPanel(games,()->closed[0]=true);
         var first=draw(panel,-1,-1);
+        assert first.stars==0 && first.sortArrows.equals(List.of(-607,-607));
         assert first.firstSlot.equals("An unusually long arena name") && first.heading.equals(first.firstSlot);
         assert first.icons==25 && first.firstName.equals("Player4");
         assert first.scoreA.equals("13") && first.scoreB.equals("12");
         assert first.personalRating.equals("0.78") && first.firstRating.equals("0.81");
         assert panel.click(607,101);
-        assert draw(panel,-1,-1).firstName.equals("Player0");
+        var ascending=draw(panel,-1,-1);
+        assert ascending.firstName.equals("Player0") && ascending.sortArrows.equals(List.of(607,607));
         assert panel.click(607,250);
         assert draw(panel,-1,-1).firstName.equals("Player4");
         assert panel.click(366,100);
-        assert draw(panel,-1,-1).firstName.equals("Player0");
+        var kills=draw(panel,-1,-1);
+        assert kills.firstName.equals("Player0") && kills.sortArrows.equals(List.of(-349,-349));
         assert panel.click(366,250);
         assert draw(panel,-1,-1).firstName.equals("Player4");
         assert panel.click(165,14) && panel.selected()==6;
@@ -212,6 +221,7 @@ public class ReviewPanelTest {
         var missing=draw(panel,-1,-1);
         assert missing.firstSlot.equals("tab.final") && missing.heading.equals(missing.firstSlot);
         var tie=game();
+        tie.getList("rows",Tag.TAG_COMPOUND).getCompound(0).putIntArray("total",new int[]{10,1,0,0,2});
         tie.putInt("ct",15);
         tie.putInt("t",15);
         tie.putBoolean("overtime",true);
@@ -225,6 +235,7 @@ public class ReviewPanelTest {
         matches.add(tie);
         var extra=new ReviewPanel(matches,()->{});
         var finalView=draw(extra,-1,-1);
+        assert finalView.stars==1;
         assert finalView.icons==30 && finalView.caption.equals("tab.draw");
         assert extra.click(555,14);
         var ot=draw(extra,-1,-1);

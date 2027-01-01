@@ -101,14 +101,7 @@ final class ZoneMap {
         for(var marker:markers) {
             int x=u(marker.feet().x),z=v(marker.feet().z);
             var dir=marker.facing();
-            for(int k=1;k<=8;k++) {
-                int wing=k>=6?8-k:0;
-                for(int side=-wing;side<=wing;side++) {
-                    int dx=x+(int)Math.round(k*dir.x-side*dir.z),dz=z+(int)Math.round(k*dir.z+side*dir.x);
-                    g.fill(dx,dz,dx+1,dz+1,marker.color());
-                }
-            }
-            g.fill(x-1,z-1,x+2,z+2,marker.color());
+            VanillaIcons.pointer(g,x,z,(float)Math.toDegrees(Math.atan2(dir.x,-dir.z)),marker.color());
         }
         int ink=selected<0?WHITE:color(selected);
         if(pending || quick) {
@@ -128,8 +121,7 @@ final class ZoneMap {
         }
         if(!pending) {
             int x=u(feet.getX()+.5),z=v(feet.getZ()+.5);
-            g.fill(x-6,z,x+7,z+1,WHITE);
-            g.fill(x,z-6,x+1,z+7,WHITE);
+            VanillaIcons.crosshair(g,x,z);
             g.renderOutline(x-3,z-3,7,7,ink);
             if(selected>=0 && !quick && !n.contains(Arena.KEYS[selected])) {
                 badge(g,x,z-14,ink,"1");

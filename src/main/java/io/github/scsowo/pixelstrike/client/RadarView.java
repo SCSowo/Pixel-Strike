@@ -203,11 +203,7 @@ public final class RadarView {
             int u=x+pos.x(),v=y+pos.y();
             int color=d[3]==1 && !map.getBoolean("broadcast") ? 0xffff514d
                     : (d[3]==0)==map.getBoolean("attack") ? 0xffff9bbf : 0xff9cddff;
-            for(int r=1;r>=0;r--) for(int k=-3;k<=3;k++) {
-                int ink=r==0?color:0xff101920;
-                g.fill(u+k-r,v+k-r,u+k+r+1,v+k+r+1,ink);
-                g.fill(u+k-r,v-k-r,u+k+r+1,v-k+r+1,ink);
-            }
+            VanillaIcons.mapMark(g,u,v,10,color,true);
         }
     }
 
@@ -281,14 +277,17 @@ public final class RadarView {
             int alpha=d.alpha(mc.getFrameTime());
             boolean bomb=d.kind==2 || entry.getKey()==carrier;
             int col=bomb ? 0xffca42 : ((d.kind==0)==map.getBoolean("attack") ? 0xff9bbf : 0x9cddff);
-            int r=bomb ? 3 : 2;
+            if(!bomb) {
+                VanillaIcons.mapMark(g,u,v,8,alpha<<24|col,false);
+                continue;
+            }
             if(!large && d.kind==2 && Math.abs(selfX-u)<8 && Math.abs(selfY-v)<8) {
                 g.renderOutline(u-6,v-6,13,13,alpha<<24|col);
                 continue;
             }
-            g.fill(u-r-1,v-r-1,u+r+1,v+r+1,alpha<<24|0x101920);
-            g.fill(u-r,v-r,u+r,v+r,alpha<<24|col);
-            if(bomb) g.fill(u-1,v-1,u+1,v+1,alpha<<24|0x412307);
+            g.fill(u-4,v-4,u+4,v+4,alpha<<24|0x101920);
+            g.fill(u-3,v-3,u+3,v+3,alpha<<24|col);
+            g.fill(u-1,v-1,u+1,v+1,alpha<<24|0x412307);
         }
         // Draw the planted objective above other dots, then the focus arrow above its stem.
         boolean arrow=dots.containsKey(focus.getId());
@@ -313,14 +312,8 @@ public final class RadarView {
             g.fill(u-2,v+1,u+2,v+2,alpha|0x581817);
         }
         if(arrow) {
-            int u=selfX,v=selfY;
-            var pose=g.pose();
-            pose.pushPose();
-            pose.translate(u,v,0);
-            pose.mulPose(com.mojang.math.Axis.ZP.rotationDegrees(focus.getYRot()));
-            for(int i=0;i<4;i++) g.fill(-i-1,2-2*i,i+2,6-2*i,0xff101724);
-            for(int i=0;i<4;i++) g.fill(-i,3-2*i,i+1,5-2*i,0xffffffff);
-            pose.popPose();
+            // The map sprite points north. Minecraft yaw zero faces south.
+            VanillaIcons.pointer(g,selfX,selfY,focus.getYRot()+180,0xffffffff);
         }
         g.disableScissor();
     }

@@ -102,10 +102,7 @@ final class CombatReport {
         int values=x+(out?13:-13);
         painter.text(""+d.head,values,y-7,18,.75f,true,d.head>0?WHITE:MUTED);
         painter.text(""+(d.hp-d.head),values,y+1,18,.75f,true,d.hp>d.head?WHITE:MUTED);
-        for(int i=0;i<9;i++) {
-            int dx=(out?1:-1)*(9-Math.abs(i-4));
-            g.fill(W/2+dx-2,y-8+i*2,W/2+dx+2,y-6+i*2,color);
-        }
+        VanillaIcons.arrow(g,W/2+(out?0:-15),y-7,15,out?0:180,color);
         painter.text(tr("damage",d.hits,d.hp).getString(),out?173:W-173,y-4,70,1f,true,color);
     }
 }

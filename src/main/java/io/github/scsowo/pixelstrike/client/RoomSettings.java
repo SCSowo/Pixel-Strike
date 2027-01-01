@@ -8,6 +8,7 @@ import java.util.function.Supplier;
 
 import static io.github.scsowo.pixelstrike.client.ArenaScreen.tr;
 import static io.github.scsowo.pixelstrike.client.RoomChrome.*;
+import static io.github.scsowo.pixelstrike.client.VanillaIcons.*;
 import static io.github.scsowo.pixelstrike.client.UiStyle.*;
 
 /** Render summaries from the latest server menu without losing focus on a poll. */
@@ -57,7 +58,7 @@ final class RoomSettings {
             int bottom=y+(room.n.contains("profileRevision")?116:87);
             row(room,X,bottom,W/2,FLAG,initial(),()->"",
                     ()->admin.openEquipment("startPool","CT".equals(room.n.getString("team"))?3:1));
-            row(room,X+W/2,bottom,W/2,BOX,knives(),()->"",()->admin.openEquipment("knives",0));
+            row(room,X+W/2,bottom,W/2,KNIFE,knives(),()->"",()->admin.openEquipment("knives",0));
         }
     }
 
@@ -69,10 +70,10 @@ final class RoomSettings {
         g.fill(X,y-1,X+2,y+9,ACCENT);
         g.drawString(Minecraft.getInstance().font,label,X+7,y,0xffe0d9ff,false);
     }
-    private static Button row(ArenaScreen room,int y,int glyph,Component label,Supplier<String> summary,Runnable click) {
+    private static Button row(ArenaScreen room,int y,VanillaIcons glyph,Component label,Supplier<String> summary,Runnable click) {
         return row(room,X,y,W,glyph,label,summary,click);
     }
-    private static Button row(ArenaScreen room,int x,int y,int width,int glyph,Component label,Supplier<String> summary,Runnable click) {
+    private static Button row(ArenaScreen room,int x,int y,int width,VanillaIcons glyph,Component label,Supplier<String> summary,Runnable click) {
         boolean toggle=glyph==RUN;
         int h=toggle?36:29;
         var button=new Button(x,y,width,h,label,b->click.run(),s->s.get()) {
@@ -83,18 +84,18 @@ final class RoomSettings {
                 g.fill(x,y,r,y+h,0xff3c3b56);
                 g.fill(x+1,y+1,r-1,y+h,over?0xff353450:0xff202237);
                 if(over) g.fill(x,y,x+2,y+h,ACCENT);
-                icon(g,glyph,x+10,mid-5,10,active?ACCENT:MUTED);
+                if(!active) g.setColor(.5f,.5f,.5f,1);
+                glyph.draw(g,x+8,mid-7,14,active?ACCENT:MUTED);
+                if(!active) g.setColor(1,1,1,1);
                 g.drawString(font,label,x+27,mid-(toggle?10:4),active?WHITE:MUTED,false);
                 if(toggle) {
                     g.drawString(font,summary.get(),x+27,mid+2,0xffbabcd0,false);
                     boolean on=room.n.getBoolean("csMovement");
-                    g.fill(r-31,mid-6,r-10,mid+6,on?ACCENT:0xff505269);
-                    int knob=on?r-20:r-29;
-                    g.fill(knob,mid-4,knob+8,mid+4,on?0xff201d33:WHITE);
+                    checkbox(g,r-20,mid,on,over);
                 } else {
                     String value=MapScreen.shorten(font,summary.get(),218);
                     g.drawString(font,value,r-25-font.width(value),mid-4,0xffc3c4d9,false);
-                    icon(g,NEXT,r-17,mid-4,8,active?WHITE:MUTED);
+                    NEXT.draw(g,r-17,mid-4,8,active?WHITE:MUTED);
                 }
             }
         };

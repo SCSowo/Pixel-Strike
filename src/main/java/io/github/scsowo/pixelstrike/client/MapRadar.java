@@ -66,7 +66,7 @@ final class MapRadar {
         var image=image(row);
         if(image==null && row.contains("radar") && hoverTicks<100) {
             int cx=x+width/2,cy=y+width/2;
-            for(int i=0;i<3;i++) g.fill(cx-10+i*8,cy-2,cx-6+i*8,cy+2,
+            for(int i=0;i<3;i++) g.drawCenteredString(Minecraft.getInstance().font,".",cx-8+i*8,cy-7,
                     i==hoverTicks/4%3?UiStyle.ACCENT:0xff43516b);
             return true;
         }

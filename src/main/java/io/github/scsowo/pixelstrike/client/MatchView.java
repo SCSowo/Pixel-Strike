@@ -548,7 +548,7 @@ public final class MatchView {
         } else {
             var ui=new ReviewPainter(g,mc);
             ui.fill(179,3,305,37,0xcc08121d);
-            ui.text((pause.waiting()?"II  ":">  ")+pause.time(),242,6,120,1.2f,true,pause.ink());
+            ui.text((pause.waiting()?"⏸  ":"▶  ")+pause.time(),242,6,120,1.2f,true,pause.ink());
             ui.text(pause.waiting()?ui.tr("shop.pause")+"  "+pause.missing():ObjectiveTime.display(b.seconds()),
                     242,23,120,.8f,true,WHITE);
             HudBar.fill(g::fill,179,35,126,2,pause.ticks()/pause.total(),pause.ink());

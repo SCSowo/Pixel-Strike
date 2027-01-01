@@ -62,13 +62,12 @@ final class MatchHeader {
             ui.fill(mid-half,43,mid+half,60,waiting()?0xfa322717:0xfa10372b);
             int x=waiting()?mid-125:mid-27;
             if(waiting()) {
-                ui.fill(x,47,x+3,56,ink());
-                ui.fill(x+5,47,x+8,56,ink());
+                ui.center("⏸",x+4,47,12,ink());
                 ui.text(ui.tr("shop.pause"),mid-110,47,91,.95f,false,ink());
                 ui.fill(mid-15,47,mid-14,56,0x55ffffff);
                 ui.text(missing,mid-8,47,94,.95f,false,WHITE);
             } else {
-                for(int i=0;i<5;i++) ui.fill(x+i,47+i,x+i+1,56-i,ink());
+                ui.center("▶",x+3,47,12,ink());
             }
             ui.text(time(),mid+(waiting()?111:6),46,40,1.15f,true,ink());
             HudBar.fill(ui::fill,mid-half,59,2*half,2,ticks/total,ink());

@@ -23,7 +23,8 @@ final class ReviewPanel {
         void fill(int x,int y,int x2,int y2,int color);
         void logo(int x,int y,int size);
         void redstone(int x,int y);
-        void art(int x,int y,int u,int v,int w,int h);
+        void mvpStar(int x,int y,int size);
+        void sortArrow(int cx,int cy,boolean ascending,int color);
         void face(UUID id,int x,int y,int size);
         void outcome(int x,int y,char reason,float scale);
         void text(String s,int x,int y,int width,float scale,boolean centered,int color);
@@ -269,11 +270,8 @@ final class ReviewPanel {
                 sort=k;
             });
             if(hover) g.fill(x-w/2,y,x+w/2,y+18,0x23ffffff);
-            g.center(i==RATING?"Rating":g.tr("tab."+LABELS[i]),x,y+5,w-2,i==sort?ACCENT:WHITE);
-            if(i==sort) {
-                g.fill(x-4,y+(ascending?16:14),x+4,y+(ascending?17:15),ACCENT);
-                g.fill(x-2,y+15,x+2,y+16,ACCENT);
-            }
+            g.center(i==RATING?"Rating":g.tr("tab."+LABELS[i]),x,y+3,w-2,i==sort?ACCENT:WHITE);
+            if(i==sort) g.sortArrow(x,y+15,ascending,ACCENT);
         }
         int count=0,offset=teamPages[side]*5;
         for(var row:rows) {
@@ -293,7 +291,7 @@ final class ReviewPanel {
                     mine||i==sort?WHITE:0xffc3cdd4);
             int mvp=ReviewStats.stat(game,row,period,view,4);
             if(mvp>0) {
-                g.art(459,top+4,0,0,11,11);
+                g.mvpStar(459,top+4,11);
                 g.center(""+mvp,479,top+5,16,0xffffc456);
             } else g.center("-",472,top+5,22,0xff70808e);
             int damage=ReviewStats.stat(game,row,period,view,3);

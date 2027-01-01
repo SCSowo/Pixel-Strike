@@ -202,7 +202,7 @@ final class GunAdminScreen extends MenuPage {
         number(g,Integer.toString(gun.data().getInt("reserve")),406,baseline,WHITE);
         number(g,"$"+gun.data().getInt("reward"),473,baseline,WHITE);
         center(g,GunEditor.text("edit"),502,baseline,hover?WHITE:ACCENT);
-        if(hover) RoomChrome.icon(g,RoomChrome.NEXT,521,y+7,8,WHITE);
+        if(hover) VanillaIcons.NEXT.draw(g,521,y+7,8,WHITE);
     }
 
     @Override public void render(GuiGraphics g,int mx,int my,float partial) {
@@ -213,7 +213,7 @@ final class GunAdminScreen extends MenuPage {
     @Override void renderPage(GuiGraphics g,int mx,int my,float partial) {
         RoomChrome.background(g);
         g.fill(0,0,W,36,0xf0101122);
-        RoomChrome.icon(g,RoomChrome.BOX,14,13,13,ACCENT);
+        VanillaIcons.BOX.draw(g,14,13,13,ACCENT);
         g.drawString(font,title,35,15,WHITE,false);
         int divider=45+font.width(title);
         g.fill(divider,13,divider+1,25,LINE);
@@ -226,7 +226,7 @@ final class GunAdminScreen extends MenuPage {
 
         g.fill(LEFT,69,RIGHT,BOTTOM,0xee181a2e);
         g.fill(LEFT,69,RIGHT,TOP,0xff303149);
-        RoomChrome.icon(g,RoomChrome.GUN,32,73,11,ACCENT);
+        VanillaIcons.GUN.draw(g,32,73,11,ACCENT);
         g.drawString(font,text("gunName","枪械名称"),65,75,DIM,false);
         center(g,text("gunGroup","分类"),216,75,DIM);
         center(g,text("gunTeam","阵营"),275,75,DIM);

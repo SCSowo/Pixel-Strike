@@ -108,9 +108,7 @@ final class BotBoardScreen extends MenuPage {
                 boolean over=isHoveredOrFocused();
                 g.fill(370,9,464,29,over?0xff454160:all?SELECTED:0xff25273d);
                 g.drawString(font,getMessage(),380,15,all?ACCENT:WHITE,false);
-                g.fill(433,13,455,25,all?ACCENT:0xff505269);
-                int knob=all?445:435;
-                g.fill(knob,15,knob+8,23,all?0xff171627:WHITE);
+                VanillaIcons.checkbox(g,444,19,all,over);
             }
         });
         button(478,9,60,ArenaScreen.tr("spawn_back"),this::onClose);
@@ -239,11 +237,7 @@ final class BotBoardScreen extends MenuPage {
         if(all) {
             g.fill(x+2,y,x+43,y+STEP-1,200,0xb6252529);
         } else {
-            g.pose().pushPose();
-            g.pose().translate(x+WIDTH-14,y+20,0);
-            if(col.selected) g.pose().scale(-1,-1,1);
-            RoomChrome.icon(g,RoomChrome.NEXT,-4,-4,8,over?WHITE:col.selected?color:0xff77798f);
-            g.pose().popPose();
+            VanillaIcons.arrow(g,x+WIDTH-18,y+16,8,col.selected?180:0,over?WHITE:col.selected?color:0xff77798f);
         }
     }
     @Override public void render(GuiGraphics g,int mx,int my,float partial) {
@@ -256,7 +250,7 @@ final class BotBoardScreen extends MenuPage {
         hovered=columnAt(mx,my);
         RoomChrome.background(g);
         g.fill(0,0,W,36,0xf0101122);
-        RoomChrome.icon(g,RoomChrome.GUN,14,13,13,ACCENT);
+        VanillaIcons.GUN.draw(g,14,13,13,ACCENT);
         g.drawString(font,title,35,15,WHITE,false);
         drawAdminSearch(g,search,164,344);
         team(g,X[0],true);

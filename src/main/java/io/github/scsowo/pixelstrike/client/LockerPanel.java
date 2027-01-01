@@ -209,14 +209,10 @@ final class LockerPanel {
         slot(g,s,KNIFE,0,rail,99,29,24);
         slot(g,s,MUSIC,0,rail,126,29,24);
     }
-    private void funnel(GuiGraphics g,int x,int y,int color){
-        g.fill(x,y,x+7,y+1,color);g.fill(x+1,y+1,x+6,y+2,color);
-        g.fill(x+2,y+2,x+5,y+3,color);g.fill(x+3,y+3,x+5,y+6,color);
-    }
     private void filter(GuiGraphics g,Kind k,int x,int y) {
         boolean on=k==filter,over=button(x,y,SLOT_WIDTH,11,()->select(on?ALL:k,-1));
         if(on) g.fill(x,y,x+SLOT_WIDTH,y+11,tint());
-        funnel(g,x+3,y+2,on?INK:tint());
+        VanillaIcons.filter(g,x+1,y,11,on);
         label(g,k.title(),x+13,y+1,SLOT_WIDTH-15,on?INK:over?0xffffffff:tint());
     }
     private void slot(GuiGraphics g,int s,Kind kind,int index,int x,int y,int w,int h) {
@@ -244,7 +240,7 @@ final class LockerPanel {
     private void gallery(GuiGraphics g){
         g.fillGradient(0,182,550,306,0xff26283c,0xff191b2d);
         g.fill(0,182,550,183,0xff465067);
-        funnel(g,9,191,WHITE);
+        VanillaIcons.filter(g,5,187,14,false);
         selector(g,21,88,filter.title(),Popup.KINDS);
         if(filter!=ALL && choices.size()>1) {
             selector(g,114,130,model.isEmpty()?tr("allModels","所有款式"):shown.get(0).fullName(),Popup.MODELS);
@@ -263,11 +259,7 @@ final class LockerPanel {
                 boolean can=target>=0 && target<=maxRow();
                 boolean over=can && button(x,186,16,15,()->row=target);
                 g.fill(x,186,x+16,201,over?0xff5d6078:0xff36384b);
-                int dir=i==0?1:-1;
-                for(int j=0;j<4;j++) {
-                    int y=193+dir*(j-1);
-                    g.fill(x+7-j,y,x+9+j,y+1,can?WHITE:0xff606173);
-                }
+                VanillaIcons.arrow(g,x+3,189,10,i==0?270:90,can?WHITE:0xff606173);
             }
         }
         g.drawString(font,count,right-font.width(count),190,MUTED,false);
@@ -302,7 +294,7 @@ final class LockerPanel {
         g.fill(x,186,x+w,201,over?0xff52536b:0xff393b50);
         outline(g,x,186,w,15,popup==type?tint():0xff515367);
         label(g,title,x+5,190,w-20,WHITE);
-        RoomChrome.icon(g,RoomChrome.DOWN,x+w-12,190,8,WHITE);
+        VanillaIcons.DOWN.draw(g,x+w-12,190,8,WHITE);
     }
     private void dropdown(GuiGraphics g){
         boolean kinds=popup==Popup.KINDS;
@@ -378,7 +370,7 @@ final class LockerPanel {
             boolean over=!action.disabled && button(x,y,142,18,action.run);
             if(over) g.fill(x,y,x+142,y+18,0xff3b3d57);
             label(g,action.title,x+6,y+5,action.disabled?117:130,action.disabled?MUTED:WHITE);
-            if(action.disabled) g.drawString(font,"✓",x+126,y+5,tint(),false);
+            if(action.disabled) VanillaIcons.check(g,x+126,y+5);
             y+=18;
         }
     }

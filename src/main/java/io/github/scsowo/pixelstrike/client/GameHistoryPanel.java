@@ -121,7 +121,7 @@ final class GameHistoryPanel {
             long id=games().getCompound(review.selected()).getLong("matchId");
             if(TacticalReplay.available(id,review.replayRounds())) {
                 g.fill(600,69,628,87,playHit(x,y)?0xff454365:0xff312e48);
-                RoomChrome.icon(g,RoomChrome.PLAY,608,72,12,ACCENT);
+                VanillaIcons.PLAY.draw(g,608,72,12,ACCENT);
             }
             g.pose().popPose();
             return;
@@ -158,7 +158,7 @@ final class GameHistoryPanel {
 
     private void empty(ReviewPainter painter) {
         int y=ranking?164:154;
-        RoomChrome.icon(painter.graphics(),ranking?RoomChrome.TROPHY:RoomChrome.MAP,264,y,22,ACCENT);
+        (ranking?VanillaIcons.TROPHY:VanillaIcons.MAP).draw(painter.graphics(),264,y,22,ACCENT);
         var label=ranking?text("noRanks","暂无玩家排行"):text("noHistory","暂无战绩");
         painter.center(label.getString(),275,y+29,400,MUTED);
     }
@@ -209,7 +209,7 @@ final class GameHistoryPanel {
             int loser=game.getInt("surrenderedBy");
             boolean draw=loser==0 && a==b,winA=loser==0?a>b:loser==2;
             var outcome=draw?painter.tr("tab.draw"):text("winner","%s 胜",winA?"Team A":"Team B").getString();
-            RoomChrome.icon(g,RoomChrome.MAP,68,y+7,16,ACCENT);
+            VanillaIcons.MAP.draw(g,68,y+7,16,ACCENT);
             painter.label(outcome,92,y+5,96,draw?ACCENT:winA?T:CT);
             painter.label(ReviewPanel.mapName(painter,game),92,y+16,96,WHITE);
             if(game.contains("end")) painter.label(DATE.format(Instant.ofEpochMilli(game.getLong("end"))),192,y+11,76,MUTED);
@@ -228,7 +228,7 @@ final class GameHistoryPanel {
                 painter.label(text("topKills","最多击杀 · %s",best).getString(),365,y+5,99,MUTED);
                 painter.label(top.getString("name"),365,y+16,99,WHITE);
             }
-            RoomChrome.icon(g,RoomChrome.NEXT,471,y+11,8,hover?WHITE:ACCENT);
+            VanillaIcons.NEXT.draw(g,471,y+11,8,hover?WHITE:ACCENT);
         }
     }
 }

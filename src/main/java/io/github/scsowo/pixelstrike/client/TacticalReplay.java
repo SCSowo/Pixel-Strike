@@ -160,8 +160,10 @@ final class TacticalReplay extends Screen {
             int u=x+view.x(frame.points[i]/8.0),v=y+view.y(frame.points[i+1]/8.0);
             int type=frame.points[i+2],r=type==3?2:4;
             int color=switch(type){case 0->UiStyle.CT;case 1->UiStyle.T;case 2->0xffffcd52;default->0xffa7ffab;};
-            g.fill(u-r-1,v-r-1,u+r+1,v+r+1,0xff08121b);
-            g.fill(u-r,v-r,u+r,v+r,color);
+            if(type==2) {
+                g.fill(u-r-1,v-r-1,u+r+1,v+r+1,0xff08121b);
+                g.fill(u-r,v-r,u+r,v+r,color);
+            } else VanillaIcons.mapMark(g,u,v,2*r+4,color,false);
         }
         g.disableScissor();
         g.drawString(font,Component.translatable("pixelstrike.tab.round",frame.round),x,8,UiStyle.WHITE);
@@ -171,6 +173,6 @@ final class TacticalReplay extends Screen {
         int bar=height-24;
         g.fill(x,bar,x+w,bar+4,0xff253449);
         g.fill(x,bar,x+(int)(w*time/duration()),bar+4,UiStyle.ACCENT);
-        g.drawCenteredString(font,(paused || time>=duration()?">":"II")+"   "+(int)(time/20)+" / "+duration()/20+" s",width/2,bar+8,UiStyle.WHITE);
+        g.drawCenteredString(font,(paused || time>=duration()?"▶":"⏸")+"   "+(int)(time/20)+" / "+duration()/20+" s",width/2,bar+8,UiStyle.WHITE);
     }
 }

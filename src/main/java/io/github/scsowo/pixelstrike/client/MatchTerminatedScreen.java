@@ -1,5 +1,6 @@
 package io.github.scsowo.pixelstrike.client;
 
+import com.mojang.math.Axis;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
@@ -51,31 +52,16 @@ final class MatchTerminatedScreen extends Screen {
         pose.popPose();
     }
 
-    // Step the shield in whole pixels around the same split cube as the F6 lobby.
     private static void crest(GuiGraphics g) {
-        shield(g,3,0xff851f37);
-        shield(g,0,0xfffff3f5);
-        g.pose().pushPose();
-        g.pose().scale(.91f,.91f,1);
-        shield(g,0,0xff030431);
-        g.pose().popPose();
-        UiStyle.logo(g,-18,-22,36);
-        g.fill(-8,18,0,20,UiStyle.CT);
-        g.fill(0,18,8,20,UiStyle.T);
-        for(int i=0;i<3;i++) {
-            int end=56-7*i,y=-10+6*i;
-            g.fill(34,y,end,y+3,0xffffeff2);
-            g.fill(-end,y,-34,y+3,0xffffeff2);
-        }
-    }
-
-    private static void shield(GuiGraphics g,int y,int color) {
-        g.fill(-27,y-24,27,y+10,color);
-        g.fill(-21,y-27,21,y-24,color);
-        g.fill(-12,y-30,12,y-27,color);
-        for(int i=0;i<8;i++) {
-            int half=24-i*3;
-            g.fill(-half,y+10+3*i,half,y+13+3*i,color);
+        UiStyle.logo(g,-23,-23,46);
+        var pose=g.pose();
+        for(int side=-1;side<=1;side+=2) {
+            pose.pushPose();
+            pose.translate(43*side,0,0);
+            // Offset the tilt and off-center pivot of the vanilla shield's GUI model.
+            pose.mulPose(Axis.ZP.rotationDegrees(14*side-5));
+            VanillaIcons.SHIELD.draw(g,-15,-18,36,UiStyle.WHITE);
+            pose.popPose();
         }
     }
 

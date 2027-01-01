@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.UUID;
 import static io.github.scsowo.pixelstrike.client.ArenaScreen.tr;
 import static io.github.scsowo.pixelstrike.client.RoomChrome.*;
+import static io.github.scsowo.pixelstrike.client.VanillaIcons.*;
 import static io.github.scsowo.pixelstrike.client.UiStyle.*;
 
 /** Hit targets are rebuilt from the same server snapshot as the visible seats. */
@@ -159,23 +160,19 @@ final class RoomLobby {
             }
             if(row>=start && row<start+VISIBLE) seat(g,x,TOP+20+(row-start)*ROW,i);
         }
-        icon(g,FLAG,x+5,TOP+6,9,ink);
+        (side==0?PINK_FLAG:BLUE_FLAG).draw(g,x+2,TOP+2,16,ink);
         g.drawString(font,column==0?"Team A":"Team B",x+20,TOP+6,ink,false);
         String total=room.n.getInt(side==0?"nt":"nc")+" / "+cap;
         g.drawString(font,total,x+WIDTH-6-font.width(total),TOP+6,WHITE,false);
         if(start>0) {
             g.fillGradient(x+1,TOP+20,x+WIDTH-1,TOP+25,0xb7000000,0x00000000);
             if(hot(x+1,TOP+145,28,10,()->shift(side,-VISIBLE))) g.fill(x+1,TOP+145,x+29,TOP+154,SELECTED);
-            g.pose().pushPose();
-            g.pose().translate(x+20,TOP+154,0);
-            g.pose().scale(-1,-1,1);
-            icon(g,DOWN,0,0,9,DIM);
-            g.pose().popPose();
+            arrow(g,x+11,TOP+145,9,270,DIM);
         }
         if(start<last(side)) {
             g.fillGradient(x+1,TOP+137,x+WIDTH-1,TOP+154,0x00000000,0xff010107);
             boolean over=hot(x+29,TOP+145,WIDTH-30,10,()->shift(side,VISIBLE));
-            icon(g,DOWN,x+54,TOP+145,10,over?LILAC:WHITE);
+            DOWN.draw(g,x+54,TOP+145,10,over?LILAC:WHITE);
         }
     }
     private void seat(GuiGraphics g,int x,int y,int i) {
@@ -187,7 +184,7 @@ final class RoomLobby {
             int w=room.edit()?84:WIDTH-2;
             boolean over=hot(x+1,y,w,ROW,()->PersonalScreen.request("seat",i,""));
             if(over) g.fill(x+1,y,x+w+1,y+ROW-1,0xff36354e);
-            icon(g,SWAP,x+WIDTH/2-5,y+7,10,over?WHITE:0xffa99fc8);
+            SWAP.draw(g,x+WIDTH/2-7,y+5,14,over?WHITE:0xffa99fc8);
             if(room.edit()) {
                 boolean add=hot(x+85,y,32,ROW,()->room.request("bot","+"+i));
                 g.fill(x+87,y+5,x+113,y+20,add?SELECTED:0xff27283b);
@@ -224,7 +221,7 @@ final class RoomLobby {
             hits.clear();
         });
         g.fill(x+98,y+5,x+114,y+20,over?SELECTED:0xff292a3e);
-        icon(g,MORE,x+101,y+7,10,over?WHITE:LILAC);
+        MORE.draw(g,x+100,y+6,12,over?WHITE:LILAC);
     }
     private int level(int i) {return room.n.getInt(room.n.contains("skill"+i)?"skill"+i:"skill");}
     private void botMenu(GuiGraphics g) {
@@ -243,7 +240,7 @@ final class RoomLobby {
             });
             g.fill(x,row,x+77,row+18,over?0xff45415e:j==current?SELECTED:0xff222336);
             if(j==current) g.fill(x,row,x+2,row+18,LILAC);
-            if(remove) icon(g,TRASH,x+6,row+4,10,WARNING);
+            if(remove) TRASH.draw(g,x+6,row+4,10,WARNING);
             g.drawString(mc.font,remove?text("remove","移除"):tr("skill"+j),x+20,row+5,remove?WARNING:over||j==current?WHITE:DIM,false);
         }
         g.pose().popPose();
@@ -258,12 +255,12 @@ final class RoomLobby {
             end-=24;
             boolean next=hot(end,y,24,23,()->bench=(bench+1)%(limit+1));
             g.fill(end,y,end+24,y+23,next?SELECTED:0xff242539);
-            icon(g,NEXT,end+7,y+6,11,next?WHITE:LILAC);
+            NEXT.draw(g,end+7,y+6,11,next?WHITE:LILAC);
         }
         boolean join=!n.getBoolean("active") && !"-".equals(n.getString("team"));
         boolean over=join && hot(LEFT,y,end-LEFT,23,()->room.request("leave",""));
         g.fill(LEFT,y,end,y+23,over?0xff302f4b:0xff181a2c);
-        icon(g,EYE,LEFT+5,y+6,11,WHITE);
+        EYE.draw(g,LEFT+4,y+5,13,WHITE);
         var title=tr("bench",names.size());
         g.drawString(mc.font,title,LEFT+20,y+7,over?LILAC:WHITE,false);
         int first=LEFT+25+mc.font.width(title),step=(end-first)/3;
@@ -294,11 +291,11 @@ final class RoomLobby {
             g.drawString(mc.font,labels[j],x+9,top,DIM,false);
             g.drawString(mc.font,MapScreen.shorten(mc.font,values[j],80),x+9,top+13,WHITE,false);
         }
-        if(open) icon(g,NEXT,x+90,y+77,10,over?LILAC:WHITE);
+        if(open) NEXT.draw(g,x+90,y+77,10,over?LILAC:WHITE);
         g.fill(x+9,y+103,x+98,y+156,0xff0d1020);
         var row=selected();
         if(row!=null) radar.drawPreview(g,row,x+28,y+104,51,true);
-        else icon(g,MAP,x+43,y+119,21,0xff726e94);
+        else MAP.draw(g,x+43,y+119,21,0xff726e94);
     }
     private void footer(GuiGraphics g,boolean active) {
         var n=room.n;

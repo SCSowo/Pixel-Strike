@@ -3,13 +3,10 @@ package io.github.scsowo.pixelstrike.client;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
 import java.util.UUID;
 
-/** Minecraft pixel fonts, player skins and the unfiltered review sprite sheet. */
+/** Minecraft fonts, player skins and vanilla item and GUI icons. */
 record ReviewPainter(GuiGraphics graphics,Minecraft mc) implements ReviewPanel.Surface {
-    private static final ResourceLocation ATLAS=ResourceLocation.fromNamespaceAndPath("pixelstrike","textures/gui/review.png");
-
     @Override public void fill(int x,int y,int x2,int y2,int color) {
         graphics.fill(x,y,x2,y2,color);
     }
@@ -22,8 +19,11 @@ record ReviewPainter(GuiGraphics graphics,Minecraft mc) implements ReviewPanel.S
     @Override public void logo(int x,int y,int size) {
         UiStyle.logo(graphics,x,y,size);
     }
-    @Override public void art(int x,int y,int u,int v,int w,int h) {
-        graphics.blit(ATLAS,x,y,(float)u,(float)v,w,h,36,16);
+    @Override public void mvpStar(int x,int y,int size) {
+        VanillaIcons.MVP.draw(graphics,x,y,size,UiStyle.WHITE);
+    }
+    @Override public void sortArrow(int cx,int cy,boolean ascending,int color) {
+        VanillaIcons.sort(graphics,cx,cy,ascending,color);
     }
     @Override public void outcome(int x,int y,char reason,float scale) {
         RoundBanner.outcome(graphics,x,y,reason,scale);

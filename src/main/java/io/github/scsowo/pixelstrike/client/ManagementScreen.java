@@ -180,10 +180,7 @@ final class ManagementScreen extends ArenaScreen {
                 g.fill(165,getY(),233,getY()+getHeight(),active && isHoveredOrFocused()?SELECTED:0xff253148);
                 String caption=expanded?points.count():getMessage().getString();
                 g.drawCenteredString(font,MapScreen.shorten(font,caption,49),192,mid-4,text);
-                for(int i=-3;i<=3;i++) {
-                    int row=mid+(expanded?1:-1)*(Math.abs(i)-2);
-                    g.fill(221+i,row,222+i,row+2,text);
-                }
+                VanillaIcons.arrow(g,216,mid-5,10,expanded?270:90,text);
             }
         }).active=!pending;
     }
@@ -243,7 +240,7 @@ final class ManagementScreen extends ArenaScreen {
         if(page==RoomPage.MAP && name!=null) {
             RoomChrome.background(g);
             g.fill(0,0,W,36,0xf0101122);
-            RoomChrome.icon(g,RoomChrome.MAP,14,13,13,ACCENT);
+            VanillaIcons.MAP.draw(g,14,13,13,ACCENT);
             g.drawString(font,tr("mapSettings"),35,15,WHITE,false);
             g.drawString(font,"#"+slot,112,15,ACCENT,false);
             g.drawString(font,MapScreen.shorten(font,RoomLobby.mapName(n),205),148,15,WHITE,false);

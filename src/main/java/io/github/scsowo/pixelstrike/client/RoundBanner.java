@@ -124,10 +124,8 @@ final class RoundBanner {
     }
 
     private static void arrows(GuiGraphics g,int x,int y,int dir,int color) {
-        for (int i=-3;i<=3;i++) for (int j=0;j<2;j++) {
-            int px=x+dir*(3-Math.abs(i)+j*4);
-            g.fill(px,y+i,px+2,y+i+1,color);
-        }
+        for(int j=0;j<2;j++)
+            VanillaIcons.arrow(g,x+dir*(2+6*j)-5,y-5,10,dir>0?0:180,color);
     }
 
     private static void award(GuiGraphics g,Minecraft mc,Mvp m,int color,int w,float age) {

@@ -145,7 +145,7 @@ final class EquipmentAdminScreen extends MenuPage {
                 @Override protected void renderWidget(GuiGraphics g,int mx,int my,float partial) {
                     g.fill(28,232,158,252,isHoveredOrFocused()?0xff63333f:0xff402735);
                     int x=93-(font.width(getMessage())+15)/2;
-                    RoomChrome.icon(g,RoomChrome.TRASH,x,237,10,WARNING);
+                    VanillaIcons.TRASH.draw(g,x,237,10,WARNING);
                     g.drawString(font,getMessage(),x+15,238,WARNING,false);
                 }
             });
@@ -252,14 +252,12 @@ final class EquipmentAdminScreen extends MenuPage {
         if(bots) right(g,"$"+item.price(),RIGHT-98,y+10,MINT);
         if(knives) {
             if(item.standard()) right(g,text("standardKnife","默认").getString(),RIGHT-26,y+10,DIM);
-            if(selected || over) RoomChrome.icon(g,RoomChrome.NEXT,RIGHT-16,y+10,8,selected?color:WHITE);
+            if(selected || over) VanillaIcons.NEXT.draw(g,RIGHT-16,y+10,8,selected?color:WHITE);
         } else {
             var state=auto() && item.allowed()?Component.translatableWithFallback("pixelstrike.pool.saved","已保留"):
                     GunEditor.text(selected?"on":"off");
             right(g,state.getString(),RIGHT-42,y+10,selected?color:DIM);
-            g.fill(RIGHT-34,y+9,RIGHT-12,y+19,selected?color:0xff505269);
-            int knob=selected?RIGHT-21:RIGHT-33;
-            g.fill(knob,y+10,knob+8,y+18,selected?INK:WHITE);
+            VanillaIcons.checkbox(g,RIGHT-23,y+14,selected,over);
         }
     }
 
@@ -290,7 +288,7 @@ final class EquipmentAdminScreen extends MenuPage {
             if(mx>=212 && mx<472 && my>=9 && my<31)
                 tip=canAdd?Component.literal(held.name()):text("knifeUnavailable","该刀具已登记或刀具库已满");
         }
-        RoomChrome.icon(g,RoomChrome.EYE,23,51,10,ACCENT);
+        VanillaIcons.EYE.draw(g,23,51,10,ACCENT);
         g.drawString(font,text("knifePreview","刀具预览"),39,52,WHITE,false);
         g.drawString(font,text("knifeShared","T / CT 共用"),LIST+4,48,DIM,false);
         var item=list.preview();
@@ -316,7 +314,7 @@ final class EquipmentAdminScreen extends MenuPage {
     @Override void renderPage(GuiGraphics g,int mx,int my,float partial) {
         RoomChrome.background(g);
         g.fill(0,0,W,36,0xf0101122);
-        RoomChrome.icon(g,knives?RoomChrome.BOX:bots?RoomChrome.GUN:RoomChrome.FLAG,14,13,13,ACCENT);
+        (knives?VanillaIcons.KNIFE:bots?VanillaIcons.GUN:VanillaIcons.FLAG).draw(g,14,13,13,ACCENT);
         g.drawString(font,title,35,15,WHITE,false);
         int divider=45+font.width(title);
         g.fill(divider,13,divider+1,25,LINE);

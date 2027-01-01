@@ -186,7 +186,7 @@ final class MapAdminScreen extends MenuPage {
         if(selected) g.fill(LIST,y,LIST+2,y+STEP-1,ACCENT);
         center(g,"#"+e.slot(),LIST+22,y+10,38,selected?ACCENT:DIM);
         if(e.map()!=null) radar.drawPreview(g,e.map(),LIST+45,y+3,22,true);
-        else RoomChrome.icon(g,RoomChrome.MAP,LIST+50,y+8,12,color(e));
+        else VanillaIcons.MAP.draw(g,LIST+50,y+8,12,color(e));
         String name=name(e);
         g.drawString(font,MapScreen.shorten(font,name,163),LIST+76,y+10,e.kind()==Filter.FREE?DIM:WHITE,false);
         if(over && font.width(name)>163) tip=Component.literal(name);
@@ -198,14 +198,14 @@ final class MapAdminScreen extends MenuPage {
     }
     private void preview(GuiGraphics g) {
         var entry=list.preview();
-        RoomChrome.icon(g,RoomChrome.EYE,22,52,10,ACCENT);
+        VanillaIcons.EYE.draw(g,22,52,10,ACCENT);
         g.drawString(font,text("mapPreview","地图预览"),38,53,WHITE,false);
         if(entry==null) return;
         center(g,"#"+entry.slot(),147,53,43,ACCENT);
         if(entry.map()!=null) radar.drawPreview(g,entry.map(),23,71,144,false);
         else {
             g.fillGradient(23,71,167,215,0xff31304b,0xff1e1e32);
-            RoomChrome.icon(g,RoomChrome.MAP,81,115,28,color(entry));
+            VanillaIcons.MAP.draw(g,81,115,28,color(entry));
             if(entry.kind()==Filter.DRAFT) {
                 for(int i=0;i<4;i++) {
                     int x=33+i*32;
@@ -233,7 +233,7 @@ final class MapAdminScreen extends MenuPage {
     @Override void renderPage(GuiGraphics g,int mx,int my,float partial) {
         RoomChrome.background(g);
         g.fill(0,0,W,36,0xf0101122);
-        RoomChrome.icon(g,RoomChrome.MAP,14,13,13,ACCENT);
+        VanillaIcons.MAP.draw(g,14,13,13,ACCENT);
         g.drawString(font,title,35,15,WHITE,false);
         int divider=45+font.width(title);
         g.fill(divider,13,divider+1,25,LINE);

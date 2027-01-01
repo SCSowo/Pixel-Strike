@@ -319,7 +319,7 @@ final class MapScreen extends MenuPage {
         int hover=dropdown || switching()?-1:grid.at(mx,my,scroll);
         if(!keyboard && hover>=0) focus=hover;
         if(maps.isEmpty()) {
-            RoomChrome.icon(g,RoomChrome.MAP,LEFT+104,161,18,0xff706d8a);
+            VanillaIcons.MAP.draw(g,LEFT+104,161,18,0xff706d8a);
             g.drawCenteredString(font,tr("noMaps"),(LEFT+RIGHT)/2,189,INK);
         } else {
             for(int index=grid.first(scroll);index<grid.end(scroll);index++) tile(g,index,index==(keyboard?focus:hover));
@@ -356,7 +356,7 @@ final class MapScreen extends MenuPage {
         boolean over=my>=FIELD_TOP && my<FIELD_BOTTOM;
         g.fill(LEFT,FIELD_TOP,MODE_END,FIELD_BOTTOM,dropdown || over && mx>=LEFT && mx<MODE_END?HOVER:PANEL);
         g.drawString(font,shorten(font,tr(selectedId()).getString(),MODE_END-LEFT-20),LEFT+6,62,WHITE,false);
-        RoomChrome.icon(g,RoomChrome.DOWN,MODE_END-14,61,9,ACCENT);
+        VanillaIcons.DOWN.draw(g,MODE_END-14,61,9,ACCENT);
         for(int side=0;side<2;side++) {
             int x=fieldX(side);
             if(ffa) {
@@ -381,10 +381,7 @@ final class MapScreen extends MenuPage {
             for(int d:new int[]{-1,1}) {
                 int cy=65+5*d;
                 boolean arrow=over && mx>=cx-8 && mx<cx+8 && (my<66)==(d<0);
-                for(int j=0;j<3;j++) {
-                    int y=cy+(1-j)*d;
-                    g.fill(cx-j,y,cx+j+1,y+1,arrow?WHITE:INK);
-                }
+                VanillaIcons.sort(g,cx,cy,d<0,arrow?WHITE:INK);
             }
         }
         super.renderPage(g,mx,my,partial);
@@ -411,9 +408,8 @@ final class MapScreen extends MenuPage {
         g.drawCenteredString(font,shorten(font,name(row),w-5),x+w/2,y+h-12,chosen?WHITE:INK);
         if(chosen) {
             int end=x+w;
-            g.fill(end-13,y,end,y+12,ACCENT);
-            for(int i=0;i<3;i++) g.fill(end-10+i,y+5+i,end-9+i,y+7+i,0xff211c33);
-            for(int i=0;i<5;i++) g.fill(end-8+i,y+7-i,end-7+i,y+9-i,0xff211c33);
+            g.fill(end-13,y,end,y+12,0xff12182e);
+            VanillaIcons.check(g,end-11,y+2);
         }
     }
 
