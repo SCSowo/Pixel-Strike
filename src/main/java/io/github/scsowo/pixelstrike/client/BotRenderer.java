@@ -31,7 +31,7 @@ public final class BotRenderer extends MobRenderer<Guards.Guard,PlayerModel<Guar
         event.registerEntityRenderer(Guards.TYPE.get(),BotRenderer::new);
     }
     private BotRenderer(EntityRendererProvider.Context ctx) {
-        super(ctx,new PlayerModel<>(ctx.bakeLayer(ModelLayers.PLAYER),false),.5f);
+        super(ctx,new PlayerModel<>(ctx.bakeLayer(ModelLayers.PLAYER_SLIM),true),.5f);
         model.setAllVisible(true);
         model.rightArmPose=HumanoidModel.ArmPose.CROSSBOW_HOLD;
         addLayer(new ItemInHandLayer<>(this,ctx.getItemInHandRenderer()));

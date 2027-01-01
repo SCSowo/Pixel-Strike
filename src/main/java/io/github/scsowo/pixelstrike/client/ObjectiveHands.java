@@ -167,7 +167,7 @@ public final class ObjectiveHands {
             var mesh=new Mesh(new PoseStack(),gui.bufferSource(),LightTexture.FULL_BRIGHT);
             rig.draw(mesh);
             var human=p instanceof AbstractClientPlayer player?player:null;
-            boolean slim=human!=null && human.getModelName().equals("slim");
+            boolean slim=p instanceof Guards.Guard || (human!=null && human.getModelName().equals("slim"));
             var skin=human!=null?human.getSkinTextureLocation():
                     p instanceof Guards.Guard bot?BotRenderer.skin(bot.skin(),bot.getUUID()):DefaultPlayerSkin.getDefaultSkin(p.getUUID());
             mesh.out=gui.bufferSource().getBuffer(RenderType.entityCutoutNoCull(skin));

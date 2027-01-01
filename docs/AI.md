@@ -8,7 +8,9 @@
 
 每个房间的 BotRoster 按 UUID 记录款式。增删人机时只调整所在一方，优先使用人数最少的款式，平局时从该 UUID 对应的起点循环选取。每方最多五名人机时款式互不重复，十名时每款两人。删除后如有必要，从后加入的人机中调一人补足空缺。改名、调难度、重生和换边都保留款式，换边仅切换蓝粉配色。
 
-模型使用标准臂，贴图位于 `assets/pixelstrike/textures/entity/bot/`。款式顺序为水手服、双辫、耳机、缎带和连帽衫。BotRenderer 只绘制皮肤及手持物品，服务端仍装备原有胸甲。修改素材时运行 `python tests/preview/squad/squad.py`，核对 `build/StrikeSquad/classic` 后同步预览目录及模组贴图，运行 `runBotSkinsTest` 检查分配和资源。
+人机使用 Alex 细臂模型，手臂宽 3 像素。阵亡模型和观战安拆时的手臂也使用细臂，真人仍按各自的皮肤模型显示。贴图位于 `assets/pixelstrike/textures/entity/bot/`。款式顺序为水手服、双辫、耳机、缎带和连帽衫。BotRenderer 只绘制皮肤及手持物品，服务端仍装备原有胸甲。
+
+修改素材时运行 `python tests/preview/squad/squad.py`，用 `build/StrikeSquad/viewer.html` 核对正反面和外层。将 `build/StrikeSquad/slim/` 下的十张贴图同步到 `tests/preview/squad/slim/` 及模组贴图目录，再运行 `runBotSkinsTest` 检查手臂和袖子的贴图布局、资源一致性与款式分配。
 
 ## 攻守与寻路
 

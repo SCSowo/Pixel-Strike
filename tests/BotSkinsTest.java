@@ -1,9 +1,24 @@
 package io.github.scsowo.pixelstrike.demo;
 
+import java.awt.image.BufferedImage;
 import java.util.*;
 import javax.imageio.ImageIO;
 
 public class BotSkinsTest {
+    private static void checkArm(BufferedImage image,String path,int u,int v,int sleeveU,int sleeveV) {
+        boolean hasSleeve=false;
+        for(int y=0;y<16;y++) for(int x=0;x<16;x++) {
+            // Alex has two 3x4 end faces above a strip of 4, 3, 4 and 3 pixel wide sides.
+            boolean used=y<4?x>=4 && x<10:x<14;
+            int base=image.getRGB(u+x,v+y)>>>24;
+            int sleeve=image.getRGB(sleeveU+x,sleeveV+y)>>>24;
+            assert base==(used?255:0):path+" arm at "+(u+x)+","+(v+y);
+            assert used || sleeve==0:path+" sleeve at "+(sleeveU+x)+","+(sleeveV+y);
+            if(used && sleeve!=0) hasSleeve=true;
+        }
+        assert hasSleeve:path+" missing sleeve at "+sleeveU+","+sleeveV;
+    }
+
     private static void check(BotRoster roster,Map<UUID,Boolean> teams) {
         for(boolean attack:new boolean[]{true,false}) {
             int[] counts=new int[BotRoster.STYLES.size()];
@@ -27,13 +42,12 @@ public class BotSkinsTest {
                 assert input!=null:path;
                 byte[] bytes=input.readAllBytes();
                 assert textures.add(Base64.getEncoder().encodeToString(bytes));
-                var preview=java.nio.file.Path.of("tests/preview/squad/classic",team+"_"+style+".png");
+                var preview=java.nio.file.Path.of("tests/preview/squad/slim",team+"_"+style+".png");
                 assert Arrays.equals(bytes,java.nio.file.Files.readAllBytes(preview)):path;
                 var image=ImageIO.read(new java.io.ByteArrayInputStream(bytes));
                 assert image.getWidth()==64 && image.getHeight()==64;
-                // Last column of each four-pixel arm must be present.
-                for(int x:new int[]{47,39}) for(int y=0;y<12;y++)
-                    assert image.getRGB(x,(x==47?20:52)+y)>>>24==255:path;
+                checkArm(image,path,40,16,40,32);
+                checkArm(image,path,32,48,48,48);
             }
         }
         var roster=new BotRoster();

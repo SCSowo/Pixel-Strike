@@ -97,7 +97,7 @@ public final class BodyView {
             if(camera.distanceToSqr(center)>128*128 || !event.getFrustum().isVisible(AABB.ofSize(center,3,3,3))) continue;
             var info=body.bot?null:mc.getConnection().getPlayerInfo(body.id);
             var skin=body.bot?BotRenderer.skin(body.skin,body.id):info==null?DefaultPlayerSkin.getDefaultSkin(body.id):info.getSkinLocation();
-            boolean thin=info!=null && "slim".equals(info.getModelName());
+            boolean thin=body.bot || (info!=null && "slim".equals(info.getModelName()));
             if(thin && slim==null) slim=new PlayerModel<>(mc.getEntityModels().bakeLayer(ModelLayers.PLAYER_SLIM),true);
             if(!thin && normal==null) normal=new PlayerModel<>(mc.getEntityModels().bakeLayer(ModelLayers.PLAYER),false);
             var model=thin?slim:normal;
