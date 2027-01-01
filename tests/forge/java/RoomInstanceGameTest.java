@@ -69,8 +69,11 @@ public final class RoomInstanceGameTest {
         h.succeed();
     }
 
-    // Fake clients have no network or chunk tracker. Emulate only their change of level.
+    // Fake clients have no chunk tracker. Keep level changes and camera targets local.
     private static final class Guest extends FakePlayer {
+        private net.minecraft.world.entity.Entity camera;
+        @Override public net.minecraft.world.entity.Entity getCamera() {return camera==null?this:camera;}
+        @Override public void setCamera(net.minecraft.world.entity.Entity target) {camera=target;}
         Guest(ServerLevel level,String name) {
             super(level,new GameProfile(UUID.randomUUID(),name));
             new ServerGamePacketListenerImpl(level.getServer(),new Connection(PacketFlow.SERVERBOUND),this);
@@ -86,6 +89,77 @@ public final class RoomInstanceGameTest {
                 w.players().add(this);
             }
             moveTo(x,y,z,yaw,pitch);
+        }
+    }
+
+    private static final class CameraConnection extends Connection {
+        CompoundTag frame;
+        CameraConnection() {super(PacketFlow.SERVERBOUND);}
+        @Override public void send(net.minecraft.network.protocol.Packet<?> packet) {
+            if(!(packet instanceof net.minecraft.network.protocol.game.ClientboundCustomPayloadPacket payload)
+                    || !payload.getIdentifier().getNamespace().equals("pixelstrike")) return;
+            var buf=payload.getData();
+            try {
+                if(buf.readVarInt()!=13) return;
+                buf.readInt();
+                frame=buf.isReadable()?buf.readNbt():null;
+            } finally {buf.release();}
+        }
+    }
+
+    private static void watchFfa(GameTestHelper h,ServerLevel home,Guest host,net.minecraft.world.entity.LivingEntity bot) {
+        var viewer=new Guest(home,"Camera");
+        var wire=new CameraConnection();
+        new ServerGamePacketListenerImpl(home.getServer(),wire,viewer);
+        home.players().add(viewer);
+        try {
+            h.assertTrue(Rooms.action(viewer,"watch",Rooms.roomId(host)),"FFA watch join");
+            RoundDemo.broadcastView();
+            h.assertTrue(RoundDemo.state().viewers.contains(viewer.getUUID()),"FFA watch roster");
+            for(var target:List.of(host,bot)) {
+                viewer.setCamera(target);
+                RoundDemo.spectators();
+                h.assertTrue(wire.frame!=null && wire.frame.getInt("camera")==target.getId()
+                        && wire.frame.getCompound("bar").getBoolean("ffa"),"missing FFA first-person frame");
+            }
+            var out=RoundDemo.state().out;
+            out.add(bot.getUUID());
+            try {
+                RoundDemo.spectators();
+                h.assertTrue(wire.frame==null,"kept following eliminated bot");
+            } finally {out.remove(bot.getUUID());}
+            RoundDemo.spectators();
+            h.assertTrue(wire.frame!=null && wire.frame.contains("bar"),"missing first-person recovery frame");
+            h.assertTrue(Rooms.action(viewer,"leave",0) && !RoundDemo.state().viewers.contains(viewer.getUUID())
+                    && wire.frame==null && viewer.serverLevel()==home,"FFA viewer retained in old room");
+        } finally {
+            try(var scope=Rooms.bind(viewer)) {Rooms.logout(viewer);}
+            viewer.serverLevel().players().remove(viewer);
+        }
+    }
+
+    // Two rounds of the same gun land in reverse order, after the shooter has
+    // switched back. Re-reading the selector at impact gets at least one wrong.
+    private static void selectorInFlight(GameTestHelper h,Guest shooter,Guest victim) {
+        var hand=shooter.getMainHandItem();
+        var tag=hand.getOrCreateTag();
+        h.assertTrue("AUTO".equals(tag.getString("GunFireMode")),"lost selected auto mode");
+        var automatic=new Arrow(shooter.serverLevel(),shooter);
+        var semi=new Arrow(shooter.serverLevel(),shooter);
+        var autoCurve=FfaCalibration.analyze(hand);
+        MinecraftForge.EVENT_BUS.post(new EntityJoinLevelEvent(automatic,shooter.serverLevel()));
+        tag.putString("GunFireMode","SEMI");
+        var semiCurve=FfaCalibration.analyze(hand);
+        MinecraftForge.EVENT_BUS.post(new EntityJoinLevelEvent(semi,shooter.serverLevel()));
+        tag.putString("GunFireMode","AUTO");
+        double distance=shooter.distanceTo(victim);
+        h.assertTrue(semiCurve.body(distance)>autoCurve.body(distance),"fixture needs distinct damage");
+        for(var round:List.of(semi,automatic)) {
+            var source=shooter.damageSources().arrow(round,shooter);
+            HeadshotSoundGameTest.postTaczHit(round,shooter,victim,"tacz:fn_fal",false,source);
+            float expected=(round==semi?semiCurve:autoCurve).body(distance);
+            float actual=RoundDemo.state().ffa.impact(round,shooter,victim,1)*100/victim.getMaxHealth();
+            h.assertTrue(Math.abs(expected-actual)<.001,"mid-flight selector changed damage "+expected+" vs "+actual);
         }
     }
 
@@ -148,6 +222,9 @@ public final class RoomInstanceGameTest {
         var guests=List.of(new Guest(w,"Ruby"),new Guest(w,"Rose"),new Guest(w,"Sky"),new Guest(w,"Blue"),
                 new Guest(w,"Mint"),new Guest(w,"Peach"),new Guest(w,"Plum"));
         for(var p:guests) {players.put(p.getUUID(),p);w.players().add(p);}
+        guests.get(5).setGameMode(net.minecraft.world.level.GameType.ADVENTURE);
+        guests.get(5).addEffect(new net.minecraft.world.effect.MobEffectInstance(
+                net.minecraft.world.effect.MobEffects.DAMAGE_RESISTANCE,600,4));
         Runnable cleanup=()->{
             for(var p:guests) try(var binding=Rooms.bind(p)) {
                 if(RoundDemo.running()) RoundDemo.stop();
@@ -203,7 +280,8 @@ public final class RoomInstanceGameTest {
             h.assertTrue(Rooms.action(solo,"t",0) && Rooms.action(rival,"t",0),"same side seats");
             if(tacz) try(var binding=Rooms.bind(solo)) {
                 for(var user:List.of(solo,rival)) {
-                    var held=Shop.cleanGun(w,"tacz:m4a1");
+                    var held=Shop.cleanGun(w,user==solo?"tacz:m4a1":"tacz:fn_fal");
+                    if(user==rival) held.getOrCreateTag().putString("GunFireMode","AUTO");
                     held.getOrCreateTag().putInt("GunCurrentAmmoCount",3);
                     if(user==solo) {
                         var build=new CompoundTag();
@@ -280,6 +358,7 @@ public final class RoomInstanceGameTest {
                 try(var binding=Rooms.bind(solo)) {
                     var s=RoundDemo.state();
                     h.assertTrue(RoundDemo.ffa() && s.ffa.rules.duration==2400 && s.ffa.rules.limit==2,"FFA rules");
+                    h.assertFalse(rival.hasEffect(net.minecraft.world.effect.MobEffects.DAMAGE_RESISTANCE),"carry-in resistance");
                     checkFfaSpawns(h,boundsOnly,solo,rival);
                     if(tacz) {
                         var stack=solo.getMainHandItem();
@@ -298,6 +377,7 @@ public final class RoomInstanceGameTest {
                         rival.invulnerableTime=0;
                         h.assertTrue(Math.abs(100*(full-rival.getHealth())/full-curve.body(10))<.001,
                                 "split damage did not match the preview");
+                        selectorInFlight(h,rival,solo);
                     }
                     h.assertTrue(!RoundLoot.carries(solo) && !RoundDemo.shopAccess(solo).inZone(),"FFA equipment");
                     var hit=solo.damageSources().playerAttack(solo);
@@ -314,12 +394,19 @@ public final class RoomInstanceGameTest {
                     h.assertTrue(RoundDemo.eliminated(rival) && rival.isAlive(),"virtual death, hit="+hitAccepted
                             +" health="+rival.getHealth()+" participants="+FfaMatch.fighters().size());
                     h.assertTrue(s.stats.row(solo.getUUID()).kills==1 && s.stats.row(rival.getUUID()).deaths==1,"same side score");
+                    var recap=RoundDemo.boardInfo(rival);
+                    h.assertTrue(rival.isSpectator() && recap.getInt("ffaRespawn")==15
+                            && recap.getUUID("ffaKiller").equals(solo.getUUID()) && recap.getInt("ffaTaken")==5
+                            && !RoundDemo.boardInfo(solo).contains("ffaKiller"),"private death recap or temporary spectator");
                     rival.hurt(hit,100);
                     h.assertTrue(s.stats.row(solo.getUUID()).kills==1,"duplicate death");
                     // A real respawn must move the fake client off the opponent, even without team zones.
                     rival.moveTo(solo.getX(),solo.getY(),solo.getZ(),0,0);
                     solo.setHealth(2);
-                    if(tacz) solo.getMainHandItem().getOrCreateTag().putInt("GunCurrentAmmoCount",4);
+                    if(tacz) {
+                        solo.getMainHandItem().getOrCreateTag().putInt("GunCurrentAmmoCount",4);
+                        solo.inventoryMenu.getSlot(1).set(solo.getInventory().removeItemNoUpdate(0));
+                    }
                     for(var user:List.of(solo,rival)) {
                         RoundDemo.disconnect(user);
                         Rooms.logout(user);
@@ -349,6 +436,8 @@ public final class RoomInstanceGameTest {
                     guard.setHealth(1);
                     guard.hurt(botHost.damageSources().playerAttack(botHost),100);
                     h.assertTrue(s.stats.row(botHost.getUUID()).kills==3 && botHost.getHealth()==17,"missing streak recovery");
+                    h.assertTrue(!guard.isPickable() && guard.isSpectator() && !guard.isPushable()
+                            && guard.getMainHandItem().isEmpty(),"downed bot still blocks shots");
                 }
                 var viewer=new Guest(w,"Observer");
                 w.players().add(viewer);
@@ -394,7 +483,9 @@ public final class RoomInstanceGameTest {
             try(var binding=Rooms.bind(guests.get(6))) {
                 var bot=Guards.body(RoundDemo.seat(1));
                 h.assertTrue(FfaMatch.active(bot),"FFA bot respawn");
+                h.assertTrue(bot.isPickable() && bot.isPushable() && !bot.getMainHandItem().isEmpty(),"respawn left bot inactive");
                 var host=guests.get(6);
+                watchFfa(h,w,host,bot);
                 var match=RoundDemo.state().ffa;
                 var rules=match.rules;
                 int skip=rules.untilRotation()-100;
@@ -427,25 +518,47 @@ public final class RoomInstanceGameTest {
             var solo=guests.get(4);
             var rival=guests.get(5);
             try(var binding=Rooms.bind(solo)) {
-                h.assertTrue(!RoundDemo.eliminated(rival) && rival.getHealth()==rival.getMaxHealth(),"FFA respawn");
+                h.assertTrue(!RoundDemo.eliminated(rival) && !rival.isSpectator()
+                        && rival.getHealth()==rival.getMaxHealth() && !RoundDemo.boardInfo(rival).contains("ffaRespawn"),"FFA respawn");
                 checkFfaSpawns(h,boundsOnly,solo,rival);
                 var rules=RoundDemo.state().ffa.rules;
                 int before=rules.shield(rival.getUUID());
                 var oldShot=rival.damageSources().arrow(delayed.get(0),rival);
+                h.assertFalse(solo.hurt(solo.damageSources().thrown(delayed.get(0),null),3),
+                        "unresolved projectile owner bypassed FFA damage rules");
                 h.assertTrue(before>0 && !solo.hurt(oldShot,3) && rules.shield(rival.getUUID())==before
                         && !RoundDemo.eliminated(solo),"stale bullet affected new life");
                 h.assertTrue(RoundDemo.boardInfo(solo).getCompound("ffaShields").getByte(rival.getStringUUID())==before,
                         "spawn protection marker");
-                if(tacz) h.assertTrue("tacz:m4a1".equals(rival.getMainHandItem().getOrCreateTag().getString("GunId")),
+                if(tacz) h.assertTrue("tacz:fn_fal".equals(rival.getMainHandItem().getOrCreateTag().getString("GunId"))
+                        && "AUTO".equals(rival.getMainHandItem().getTag().getString("GunFireMode")),
                         "fixed kit changed on respawn");
                 FfaMatch.fire(rival);
                 rival.setHealth(1);
                 rival.hurt(solo.damageSources().playerAttack(solo),100);
                 h.assertTrue(RoundDemo.resultPhase() && RoundDemo.state().stats.row(solo.getUUID()).kills==2,"FFA kill limit");
+                RoundDemo.disconnect(rival);
+                Rooms.logout(rival);
+                rival.serverLevel().players().remove(rival);
+                players.remove(rival.getUUID());
             } catch(Throwable e) {cleanup.run();throw e;}
         });
         h.runAfterDelay(295,()->{
             try {
+                var returning=guests.get(5);
+                players.put(returning.getUUID(),returning);
+                try(var binding=Rooms.bind(returning)) {
+                    Rooms.recover(returning);
+                    RoundLoot.restore(returning);
+                    RoundDemo.reconnect(returning);
+                    h.assertTrue(returning.gameMode.getGameModeForPlayer()==net.minecraft.world.level.GameType.ADVENTURE
+                            && returning.getHealth()==returning.getMaxHealth(),"offline finish left spectator or match health");
+                    h.assertTrue(returning.hasEffect(net.minecraft.world.effect.MobEffects.DAMAGE_RESISTANCE),
+                            "lost lobby effect after offline finish");
+                    returning.setHealth(10);
+                    RoundDemo.reconnect(returning);
+                    h.assertTrue(returning.getHealth()==10,"replayed lobby health restoration");
+                }
                 for(var p:guests.subList(4,6))
                     h.assertTrue(p.serverLevel()==w && p.getInventory().getItem(7).getCount()==3,"FFA locker restore");
                 if(tacz) for(var p:guests.subList(4,6))

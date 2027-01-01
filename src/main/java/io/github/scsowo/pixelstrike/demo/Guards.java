@@ -93,6 +93,8 @@ public final class Guards {
     }
 
     static void map(net.minecraft.server.level.ServerLevel world,CompoundTag arena,int slot) {
+        // FFA uses the same stuck recovery as defusal but does not run plan().
+        state().bounds=arena.getIntArray("bounds");
         var cache=state().maps.computeIfAbsent(world.getServer(),s->new LinkedHashMap<>(8,.75f,true));
         String key=world.dimension().location()+"/"+slot+Arrays.toString(arena.getIntArray("bounds"))
                 +Arrays.toString(arena.getIntArray("a"))+Arrays.toString(arena.getIntArray("b"));
@@ -385,20 +387,28 @@ public final class Guards {
 
     // Remember a sound position, never the emitting entity.
     static void sound(LivingEntity source,boolean team,double radius) {
+        sound(source,team,radius,false);
+    }
+    private static void sound(LivingEntity source,boolean team,double radius,boolean reload) {
+        boolean ffa=RoundDemo.ffa();
+        if(ffa && (!RoundDemo.botCombat() || !FfaMatch.active(source)
+                || RoundDemo.state().ffa.rules.shield(source.getUUID())>0)) return;
         var pos=source.blockPosition();
         boolean call=false;
-        var kind=radius>=40?gunKind(source.getMainHandItem()):null;
-        for(var g:state().live.values()) if(g.t!=team && g.isAlive() && g.level()==source.level()
-                && g.distanceToSqr(source)<=radius*radius) {
+        var kind=!ffa && radius>=40?gunKind(source.getMainHandItem()):null;
+        for(var g:state().live.values()) {
+            if(g==source || !g.isAlive() || g.level()!=source.level() || g.distanceToSqr(source)>radius*radius) continue;
+            if(ffa?!FfaMatch.active(g):g.t==team) continue;
             int expires=BotRules.memory(g.tickCount,radius,g.loudUntil);
             if(expires==0) continue;
             var clue=hearing(g,source,radius);
             if(clue==null) continue;
             if(radius>=20) g.loudUntil=g.tickCount+30;
             g.clue=clue;
-            g.until=expires;
-            g.jumpPeek.cue(g.tickCount,kind!=null);
+            g.until=reload?g.tickCount+26:expires;
             g.heard++;
+            if(ffa) continue; // No shared orders or same-seat backup in deathmatch.
+            g.jumpPeek.cue(g.tickCount,kind!=null);
             if(kind!=null) {g.heardGun=kind;g.heardGunUntil=g.tickCount+120;}
             if(team && radius>=40 && g.alternateSite!=null && Arena.inside(g.alternateSite,pos,false)) call=true;
         }
@@ -408,6 +418,7 @@ public final class Guards {
         }
     }
     static void reload(LivingEntity source,boolean team) {
+        if(RoundDemo.ffa()) {sound(source,team,16,true);return;}
         if(!RoundDemo.botPlay()) return;
         Guard cover=null;
         double nearest=12*12;
@@ -660,7 +671,7 @@ public final class Guards {
                 nextAngle=tickCount+6;
                 int i=Math.min(path.getNextNodeIndex()+4,path.getNodeCount()-1);
                 var ahead=path.getEntityPosAtNode(this,i);
-                var known=angles().approach(position(),ahead);
+                var known=RoundDemo.ffa()?null:angles().approach(position(),ahead);
                 preaim=known!=null && GuardPosts.visible(this,position(),known.add(0,1.48,0))?known:ahead;
             }
             if(preaim!=null && distanceToSqr(preaim)>2) lookAtLane(preaim);
@@ -1481,7 +1492,7 @@ public final class Guards {
             return RoundUtility.sees(this,target.getEyePosition()) && super.hasLineOfSight(target);
         }
         public boolean canHit(LivingEntity target) {
-            if(RoundDemo.ffa()) return target!=this && RoundDemo.botCombat() && FfaMatch.active(target);
+            if(RoundDemo.ffa()) return target!=this && RoundDemo.botCombat() && FfaMatch.active(this) && FfaMatch.active(target);
             return RoundDemo.botCombat() && (target instanceof Guard g && t!=g.t ||
                     target instanceof ServerPlayer p && RoundDemo.participant(p) && RoundDemo.inPlay(p) && RoundDemo.attacker(p)!=t);
         }
@@ -1761,8 +1772,12 @@ public final class Guards {
             if(tickCount%10!=0) return;
             if(!silentStep() && onGround() && getDeltaMovement().horizontalDistanceSqr()>.003) sound(this,t,13);
             // Server player velocity does not reliably include client movement.
-            if(state().live.values().stream().filter(Guard::isAlive).findFirst().orElse(null)!=this) return;
-            for(var p:world.players()) if(p.isAlive() && RoundDemo.participant(p) && RoundDemo.inPlay(p)) {
+            if(state().live.values().stream().filter(g->g.isAlive() && !g.isSpectator()).findFirst().orElse(null)!=this) return;
+            for(var p:world.players()) {
+                if(!p.isAlive() || !RoundDemo.participant(p) || !RoundDemo.inPlay(p)) {
+                    state().lastSteps.remove(p.getUUID());
+                    continue;
+                }
                 var prev=state().lastSteps.put(p.getUUID(),p.position());
                 if(prev==null || MatchMovement.quietForBots(p) || !p.onGround()) continue;
                 double moved=p.position().subtract(prev).horizontalDistanceSqr();
@@ -1815,31 +1830,83 @@ public final class Guards {
             PixelStrike.LOGGER.info("AI upgrade {} gun={} at={} postRound={}",key,next.getTag().getString("GunId"),blockPosition(),RoundDemo.resultPhase());
             return false;
         }
-        private void deathmatch() {
+        // Reuse the synced vanilla flags so both sides agree on hit tests even
+        // while the same entity is kept around for the next life.
+        private boolean waitingToRespawn() {return isNoAi() && isNoGravity();}
+        @Override public boolean isSpectator() {return waitingToRespawn() || super.isSpectator();}
+        @Override public boolean isPickable() {return !waitingToRespawn() && super.isPickable();}
+        @Override public boolean isPushable() {return !waitingToRespawn() && super.isPushable();}
+        void suspendFfa() {
+            hold("out");
+            focus=null;
+            clue=patrol=null;
+            until=loudUntil=nextPatrol=0;
+            cooldown=0;
+            sampleTick=-1;
+            visiblePoints.clear();
+            setNoAi(true);
+            setNoGravity(true);
+            setInvisible(true);
+            noPhysics=true;
+            setDeltaMovement(Vec3.ZERO);
+            setItemSlot(EquipmentSlot.MAINHAND,ItemStack.EMPTY);
+        }
+        void resumeFfa() {
+            noPhysics=false;
+            setNoGravity(false);
+            setNoAi(false);
+            setInvisible(false);
+            setYBodyRot(getYRot());
+            setXRot(0);
+        }
+        private void searchFfa() {
+            if(clue!=null && tickCount<until) {
+                var at=clue;
+                if(distanceToSqr(at)>2.25 && Arena.inside(state().bounds,BlockPos.containing(at),true)) {
+                    travel("search",at,1.15);
+                } else {
+                    hold("check");
+                    until=Math.min(until,tickCount+12);
+                }
+                lookAtLane(at);
+                return;
+            }
+            clue=null;
+            if(patrol==null || tickCount>=nextPatrol || distanceToSqr(patrol)<2.25) {
+                // Patrol the map's opening positions, not the live opponents.
+                // Never idle for a full patrol interval by rolling our own feet.
+                patrol=null;
+                int count=0;
+                for(var spot:RoundDemo.state().spawns.values()) {
+                    if(distanceToSqr(spot.pos())<2.25) continue;
+                    if(random.nextInt(++count)==0) patrol=spot.pos();
+                }
+                nextPatrol=tickCount+100;
+            }
+            if(patrol==null) hold("idle");
+            else travel("sweep",patrol,1.12);
+        }
+        void deathmatch() {
             if(!RoundDemo.botCombat() || !FfaMatch.active(this)) {hold("out");return;}
             MatchSupply.deathmatch(getMainHandItem());
+            listen((ServerLevel)level());
             var rules=RoundDemo.state().ffa.rules;
             var target=FfaMatch.fighters().stream().filter(e->e!=this && rules.shield(e.getUUID())==0 && spot(e))
-                    .min(Comparator.comparingDouble(e->distanceToSqr(e))).orElse(null);
+                    .min(Comparator.comparingDouble(this::threat)).orElse(null);
             if(target==null) {
                 focus=null;
-                if(tickCount%20==0 && (getNavigation().isDone() || tickCount%100==0)) {
-                    var points=new ArrayList<>(RoundDemo.state().spawns.values());
-                    var pos=points.get(random.nextInt(points.size())).pos();
-                    getNavigation().moveTo(pos.x,pos.y,pos.z,1.12);
-                }
+                searchFfa();
                 return;
             }
             if(!target.getUUID().equals(focus)) {
                 focus=target.getUUID();
-                cooldown=12-3*skill;
+                cooldown=skill==3?0:12-3*skill;
             }
             var aim=gun.track(target,visiblePoints.get(target),skill);
             getLookControl().setLookAt(aim.x,aim.y,aim.z,20+skill*10,25);
             boolean ranged=RoundLoot.gun(getMainHandItem());
-            if(distanceToSqr(target)>(ranged?64:4)) {
-                if(tickCount%10==0) getNavigation().moveTo(target,1.15);
-            } else getNavigation().stop();
+            if(distanceToSqr(target)>(ranged?64:4)) travel("contact",target.position(),1.15);
+            else hold("fight");
             if(--cooldown>0) return;
             if(ranged) cooldown=gun.fire(aim,skill);
             else if(distanceToSqr(target)<6.25) {

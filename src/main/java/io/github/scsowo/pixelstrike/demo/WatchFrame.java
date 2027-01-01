@@ -28,6 +28,17 @@ final class WatchFrame {
         state().live.samples.clear();
     }
 
+    static void forget(ServerPlayer viewer) {
+        state().live.last.remove(viewer.connection);
+    }
+
+    static void endPassive(ServerPlayer viewer) {
+        var last=state().live.last.get(viewer.connection);
+        if(last==null || !last.passive) return;
+        forget(viewer);
+        ArenaPackets.send(viewer,new ArenaPackets.Watch(-2));
+    }
+
     static void send(ServerPlayer viewer,LivingEntity target,boolean passive,boolean force) {
         var packet=state().live.next(viewer,target,passive,force,viewer.level().getGameTime(),
                 ObjectiveAction.current(target),RoundDemo.paused());
@@ -72,7 +83,8 @@ final class WatchFrame {
 
     static CompoundTag bar(LivingEntity target) {
         var bar=new CompoundTag();
-        Shop.balance(target.getUUID(),bar);
+        if(RoundDemo.ffa()) bar.putBoolean("ffa",true);
+        else Shop.balance(target.getUUID(),bar);
         if(target instanceof ServerPlayer p) {
             var inv=p.getInventory();
             bar.putInt("selected",inv.selected);

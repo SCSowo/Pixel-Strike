@@ -286,22 +286,35 @@ public final class RoundDemo {
 
     // The death camera returns to the in-match mode. The lobby mode must also survive offline stops.
     private static final String ORIGINAL_MODE="pixelstrike:original_game_mode";
-    private static boolean enterMatchMode(ServerPlayer player) {
+    private static final String FFA_HEALTH="pixelstrike:ffa_health";
+    private static boolean enterMatchMode(ServerPlayer player,boolean deathmatch) {
         var original=player.gameMode.getGameModeForPlayer();
         var mode=state().solo && original!=GameType.SPECTATOR?original:GameType.ADVENTURE;
         if(original!=mode) {
             player.setCamera(player);
             if(!player.setGameMode(mode)) return false;
+        }
+        // A deathmatch can stop while a player is waiting in spectator mode,
+        // even if their original mode was already adventure.
+        if(original!=mode || deathmatch) {
             var root=player.getPersistentData();
             var saved=root.getCompound(Player.PERSISTED_NBT_TAG);
             saved.putInt(ORIGINAL_MODE,original.getId());
+            if(deathmatch) saved.putBoolean(FFA_HEALTH,true);
             root.put(Player.PERSISTED_NBT_TAG,saved);
         }
         state().playModes.put(player.getUUID(),mode);
         return true;
     }
     private static void restoreMode(ServerPlayer player) {
+        FfaEffects.restore(player);
         var saved=player.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG);
+        // An offline participant can miss stop(). Restore once on the first
+        // return to the lobby, never when resuming the same match.
+        if(saved.getBoolean(FFA_HEALTH) && player.isAlive()) {
+            player.setHealth(player.getMaxHealth());
+            saved.remove(FFA_HEALTH);
+        }
         if(!saved.contains(ORIGINAL_MODE)) return;
         var original=GameType.byId(saved.getInt(ORIGINAL_MODE));
         if(player.gameMode.getGameModeForPlayer()==original || player.setGameMode(original))
@@ -316,7 +329,7 @@ public final class RoundDemo {
         if(participant(p)) ArenaPackets.send(p,new ArenaPackets.Watch(-1));
     }
     public static void cycle(ServerPlayer p,int direction) {
-        if(participant(p) && state().out.contains(p.getUUID()) && p.isSpectator())
+        if(!ffa() && participant(p) && state().out.contains(p.getUUID()) && p.isSpectator())
             state().steps.put(p.getUUID(),Integer.signum(direction));
     }
     public static void exitWatch(ServerPlayer p) {
@@ -385,6 +398,9 @@ public final class RoundDemo {
 
     public static void disconnect(ServerPlayer p) {
         var roomState=state();
+        roomState.viewers.remove(p.getUUID());
+        roomState.broadcasts.remove(p.connection);
+        WatchFrame.forget(p);
         exitWatch(p);
         if (ffa() || !participant(p) || roomState.clock.finished()) {
             if(ffa() && participant(p)) roomState.ffa.disconnect(p);
@@ -607,19 +623,43 @@ public final class RoundDemo {
                 && Arena.inside(state().arena.getIntArray("bounds"),p.blockPosition(),true);
     }
     static void endBroadcast(ServerPlayer p) {
+        state().viewers.remove(p.getUUID());
         state().broadcasts.remove(p.connection);
+        if(p.serverLevel()!=state().level) {
+            WatchFrame.forget(p);
+            return;
+        }
+        WatchFrame.endPassive(p);
         TeamRadar.forget(p);
         RoundUtility.forget(p);
         MatchBoard.EMPTY.send(p);
         ArenaPackets.send(p,new ArenaPackets.Radar(new CompoundTag()));
     }
 
+    // Passive spectators use the camera they picked. Never run the defusal
+    // teammate chooser for an FFA participant who is waiting to respawn.
+    static void spectators() {
+        var s=state();
+        for(var viewer:s.level.players()) {
+            if(enrolled(viewer)) continue;
+            var camera=viewer.getCamera();
+            if(viewer.isSpectator() && watchingArena(viewer) && camera!=viewer
+                    && camera instanceof net.minecraft.world.entity.LivingEntity subject
+                    && subject.level()==s.level && subject.isAlive() && !subject.isSpectator()
+                    && !s.out.contains(subject.getUUID())
+                    && (subject instanceof Guards.Guard bot ? Guards.body(bot.key)==bot :
+                        subject instanceof ServerPlayer human && enrolled(human))) {
+                WatchFrame.send(viewer,subject,true,false);
+            } else WatchFrame.endPassive(viewer);
+        }
+        if(s.level.getGameTime()%5==0) broadcastView();
+    }
     static void broadcastView() {
         var roomState=state();
         var audience=roomState.level.players().stream().filter(RoundDemo::watchingArena).toList();
         var current=new HashSet<UUID>();
         for(var p:audience) current.add(p.getUUID());
-        for(var id:roomState.viewers) if(!current.contains(id)) {
+        for(var id:List.copyOf(roomState.viewers)) if(!current.contains(id)) {
             var p=player(id);
             if(p!=null && !enrolled(p)) endBroadcast(p);
         }
@@ -893,7 +933,7 @@ public final class RoundDemo {
         }
         roomState.level = world;
         for(var id:roomState.spawns.keySet()) if(!Guards.state().ids.contains(id)) {
-            if(!enterMatchMode(player(id))) {
+            if(!enterMatchMode(player(id),match!=null)) {
                 for(var changed:roomState.playModes.keySet()) restoreMode(player(changed));
                 roomState.playModes.clear();
                 roomState.spawns.clear();
@@ -902,7 +942,11 @@ public final class RoundDemo {
                 return "failed";
             }
         }
-        if(!roomState.solo) for(var id:roomState.playModes.keySet()) RoundLoot.stash(player(id));
+        if(!roomState.solo) for(var id:roomState.playModes.keySet()) {
+            var participant=player(id);
+            if(match!=null) FfaEffects.stash(participant);
+            RoundLoot.stash(participant);
+        }
         if(Rooms.instance(world)) for(var id:roomState.playModes.keySet()) {
             var p=player(id);
             Rooms.remember(p);
@@ -1384,15 +1428,7 @@ public final class RoundDemo {
             food.setSaturation(0);
         }
         observers();
-        for(var viewer:roomState.level.players()) {
-            if(!viewer.isSpectator() || !watchingArena(viewer)) continue;
-            var camera=viewer.getCamera();
-            if(camera!=viewer && camera instanceof net.minecraft.world.entity.LivingEntity subject && subject.isAlive()
-                    && (subject instanceof Guards.Guard bot ? Guards.body(bot.key)==bot :
-                        subject instanceof ServerPlayer human && enrolled(human) && !roomState.out.contains(human.getUUID())))
-                WatchFrame.send(viewer,subject,true,false);
-        }
-        if(roomState.level.getGameTime()%5==0) broadcastView();
+        spectators();
         BotChunks.tick(roomState.level);
         if (paused()) { pauseTick(); return; }
         RoundUtility.tick(roomState.level);
@@ -1517,7 +1553,6 @@ public final class RoundDemo {
         var roomState=state();
         if (running()) {
             for (var p:roomState.level.players()) if (enrolled(p)) {
-                if(ffa()) p.setHealth(p.getMaxHealth());
                 if(roomState.clock.finished() && roomState.clock.remaining==0 && MusicKit.selected(p)!=Soundtrack.WINDWARD) MusicKit.play(p,Cue.FINAL);
                 else MusicKit.stop(p);
                 ArenaPackets.send(p,new ArenaPackets.Watch(-2));
@@ -1540,7 +1575,7 @@ public final class RoundDemo {
         roomState.teamB.clear();
         RoundUtility.clear(roomState.level);
         Director.clear();
-        if(roomState.level!=null) for(var id:roomState.viewers) {
+        if(roomState.level!=null) for(var id:List.copyOf(roomState.viewers)) {
             var p=player(id);
             if(p!=null) endBroadcast(p);
         }

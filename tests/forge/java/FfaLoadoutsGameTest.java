@@ -16,6 +16,55 @@ import net.minecraftforge.gametest.PrefixGameTestTemplate;
 @PrefixGameTestTemplate(false)
 public final class FfaLoadoutsGameTest {
     @GameTest(template="rollback",timeoutTicks=60)
+    public static void fireSelector(GameTestHelper h) {
+        if(!ModList.get().isLoaded("tacz")) {h.succeed();return;}
+        var world=h.getLevel();
+        var scope=RoomScope.enter(new RoomScope());
+        try {
+            Shop.state().half=UUID.randomUUID();
+            var player=new FakePlayer(world,new GameProfile(UUID.randomUUID(),"FfaSelector"));
+            var id=player.getUUID();
+            var room=new FfaLoadouts();
+            var fal=Shop.cleanGun(world,"tacz:fn_fal");
+            player.getInventory().setItem(0,fal);
+            var semi=room.request(player,"preview","mode");
+            h.assertTrue(semi.getInt("rpm")==350,"FN FAL semi-auto fixture");
+            fal.getTag().putString("GunFireMode","AUTO");
+            var original=fal.copy();
+            var auto=room.request(player,"equip","mode");
+            h.assertTrue(auto.getBoolean("changed") && !room.equipped(id)
+                    && auto.getInt("rpm")==650 && auto.getFloat("raw10")<semi.getFloat("raw10")
+                    && auto.getFloat("body10")<semi.getFloat("body10"),
+                    "changing the selector did not invalidate the preview or update its damage");
+            h.assertTrue(room.request(player,"equip","mode").getBoolean("equipped"),"auto mode rejected");
+            var kit=room.snapshot(world,Set.of(id)).get(id);
+            var issued=kit.issue();
+            var launched=kit.modes().forShot(issued);
+            h.assertTrue("AUTO".equals(issued.getTag().getString("GunFireMode"))
+                    && launched==kit.stats() && launched.body(10)==auto.getFloat("body10"),
+                    "issued selector differs from selected auto mode");
+            issued.getTag().putString("GunFireMode","SEMI");
+            var switched=kit.modes().forShot(issued);
+            h.assertTrue(switched.rpm()==350 && switched.body(10)==semi.getFloat("body10")
+                    && launched.rpm()==650 && kit.modes().forShot(ItemStack.EMPTY)==launched,
+                    "selector changed an earlier shot or kept the wrong damage band");
+            issued.getTag().putString("GunFireMode","BURST");
+            h.assertTrue(kit.modes().forShot(issued)==null && ItemStack.matches(fal,original)
+                    && "AUTO".equals(kit.issue().getTag().getString("GunFireMode")),
+                    "invalid mode inherited damage or changing an issued copy altered future spawns");
+            for(String invalid:new String[]{"BURST","UNKNOWN","not-a-mode",""}) {
+                fal.getTag().putString("GunFireMode",invalid);
+                h.assertTrue(FfaLoadouts.analyze(world,fal)==null,"unsupported mode accepted: "+invalid);
+            }
+            fal.getTag().remove("GunFireMode");
+            h.assertTrue(FfaLoadouts.analyze(world,fal).stats().rpm()==350,"missing selector should use pack default");
+        } finally {
+            RoomScope.enter(scope);
+        }
+        h.succeed();
+    }
+
+    @GameTest(template="rollback",timeoutTicks=60)
     public static void personalDeathmatchLoadouts(GameTestHelper h) {
         if(!ModList.get().isLoaded("tacz")) {h.succeed();return;}
         var world=h.getLevel();

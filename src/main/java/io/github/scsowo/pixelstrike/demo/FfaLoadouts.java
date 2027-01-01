@@ -7,7 +7,8 @@ import net.minecraft.world.item.ItemStack;
 
 /** Room-local, private choices. No client-supplied stack or damage value is accepted. */
 final class FfaLoadouts {
-    record Kit(ItemStack template,FfaCalibration stats) {
+    record Kit(ItemStack template,FfaCalibration.Modes modes) {
+        FfaCalibration stats() {return modes.selected();}
         String gun() {return template.getTag().getString("GunId");}
         ItemStack issue() {return Shop.issueFfa(template);}
     }
@@ -28,11 +29,18 @@ final class FfaLoadouts {
         if(clean.isEmpty() || !held.is(clean.getItem())) return null;
         var build=GunBuild.capture(held);
         if(!GunBuild.apply(clean,build)) return null;
+        // Shop templates start in the pack's first mode. Carry over only a selector
+        // that TaCZ can resolve against this gun's allowed modes below.
+        if(held.getTag().contains(FfaCalibration.FIRE_MODE)) {
+            String mode=held.getTag().getString(FfaCalibration.FIRE_MODE);
+            if(mode.isEmpty() || mode.length()>32) return null;
+            clean.getTag().putString(FfaCalibration.FIRE_MODE,mode.toUpperCase(Locale.ROOT));
+        }
         int size=GunBuild.capacity(clean);
         if(size<1) return null;
         clean.getOrCreateTag().putInt(MatchSupply.MAGAZINE,size);
-        var stats=FfaCalibration.analyze(clean);
-        return stats==null?null:new Kit(clean,stats);
+        var modes=FfaCalibration.modes(clean);
+        return modes.selected()==null?null:new Kit(clean,modes);
     }
     Map<UUID,Kit> snapshot(ServerLevel world,Set<UUID> roster) {
         var kits=new HashMap<UUID,Kit>();
@@ -54,7 +62,7 @@ final class FfaLoadouts {
     }
     private static boolean same(Kit a,Kit b) {
         return a!=null && b!=null && ItemStack.isSameItemSameTags(a.template,b.template)
-                && a.stats.sameProfile(b.stats);
+                && a.stats().sameProfile(b.stats());
     }
     CompoundTag request(ServerPlayer p,String action,String token) {
         UUID id=p.getUUID();
@@ -80,7 +88,7 @@ final class FfaLoadouts {
             n.put("selected",current.template.save(new CompoundTag()));
             if(!equipped) {
                 var stats=new CompoundTag();
-                writeStats(stats,current.stats);
+                writeStats(stats,current.stats());
                 n.put("selectedStats",stats);
             }
         }
@@ -88,7 +96,7 @@ final class FfaLoadouts {
         if(kit==null) n.putBoolean("noGun",!RoundLoot.gun(held));
         else {
             n.put("gun",kit.template.save(new CompoundTag()));
-            writeStats(n,kit.stats);
+            writeStats(n,kit.stats());
         }
         return n;
     }

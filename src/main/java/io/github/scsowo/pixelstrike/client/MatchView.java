@@ -428,7 +428,13 @@ public final class MatchView {
         if(info!=null && board!=null && mc.level==world && mc.player!=null) {
             if(mc.screen==null && !mc.options.hideGui) {
                 var g=e.getGuiGraphics();
-                if(!show && !board.result()) live(g,mc);
+                if(!show && !board.result()) {
+                    live(g,mc);
+                    if(info.contains("ffaRespawn")) {
+                        var killer=info.hasUUID("ffaKiller")?roster.get(info.getUUID("ffaKiller")):null;
+                        FfaHud.recap(g,mc,info,killer,Math.max(0,world.getGameTime()-received)+e.getPartialTick());
+                    }
+                }
                 deathmatch(g,mc,info,show || board.result());
             }
             return;
@@ -469,9 +475,20 @@ public final class MatchView {
         g.fill(-162,0,-162+324*leader.kills()/limit,2,UiStyle.ACCENT);
         g.drawString(font,ArenaScreen.tr("ffa"),-153,9,UiStyle.ACCENT,false);
         face(g,mc,leader.id(),-119,6,14);
-        g.drawString(font,font.plainSubstrByWidth(leader.name(),76),-101,9,WHITE,false);
-        g.drawCenteredString(font,board.result()?"#1  "+leader.kills():ObjectiveTime.display(board.seconds()),0,9,WHITE);
-        if(self!=null) g.drawString(font,text("kills").getString()+"  "+self.kills()+" / "+limit,80,9,WHITE,false);
+        g.drawString(font,font.plainSubstrByWidth(leader.name(),54),-101,9,WHITE,false);
+        if(board.result()) g.drawCenteredString(font,"#1  "+leader.kills(),0,9,0xffffd37a);
+        else {
+            g.drawCenteredString(font,Integer.toString(leader.kills()),-35,9,0xffffd37a);
+            g.drawCenteredString(font,ObjectiveTime.display(board.seconds()),0,9,WHITE);
+        }
+        if(self!=null) {
+            int place=board.ffaRank(self);
+            g.drawCenteredString(font,"#"+place,36,9,place==1?0xffffd37a:UiStyle.CT);
+            String score=self.kills()+" / "+limit;
+            String label=text("kills").getString()+"  "+score;
+            if(font.width(label)>80) label=score;
+            g.drawString(font,label,153-font.width(label),9,WHITE,false);
+        }
         if(!full) FfaHud.status(g,mc,info,world.getGameTime()-received);
         if(full) {
             int[] x={10,50,90,134};

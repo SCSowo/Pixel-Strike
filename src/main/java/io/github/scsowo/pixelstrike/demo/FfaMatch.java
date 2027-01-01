@@ -1,6 +1,7 @@
 package io.github.scsowo.pixelstrike.demo;
 
 import java.util.*;
+import io.github.scsowo.pixelstrike.network.ArenaPackets;
 import net.minecraft.network.chat.Component;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.protocol.game.ClientboundSetCarriedItemPacket;
@@ -19,14 +20,14 @@ public final class FfaMatch {
     final FfaRules rules;
     private FfaSpawns spawns;
     private static final int RETRY=10, MAX_WAIT=20*10;
-    private record Waiting(long due,int retries) {}
+    private record Waiting(long due,int retries,Vec3 position) {}
     private final Map<UUID,Waiting> waiting=new HashMap<>();
     private record Resume(float health,ItemStack gun,int slot,int rotation) {}
     private final Map<UUID,Resume> returning=new HashMap<>();
     private int rotations;
     private Shop.FfaPool pool;
     private Map<UUID,FfaLoadouts.Kit> fixed=Map.of();
-    private FfaCalibration rotation;
+    private FfaCalibration.Modes rotation;
     private String rotationGun="";
     private final Map<Entity,Impact> impacts=new WeakHashMap<>();
     private record Impact(int shooter,int target,long tick,float amount) {}
@@ -41,6 +42,17 @@ public final class FfaMatch {
         if(rules.finished()) return;
         var s=state();
         var id=viewer.getUUID();
+        var wait=waiting.get(id);
+        if(wait!=null && s.out.contains(id) && !returning.containsKey(id)) {
+            data.putInt("ffaRespawn",wait.retries>0?0:(int)Math.max(0,wait.due-s.level.getGameTime()));
+            data.putInt("ffaRespawnTotal",FfaRules.RESPAWN);
+            var recap=rules.recap(id);
+            if(recap!=null) {
+                data.putUUID("ffaKiller",recap.killer());
+                data.putInt("ffaGiven",recap.given());
+                data.putInt("ffaTaken",recap.taken());
+            }
+        }
         if(s.spawns.containsKey(id) && !s.out.contains(id)) {
             data.putInt("ffaShield",rules.shield(id));
             data.putInt("ffaShieldTotal",rules.shieldLength(id));
@@ -97,7 +109,7 @@ public final class FfaMatch {
 
     private void readRotation() {
         var gun=pool.weapon();
-        rotation=FfaCalibration.analyze(gun);
+        rotation=FfaCalibration.modes(gun);
         rotationGun=RoundLoot.gun(gun)?BehaviorLog.item(gun):"";
     }
     Shop.BotLoadout loadout() {
@@ -151,7 +163,7 @@ public final class FfaMatch {
         var id=actor.getUUID();
         var kit=fixed.get(id);
         launches.put(bullet,new Launch(id,rules.generation(id),kit==null?rotationGun:kit.gun(),
-                kit==null?rotation:kit.stats()));
+                (kit==null?rotation:kit.modes()).forShot(actor.getMainHandItem())));
         fire(actor);
     }
     private boolean expired(Entity bullet,LivingEntity shooter) {
@@ -161,15 +173,15 @@ public final class FfaMatch {
     }
     private static boolean blocked(LivingEntity target,DamageSource damage) {
         var s=state();
-        var attacker=damage.getEntity();
-        if(!s.spawns.containsKey(target.getUUID()) || s.ffa.rules.finished() || !active(target)) return true;
-        if(attacker instanceof LivingEntity source && source!=target) {
-            if(!active(source)) return true;
-            if(s.ffa.expired(damage.getDirectEntity(),source)) return true;
-            if(damage.getDirectEntity()==source) fire(source);
-            return s.ffa.rules.shield(target.getUUID())>0;
-        }
-        return false;
+        if(!active(target) || s.ffa.rules.finished()) return true;
+        // TaCZ can report a null owner after logout. A registered round cannot
+        // become environmental damage and bypass the match's damage rules.
+        var direct=damage.getDirectEntity();
+        if(!(damage.getEntity() instanceof LivingEntity source)) return s.ffa.launches.containsKey(direct);
+        if(!active(source) || s.ffa.expired(direct,source)) return true;
+        if(source==target) return false;
+        if(direct==source) fire(source);
+        return s.ffa.rules.shield(target.getUUID())>0;
     }
     public static void attack(LivingAttackEvent event) {
         var source=event.getSource().getEntity();
@@ -182,7 +194,8 @@ public final class FfaMatch {
         if(bullet==null || !active(target) || !active(source) || expired(bullet,source)) return;
         var choice=fixed.get(source.getUUID());
         var launch=launches.get(bullet);
-        var profile=launch!=null?launch.profile:choice==null?rotation:choice.stats();
+        var profile=launch!=null?launch.profile:
+                (choice==null?rotation:choice.modes()).forShot(source.getMainHandItem());
         if(profile==null || !gun.equals(launch!=null?launch.gun:choice==null?rotationGun:choice.gun())) return;
         double d=source.distanceTo(target);
         float value=raw>0 && Float.isFinite(raw)?(head?profile.head(d):profile.body(d)):0;
@@ -212,7 +225,9 @@ public final class FfaMatch {
                     || RoundLoot.gun(source.getMainHandItem()) || damage.is(net.minecraft.tags.DamageTypeTags.IS_EXPLOSION)))
                 amount=s.ffa.impact(damage.getDirectEntity(),source,target,amount);
             if(amount>0 && Float.isFinite(amount)) {
-                s.stats.hit(source.getUUID(),id,100f*Math.min(amount,target.getHealth())/target.getMaxHealth());
+                float actual=100f*Math.min(amount,target.getHealth())/target.getMaxHealth();
+                s.stats.hit(source.getUUID(),id,actual);
+                rules.dealt(source.getUUID(),id,actual);
                 HeadshotSound.confirm(target,damage,amount);
             }
         }
@@ -251,7 +266,10 @@ public final class FfaMatch {
                     KnifeCombat.knifeDamage(damage)?"knife":BehaviorLog.item(actor.getMainHandItem());
             RoundDemo.sendFrag(killer,id,weapon,revenge,ended);
         }
-        waiting.put(id,new Waiting(s.level.getGameTime()+15,0));
+        var pause=new Waiting(s.level.getGameTime()+FfaRules.RESPAWN,0,target.position());
+        waiting.put(id,pause);
+        if(target instanceof ServerPlayer player) beginWait(player,pause);
+        else if(target instanceof Guards.Guard guard) guard.suspendFfa();
         s.changed=true;
         if(rules.finished()) finish();
     }
@@ -262,7 +280,10 @@ public final class FfaMatch {
         float max=actor.getMaxHealth();
         if(actor.getHealth()>=max) return;
         actor.setHealth(Math.min(max,actor.getHealth()+max*part));
-        if(actor.getHealth()>=max) state().stats.recovered(actor.getUUID());
+        if(actor.getHealth()>=max) {
+            state().stats.recovered(actor.getUUID());
+            state().ffa.rules.healed(actor.getUUID());
+        }
     }
 
     private static void clearLoginShield(ServerPlayer p) {
@@ -281,13 +302,32 @@ public final class FfaMatch {
             var item=i==inv.getContainerSize()?p.containerMenu.getCarried():inv.getItem(i);
             if(Shop.issued(item) && RoundLoot.gun(item)) {gun=item.copy();break;}
         }
+        // Logout precedes vanilla's menu cleanup. The player's own 2x2 grid
+        // can still hold the weapon. Never read the result or an external menu.
+        for(int i=1;gun.isEmpty() && i<=4;i++) {
+            var item=p.inventoryMenu.getSlot(i).getItem();
+            if(Shop.issued(item) && RoundLoot.gun(item)) gun=item.copy();
+        }
         returning.put(id,new Resume(p.getHealth(),gun,inv.selected,rotations));
     }
+    // Remove the target from collision and projectile queries. Keep the camera at
+    // the death position, including while the server is looking for a safe spot.
+    private static void beginWait(ServerPlayer p,Waiting pause) {
+        hold(p,pause);
+        ArenaPackets.send(p,new ArenaPackets.Watch(0));
+    }
+    private static void hold(ServerPlayer p,Waiting pause) {
+        if(!p.isSpectator()) p.setGameMode(net.minecraft.world.level.GameType.SPECTATOR);
+        if(p.getCamera()!=p) p.setCamera(p);
+        p.setDeltaMovement(Vec3.ZERO);
+        var pos=pause.position;
+        if(p.distanceToSqr(pos)>.01)
+            p.teleportTo(p.serverLevel(),pos.x,pos.y,pos.z,p.getYRot(),p.getXRot());
+    }
     void rejoin(ServerPlayer p) {
-        if(rules.finished()) return;
         var id=p.getUUID();
         if(!state().out.contains(id)) return;
-        waiting.putIfAbsent(id,new Waiting(state().level.getGameTime()+1,0));
+        beginWait(p,waiting.computeIfAbsent(id,k->new Waiting(state().level.getGameTime()+1,0,p.position())));
     }
     /** False requests an immediate room stop, without declaring a winner. */
     private boolean respawn(UUID id,LivingEntity e) {
@@ -302,12 +342,14 @@ public final class FfaMatch {
             }
             if(e instanceof ServerPlayer p && attempts%2==1)
                 p.displayClientMessage(Component.translatableWithFallback("pixelstrike.ffa.waiting","正在寻找安全重生点…"),true);
-            waiting.put(id,new Waiting(s.level.getGameTime()+RETRY,attempts));
+            waiting.put(id,new Waiting(s.level.getGameTime()+RETRY,attempts,waiting.get(id).position));
             return true;
         }
         var resume=returning.remove(id);
         if(e instanceof ServerPlayer p) {
+            if(p.getCamera()!=p) p.setCamera(p);
             p.setGameMode(s.playModes.get(id));
+            ArenaPackets.send(p,new ArenaPackets.Watch(-2));
             RoundDemo.spawnPlayer(p,point);
             clearLoginShield(p);
             if(resume!=null) p.setHealth(resume.health);
@@ -322,6 +364,7 @@ public final class FfaMatch {
             g.setHealth(g.getMaxHealth());
             g.loadout=loadout();
             g.gun.equip(g.loadout.weapon());
+            g.resumeFfa();
         }
         s.previous.put(id,point.pos());
         e.invulnerableTime=0;
@@ -343,6 +386,10 @@ public final class FfaMatch {
         if(level.players().stream().noneMatch(RoundDemo::participant)) {RoundDemo.stop();return;}
         if(rules.finished()) {
             if(--s.clock.remaining<=0) {RoundDemo.stop();return;}
+            for(var p:level.players()) {
+                var pause=waiting.get(p.getUUID());
+                if(pause!=null) hold(p,pause);
+            }
         } else {
             boolean rotate=rules.advance();
             s.clock.remaining=rules.remaining();
@@ -354,6 +401,7 @@ public final class FfaMatch {
                     if(e==null || e.level()!=level) continue;
                     if(s.out.contains(id)) {
                         var wait=waiting.get(id);
+                        if(wait!=null && e instanceof ServerPlayer p) hold(p,wait);
                         if(wait!=null && wait.due<=level.getGameTime() && !respawn(id,e)) {
                             RoundDemo.stop();
                             return;
@@ -385,7 +433,7 @@ public final class FfaMatch {
         }
         BotChunks.tick(level);
         RoundUtility.tick(level);
-        if(level.getGameTime()%5==0) RoundDemo.broadcastView();
+        RoundDemo.spectators();
         if(s.changed || s.clock.remaining%20==0) Shop.syncAll(level);
         RoundDemo.syncBoard();
     }

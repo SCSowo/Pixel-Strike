@@ -15,6 +15,12 @@ public record MatchBoard(int ct,int t,int seconds,boolean result,boolean planted
                          int surrenderedBy,boolean switched,boolean overtime) {
     public static final Comparator<Row> FFA_ORDER=Comparator.comparingInt(Row::kills).reversed()
             .thenComparingInt(Row::deaths).thenComparing(Comparator.comparingInt(Row::damage).reversed());
+    /** Shared places use exactly the same tiebreaks as the server's standings. */
+    public int ffaRank(Row player) {
+        int rank=1;
+        for(var row:rows) if(FFA_ORDER.compare(row,player)<0) rank++;
+        return rank;
+    }
     private static final int LEGACY_ROUNDS=25;
     public MatchBoard(int ct,int t,int seconds,boolean result,boolean planted,boolean solo,String history,List<Row> rows,
                       int surrenderedBy,boolean switched) {

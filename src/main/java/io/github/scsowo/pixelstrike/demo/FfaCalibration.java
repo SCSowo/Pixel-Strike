@@ -1,7 +1,10 @@
 package io.github.scsowo.pixelstrike.demo;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 
@@ -89,23 +92,56 @@ final class FfaCalibration {
 
     float head(double distance) {return Math.min(100,body(distance)*headMultiplier);}
 
-    /** Evaluate on a copy: some TaCZ readers populate missing tags. No player or equipped cache is changed. */
-    static FfaCalibration analyze(ItemStack template) {
-        if(template==null || template.isEmpty() || !template.hasTag()) return null;
+    static final String FIRE_MODE="GunFireMode";
+    /** Resolve the configured modes once. Never run attachment scripts or reflection per pellet. */
+    record Modes(String gun,FfaCalibration selected,Map<String,FfaCalibration> profiles) {
+        private static final Modes EMPTY=new Modes("",null,Map.of());
+        FfaCalibration forShot(ItemStack hand) {
+            // A late hit without a launch event may arrive after switching to the knife.
+            if(!RoundLoot.gun(hand)) return selected;
+            var tag=hand.getTag();
+            if(tag==null || !gun.equals(tag.getString("GunId"))) return null;
+            // Missing/unsupported modes fall through to the match's capped damage rule.
+            return profiles.get(tag.getString(FIRE_MODE).toUpperCase(Locale.ROOT));
+        }
+    }
+
+    static FfaCalibration analyze(ItemStack template) {return modes(template).selected();}
+
+    /** Evaluate on copies: TaCZ readers may populate missing tags. */
+    static Modes modes(ItemStack template) {
+        if(template==null || template.isEmpty() || !template.hasTag()) return Modes.EMPTY;
         try {
             // Custom IGun implementations need not spawn EntityKineticBullet or use its damage curve.
             var gun=Class.forName(TACZ+"item.ModernKineticGunItem");
-            if(!gun.isInstance(template.getItem())) return null;
-            var copy=template.copy();
-            var id=ResourceLocation.tryParse(copy.getTag().getString("GunId"));
+            if(!gun.isInstance(template.getItem())) return Modes.EMPTY;
+            var id=ResourceLocation.tryParse(template.getTag().getString("GunId"));
             var index=Shop.gunIndex(id).orElse(null);
-            if(index==null) return null;
+            if(index==null) return Modes.EMPTY;
             var data=read(index,"getGunData");
-            var mode=gun.getMethod("getFireMode",ItemStack.class).invoke(copy.getItem(),copy);
-            var fireMode=Class.forName(TACZ+"api.item.gun.FireMode");
-            if(!((List<?>)read(data,"getFireModeSet")).contains(mode) || (boolean)read(data,"hasHeatData")
-                    || data.getClass().getMethod("getChargeData",fireMode).invoke(data,mode)!=null
-                    || dynamicProperties(read(index,"getScript"))) return null;
+            if((boolean)read(data,"hasHeatData") || dynamicProperties(read(index,"getScript"))) return Modes.EMPTY;
+            var available=(List<?>)read(data,"getFireModeSet");
+            var selected=(Enum<?>)gun.getMethod("getFireMode",ItemStack.class).invoke(template.getItem(),template.copy());
+            if(!available.contains(selected)) return Modes.EMPTY;
+            var profiles=new HashMap<String,FfaCalibration>();
+            for(Object entry:selected.getDeclaringClass().getEnumConstants()) {
+                var mode=(Enum<?>)entry;
+                if("UNKNOWN".equals(mode.name()) || !available.contains(mode)) continue;
+                var profile=profile(template,index,data,mode);
+                if(profile!=null) profiles.put(mode.name(),profile);
+            }
+            return new Modes(id.toString(),profiles.get(selected.name()),Map.copyOf(profiles));
+        } catch(ReflectiveOperationException | LinkageError | RuntimeException unavailable) {
+            return Modes.EMPTY;
+        }
+    }
+
+    private static FfaCalibration profile(ItemStack template,Object index,Object data,Enum<?> mode) {
+        try {
+            var fireMode=mode.getDeclaringClass();
+            if(data.getClass().getMethod("getChargeData",fireMode).invoke(data,mode)!=null) return null;
+            var copy=template.copy();
+            copy.getTag().putString(FIRE_MODE,mode.name());
             var cache=Class.forName(TACZ+"resource.modifier.AttachmentCacheProperty").getConstructor().newInstance();
             cache.getClass().getMethod("eval",ItemStack.class,Class.forName(TACZ+"resource.pojo.data.gun.GunData"))
                     .invoke(cache,copy,data);

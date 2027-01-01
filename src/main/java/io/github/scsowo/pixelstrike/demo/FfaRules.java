@@ -4,14 +4,16 @@ import java.util.*;
 
 /** One match, in server ticks. Damage budgets are independent for each directed pair. */
 final class FfaRules {
-    static final int ROTATE=45*20, RESULTS=7*20;
+    static final int ROTATE=45*20, RESULTS=7*20, RESPAWN=15;
     final int duration,limit;
     private int now;
     private boolean finished;
     private static final class Life {
         int shieldUntil,lastHit,streak,dryDeaths,generation,shieldLength;
         UUID lastKiller;
+        Recap recap;
     }
+    record Recap(UUID killer,int given,int taken) {}
     private record Pair(UUID source,UUID target) {}
     private static final class Burst {
         int until;
@@ -19,6 +21,7 @@ final class FfaRules {
     }
     private final Map<UUID,Life> lives=new HashMap<>();
     private final Map<Pair,Burst> bursts=new HashMap<>();
+    private final Map<Pair,Float> damage=new HashMap<>();
     private Life life(UUID id) {return lives.computeIfAbsent(id,k->new Life());}
 
     FfaRules(int duration,int limit) {
@@ -43,11 +46,20 @@ final class FfaRules {
     void spawn(UUID id) {
         var l=life(id);
         l.generation++;
+        l.recap=null;
         l.shieldLength=40+Math.min(4,l.dryDeaths)*10;
         l.shieldUntil=now+l.shieldLength;
         l.lastHit=now;
         bursts.keySet().removeIf(pair->pair.target.equals(id) || pair.source.equals(id));
+        damage.keySet().removeIf(pair->pair.target.equals(id) || pair.source.equals(id));
     }
+    // Compare just these two lives. Assists can outlive the helper, so they are
+    // tracked independently in MatchStats. Round only after summing the pellets.
+    void dealt(UUID source,UUID target,float hp) {
+        if(hp>0 && Float.isFinite(hp)) damage.merge(new Pair(source,target),hp,Float::sum);
+    }
+    void healed(UUID id) {damage.keySet().removeIf(pair->pair.target.equals(id));}
+    Recap recap(UUID id) {return life(id).recap;}
     void hit(UUID id) {life(id).lastHit=now;}
     boolean recover(UUID id) {return now-life(id).lastHit>=100 && now%20==0;}
 
@@ -67,6 +79,9 @@ final class FfaRules {
         if(finished) return false;
         if(victim.equals(killer)) killer=null;
         var dead=life(victim);
+        dead.recap=killer==null?null:new Recap(killer,
+                Math.round(damage.getOrDefault(new Pair(victim,killer),0f)),
+                Math.round(damage.getOrDefault(new Pair(killer,victim),0f)));
         dead.lastKiller=killer;
         dead.streak=0;
         dead.dryDeaths++;

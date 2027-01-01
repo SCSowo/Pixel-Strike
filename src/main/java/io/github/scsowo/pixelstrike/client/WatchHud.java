@@ -96,11 +96,12 @@ public final class WatchHud {
             var player=p instanceof Player remote?remote:mc.player;
             int hp=(int)Math.ceil(p.getHealth());
             renderHearts(g,player,x,y-17,10,-1,p.getMaxHealth(),hp,hp,(int)Math.ceil(p.getAbsorptionAmount()),false);
-            if(bar!=null) ShopScreen.drawGear(g,mc,bar,false);
+            boolean deathmatch=bar!=null && bar.getBoolean("ffa");
+            if(bar!=null && !deathmatch) ShopScreen.drawGear(g,mc,bar,false);
             // Keep the vanilla spacer between hearts and slots without showing the spectator's XP.
             g.blit(GUI_ICONS_LOCATION,x,y-7,0,64,182,5);
             String name=mc.font.plainSubstrByWidth(p.getName().getString(),94);
-            g.drawString(mc.font,name,x+182-mc.font.width(name),y-17,MatchView.sideColor(p.getUUID()),true);
+            g.drawString(mc.font,name,x+182-mc.font.width(name),y-17,deathmatch?UiStyle.WHITE:MatchView.sideColor(p.getUUID()),true);
             g.pose().pushPose();
             g.pose().translate(0,0,-90);
             g.blit(WIDGETS_LOCATION,x,y,0,0,182,22);

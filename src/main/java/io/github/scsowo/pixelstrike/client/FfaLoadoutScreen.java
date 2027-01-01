@@ -114,8 +114,11 @@ final class FfaLoadoutScreen extends MenuPage {
             model.draw(g);
             var profile=showSelected?data.getCompound("selectedStats"):data;
             boolean volley=profile.getInt("pellets")>1;
-            String stats=profile.getInt("rpm")+" RPM"+(volley?"   ·   "+text("ffaVolley","%s 弹丸全中",profile.getInt("pellets")).getString():"");
-            g.drawCenteredString(font,stats,159,230,MUTED);
+            String mode=shown.hasTag()?shown.getTag().getString("GunFireMode"):"";
+            String selector=mode.isEmpty()?"":Component.translatableWithFallback(
+                    "gui.tacz.gun_refit.property_diagrams."+mode.toLowerCase(Locale.ROOT),mode).getString()+"   ·   ";
+            String stats=selector+profile.getInt("rpm")+" RPM"+(volley?"   ·   "+text("ffaVolley","%s 弹丸全中",profile.getInt("pellets")).getString():"");
+            g.drawCenteredString(font,MapScreen.shorten(font,stats,274),159,230,MUTED);
             g.fill(315,52,538,251,0xff161f30);
             g.fill(315,52,538,54,ACCENT);
             if(expanded) table(g,profile);
