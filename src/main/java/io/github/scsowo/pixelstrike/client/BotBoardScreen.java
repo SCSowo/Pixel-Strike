@@ -38,7 +38,7 @@ final class BotBoardScreen extends MenuPage {
     private Component tip;
 
     BotBoardScreen(ManagementScreen parent,CompoundTag n) {
-        super(GunEditor.text("botPool"));
+        super(ArenaScreen.tr("aiProfiles"));
         this.parent=parent;
         accept(n);
     }
@@ -58,7 +58,6 @@ final class BotBoardScreen extends MenuPage {
     }
 
     void poll(CompoundTag n) {
-        parent.update(n);
         if(n.getInt("botRevision")!=revision) PersonalScreen.request("botBoard",0,"");
     }
     @Override public void tick() {
@@ -92,20 +91,21 @@ final class BotBoardScreen extends MenuPage {
         if(parent.width!=width || parent.height!=height) parent.resize(minecraft,width,height);
         clickedButton=null;
         dragging=-1;
-        search=addRenderableWidget(new EditBox(font,185,14,134,12,Component.translatable("gui.recipebook.search_hint")));
+        parent.ai.init(this::addRenderableWidget,false);
+        search=addRenderableWidget(new EditBox(font,253,15,101,12,Component.translatable("gui.recipebook.search_hint")));
         search.setBordered(false);
         search.setTextColor(WHITE);
         search.setMaxLength(128);
         search.setValue(list.query());
         search.setResponder(value->{list.filter(value);update();});
-        clear=button(324,8,20,Component.literal("×"),()->search.setValue(""));
-        addRenderableWidget(new Button(370,9,94,20,selectAll(),
+        clear=button(358,9,20,Component.literal("×"),()->search.setValue(""));
+        addRenderableWidget(new Button(386,9,84,20,selectAll(),
                 b->PersonalScreen.request("botAll",all?0:1,""),s->s.get()) {
             @Override protected void renderWidget(GuiGraphics g,int mx,int my,float partial) {
                 boolean over=isHoveredOrFocused();
-                g.fill(370,9,464,29,over?0xff454160:all?SELECTED:0xff25273d);
-                g.drawString(font,getMessage(),380,15,all?ACCENT:WHITE,false);
-                VanillaIcons.checkbox(g,444,19,all,over);
+                g.fill(386,9,470,29,over?0xff454160:all?SELECTED:0xff25273d);
+                g.drawString(font,getMessage(),396,15,all?ACCENT:WHITE,false);
+                VanillaIcons.checkbox(g,450,19,all,over);
             }
         });
         button(478,9,60,ArenaScreen.tr("spawn_back"),this::onClose);
@@ -159,7 +159,7 @@ final class BotBoardScreen extends MenuPage {
     @Override public boolean mouseClicked(double x,double y,int button) {
         double u=localX(x),v=localY(y);
         if(!all && button==0) {
-            if(u>=164 && u<(clear.visible?324:344) && v>=8 && v<28) {
+            if(u>=232 && u<(clear.visible?358:378) && v>=9 && v<29) {
                 setFocused(search);
                 if(!search.mouseClicked(u,v,button)) search.moveCursorToEnd();
                 return true;
@@ -245,11 +245,8 @@ final class BotBoardScreen extends MenuPage {
     @Override void renderPage(GuiGraphics g,int mx,int my,float partial) {
         if(clickedButton!=null && !clickedButton.isMouseOver(mx,my)) clickedButton=null;
         hovered=columnAt(mx,my);
-        RoomChrome.background(g);
-        g.fill(0,0,W,36,0xf0101122);
-        VanillaIcons.GUN.draw(g,14,13,13,ACCENT);
-        g.drawString(font,title,35,15,WHITE,false);
-        drawAdminSearch(g,search,164,344);
+        AdminTabs.heading(g,VanillaIcons.BOT,title);
+        drawAdminSearch(g,search,232,378);
         team(g,X[0],true);
         team(g,X[2],false);
         for(int i=0;i<X.length;i++) column(g,X[i],list.columns.get(i));

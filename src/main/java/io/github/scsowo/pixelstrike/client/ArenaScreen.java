@@ -70,18 +70,12 @@ public class ArenaScreen extends MenuPage {
                 return;
             }
             if(current instanceof GunAdminScreen) return;
-            if("botBoard".equals(group)) {
-                if(!managing || !manager.n.getBoolean("botBoard")) return;
-                if(current instanceof BotBoardScreen board) board.accept(n);
-                else if(current==manager && group.equals(manager.openingEquipment)) {
-                    manager.openingEquipment="";
-                    mc.setScreen(new BotBoardScreen(manager,n));
-                }
+            if("botBoard".equals(group) || "botPool".equals(group)) {
+                if(managing) manager.ai.accept("botBoard".equals(group)?BotAdminPage.BOARD:BotAdminPage.LEGACY,n);
                 return;
             }
-            boolean bots="botPool".equals(group);
-            if(bots || inventory && "startPool".equals(group)) {
-                if(!managing || bots && !manager.n.getBoolean("botPools")) return;
+            if(inventory && "startPool".equals(group)) {
+                if(!managing) return;
                 if(current instanceof EquipmentAdminScreen equipment) equipment.accept(n);
                 else if(current==manager && group.equals(manager.openingEquipment)) {
                     manager.openingEquipment="";
@@ -114,14 +108,7 @@ public class ArenaScreen extends MenuPage {
             return;
         }
         if(n.contains("aiProfiles",Tag.TAG_COMPOUND)) {
-            if(manager!=null && manager.page==RoomPage.ADMIN && manager.edit()
-                    && manager.slot==n.getInt("slot") && n.getBoolean("op") && !n.getBoolean("active")) {
-                if(mc.screen instanceof BotProfileScreen profiles) profiles.accept(n);
-                else if(mc.screen==manager && manager.openingProfiles) {
-                    manager.openingProfiles=false;
-                    mc.setScreen(new BotProfileScreen(manager,n));
-                }
-            }
+            if(manager!=null) manager.ai.accept(BotAdminPage.PROFILES,n);
             return;
         }
         if("spawnPoll".equals(n.getString("msg"))) {
@@ -150,8 +137,8 @@ public class ArenaScreen extends MenuPage {
                     || (manager!=null && manager.page.managing() && manager.slot!=n.getInt("slot"))) {
                 n.putString("msg","");
                 mc.setScreen(playing?null:next(n,null));
-            } else if(mc.screen instanceof BotBoardScreen board) {
-                board.poll(n);
+            } else if(manager!=null && manager.ai.poll(n)) {
+                return;
             } else if(manager!=null && (mc.screen instanceof GunAdminScreen || mc.screen instanceof EquipmentAdminScreen
                     || mc.screen instanceof GunEditor editor && editor.parent instanceof GunAdminScreen)) {
                 manager.update(n);
@@ -167,8 +154,6 @@ public class ArenaScreen extends MenuPage {
                     if(!child.available(parent)) mc.setScreen(parent);
                     else child.roomUpdate(n);
                 }
-            } else if(mc.screen instanceof BotProfileScreen profiles) {
-                profiles.poll(n);
             } else if(mc.screen instanceof ManagementScreen a && a.page==RoomPage.MAP) {
                 a.refresh(n);
             } else if(mc.screen instanceof ArenaScreen a) {
@@ -288,7 +273,9 @@ public class ArenaScreen extends MenuPage {
         boolean changedRoom=n.getInt("roomId")!=data.getInt("roomId");
         if(changedRoom || n.getBoolean("watching") && !data.getBoolean("watching")) refreshed=RoomPage.entry(data);
         boolean rebuild=refreshed!=page || page==RoomPage.ADMIN && (RoomPage.movement(data)!=RoomPage.movement(n)
-                || data.getBoolean("gunAdmin")!=n.getBoolean("gunAdmin"));
+                || data.getBoolean("gunAdmin")!=n.getBoolean("gunAdmin")
+                || BotAdminPage.entry(data)!=BotAdminPage.entry(n)
+                || BotAdminPage.weapons(data)!=BotAdminPage.weapons(n));
         n=data;
         slot=n.getInt("slot");
         if(changedRoom) lobby.reset();

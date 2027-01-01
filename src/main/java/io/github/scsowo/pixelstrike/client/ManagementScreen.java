@@ -22,7 +22,7 @@ final class ManagementScreen extends ArenaScreen {
     private EditBox name;
     private Button quick,save;
     SpawnPanel points;
-    boolean openingProfiles;
+    final BotAdminTabs ai=new BotAdminTabs(this);
     String openingEquipment="";
 
     ManagementScreen(CompoundTag data) {
@@ -98,7 +98,6 @@ final class ManagementScreen extends ArenaScreen {
 
     @Override protected void init() {
         super.init();
-        openingProfiles=false;
         openingEquipment="";
         if(page==RoomPage.MAP && edit() && slot>0) mapControls();
         else name=null;

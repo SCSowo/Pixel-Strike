@@ -215,9 +215,7 @@ final class GunAdminScreen extends MenuPage {
         if(tip!=null) g.renderTooltip(font,tip,mx,my);
     }
     @Override void renderPage(GuiGraphics g,int mx,int my,float partial) {
-        RoomChrome.background(g);
-        g.fill(0,0,W,36,0xf0101122);
-        inventory.heading(g);
+        AdminTabs.heading(g,VanillaIcons.BOX,RoomSettings.inventory());
         if(!add.active) number(g,GunEditor.text("hold").getString(),358,15,DIM);
         else if(mx>=368 && mx<472 && my>=10 && my<30)
             tip=ItemStack.of(held.getCompound("stack")).getHoverName();

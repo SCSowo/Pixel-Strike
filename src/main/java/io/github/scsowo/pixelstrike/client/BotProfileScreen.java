@@ -39,11 +39,14 @@ final class BotProfileScreen extends MenuPage {
         revision=n.getInt("profileRevision");
         feedback="saved".equals(n.getString("msg"))?40:0;
         n.remove("aiProfiles");
-        parent.refresh(n);
-        if(name!=null) select();
+        parent.update(n);
+        confirmDelete=false;
+        if(name!=null) {
+            if(feedback>0) select();
+            else update();
+        }
     }
     void poll(CompoundTag n) {
-        parent.refresh(n);
         if(revision!=n.getInt("profileRevision")) parent.request("aiProfiles","");
         else update();
     }
@@ -92,7 +95,8 @@ final class BotProfileScreen extends MenuPage {
     }
     @Override protected void init() {
         if(parent.width!=width || parent.height!=height) parent.resize(minecraft,width,height);
-        button(458,11,80,tr("spawn_back"),this::onClose);
+        parent.ai.init(this::addRenderableWidget,true);
+        button(478,9,60,tr("spawn_back"),this::onClose);
         button(12,51,82,Component.literal(ReviewStats.Team.A.label()),()->{first=true;select();});
         button(98,51,82,Component.literal(ReviewStats.Team.B.label()),()->{first=false;select();});
         String current=name==null?"":name.getValue();
@@ -121,7 +125,7 @@ final class BotProfileScreen extends MenuPage {
         });
         name.setResponder(value->{feedback=0;select();});
         setInitialFocus(name);
-        select();
+        update();
     }
     private void member(GuiGraphics g,int x,int y,int height,int row,String nick,int skill,int ink) {
         g.fill(x,y,x+168,y+height-2,0xff1f2a3e);
@@ -138,11 +142,11 @@ final class BotProfileScreen extends MenuPage {
     }
 
     @Override void renderPage(GuiGraphics g,int mx,int my,float partial) {
-        heading(g,getTitle());
-        if(feedback>0) g.drawString(font,tr("saved"),110,16,ACCENT,false);
-        g.drawString(font,tr("aiProfileName"),191,16,WHITE,false);
+        AdminTabs.heading(g,VanillaIcons.BOT,getTitle());
+        if(feedback>0) g.drawString(font,tr("saved"),387,15,ACCENT,false);
+        g.drawString(font,tr("aiProfileName"),191,39,MUTED,false);
         String count=entries.size()+" / "+BotProfiles.LIMIT;
-        g.drawString(font,count,359-font.width(count),16,MUTED,false);
+        g.drawString(font,count,359-font.width(count),39,MUTED,false);
         g.fill(191,51,359,71,0xff0c1220);
         g.renderItem(tag,195,53);
         g.fill(191,70,359,71,name.isFocused()?ACCENT:MUTED);

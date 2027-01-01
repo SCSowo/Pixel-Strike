@@ -14,7 +14,7 @@ import net.minecraft.world.item.Items;
 /** Resolve models, fonts and GUI sheets through the player's active resource packs. */
 enum VanillaIcons {
     HOME(Items.COMPASS), BATTLE(Items.IRON_SWORD), BOX(Items.CHEST), TROPHY(Items.WRITABLE_BOOK), MAP(Items.MAP),
-    RUN(Items.IRON_BOOTS), BOT(Items.CREEPER_HEAD), GUN(Items.CROSSBOW), FLAG(Items.WHITE_BANNER),
+    RUN(Items.IRON_BOOTS), BOT(Items.CREEPER_HEAD), NAME_TAG(Items.NAME_TAG), GUN(Items.CROSSBOW), FLAG(Items.WHITE_BANNER),
     PINK_FLAG(Items.PINK_BANNER), BLUE_FLAG(Items.LIGHT_BLUE_BANNER), EYE(Items.ENDER_EYE),
     TRASH(Items.BARRIER), MVP(Items.NETHER_STAR), KNIFE(Items.IRON_SWORD), SHIELD(Items.SHIELD),
     GEAR, SWAP, MORE, NEXT, DOWN, PLAY;

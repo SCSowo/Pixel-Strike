@@ -40,7 +40,7 @@ final class EquipmentAdminScreen extends MenuPage {
     EquipmentAdminScreen(ManagementScreen parent,CompoundTag n,InventoryAdminTabs inventory) {
         super(switch(n.getString("group")) {
             case "knives" -> RoomSettings.inventory();
-            case "botPool" -> GunEditor.text("botPool");
+            case "botPool" -> ArenaScreen.tr("aiProfiles");
             default -> RoomSettings.initial();
         });
         this.parent=parent;
@@ -82,6 +82,7 @@ final class EquipmentAdminScreen extends MenuPage {
     }
     private static Component knife(String key) {return Component.translatable("pixelstrike.knives."+key);}
     private boolean auto() {return automatic && !editingEmpty;}
+    int poolCode() {return code;}
     private void pool(int target) {
         if(target!=code) PersonalScreen.request(group,target,"");
     }
@@ -138,6 +139,7 @@ final class EquipmentAdminScreen extends MenuPage {
     @Override protected void init() {
         if(parent.width!=width || parent.height!=height) parent.resize(minecraft,width,height);
         button(478,10,60,ArenaScreen.tr("spawn_back"),this::onClose);
+        if(bots) parent.ai.init(this::addRenderableWidget,false);
         if(knives) {
             inventory.init(this::addRenderableWidget,parent,true);
             add=action(368,10,104,20,ItemStack.EMPTY,
@@ -318,12 +320,8 @@ final class EquipmentAdminScreen extends MenuPage {
         if(tip!=null) g.renderTooltip(font,tip,mx,my);
     }
     @Override void renderPage(GuiGraphics g,int mx,int my,float partial) {
-        RoomChrome.background(g);
-        g.fill(0,0,W,36,0xf0101122);
-        if(knives) inventory.heading(g);
-        else {
-            (bots?VanillaIcons.GUN:VanillaIcons.FLAG).draw(g,14,13,13,ACCENT);
-            g.drawString(font,title,35,15,WHITE,false);
+        AdminTabs.heading(g,knives?VanillaIcons.BOX:bots?VanillaIcons.BOT:VanillaIcons.FLAG,title);
+        if(!knives && !bots) {
             int divider=45+font.width(title);
             g.fill(divider,13,divider+1,25,LINE);
             g.drawString(font,text("gunCount","%s 款枪械",list.total()),divider+10,15,DIM,false);

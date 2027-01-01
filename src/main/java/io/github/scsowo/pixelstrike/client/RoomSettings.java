@@ -30,16 +30,12 @@ final class RoomSettings {
             if(room.n.getBoolean("gunAdmin")) admin.openEquipment("gunAdmin",0);
             else PersonalScreen.load("CT".equals(room.n.getString("team"))?30:0,"");
         });
-        row(room,y+58,GUN,GunEditor.text("botPool"),()->{
-            if(room.n.getBoolean("botBoard")) admin.openEquipment("botBoard",0);
-            else admin.openEquipment("botPool","CT".equals(room.n.getString("team"))?2:0);
-        }).active=room.n.getBoolean("botPools");
-        if(room.n.contains("profileRevision")) row(room,y+87,BOT,tr("aiProfiles"),()->{
-            admin.openingProfiles=true;
-            room.request("aiProfiles","");
-        });
+        int bottom=y+58;
+        if(BotAdminPage.entry(room.n)!=null) {
+            row(room,bottom,BOT,tr("aiProfiles"),admin.ai::open);
+            bottom+=29;
+        }
         if(room.n.getBoolean("gunAdmin")) {
-            int bottom=y+(room.n.contains("profileRevision")?116:87);
             row(room,bottom,FLAG,initial(),
                     ()->admin.openEquipment("startPool","CT".equals(room.n.getString("team"))?3:1));
         }
