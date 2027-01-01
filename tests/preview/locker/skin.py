@@ -47,19 +47,22 @@ def make(t):
    svg.append('</g>')
  def rev(a):return [s[::-1] for s in a.split()]
 
+ # Raised outer fur frames recessed inner ears on the base layer.
+ P.update(A='#fff9f5',B='#ffe5e1' if t else '#eef6ff',
+          C='#f47c92' if t else '#ee92a4')
  side='cdddcdcb deeeedcc efggfedd ddfefddc cddedccb bcddcbba bbcccbba aabbcbba'
- face='gfeedefg ghfeefhg ficddcif ciiiiiic bmmijmmb cqnkknqc cqokkoqc chjkkjhc'
- bangs='g......g gh..d.hg fh.fg.he ed..fe.d d..c.d.c c......b b......c .b....c.'
+ face='AAcddcAA BCAeeACB BCccccCB ciiiiiic bmmijmmb cqnkknqc cqokkoqc chjkkjhc'
+ bangs='.A....A. A.AeeA.A B.cedc.B .edfede. dc.ed.cd c......b b......c .b....c.'
  if t:
-  face='gfddddfg ghgddghg eicddcie ciicciic bmmijmmb cqnkknqc cqokkoqc chjkkjhc'
-  bangs='g......g gq..e.qg eh.fe.hf d.8geed. c.7d..ce b......d a......c .b....b.'
+  face='AAbccbAA BCAddACB BCbccbCB ciicciic bmmijmmb cqnkknqc cqokkoqc chjkkjhc'
+  bangs='.A....A. A.AddA.A B.bddb.B .d8geed. cb.7d.bc b......d a......c .b....b.'
   side='bccdcdcb cddedddc deefeedc cddeedcb bccddcba abcddcba abcccbab aabbcbba'
- ear='gg....gg ge....eg fe....ef ed....de ed....de fe....ef ge....eg gg....gg'
- headset='gfeeeefg fe....ge .c....d. ..d..7.c .c..r8.b .b...6.b ..bc...a ...a..b.'
- if t: headset='gfeeeefg ge....gf .d....8. ..e..8c. .dc..q.. .cb..r.b .ba....a ..a...b.'
+ ear='........ ........ ........ ........ ........ ........ .A....A. .A....A.'
+ headset='........ ......eA ......dB .....7.. .c..r8.b .b...6.b ..bc...a ...a..b.'
+ if t: headset='........ ......eA ......dB .....8.. .dc..q.. .cb..r.b .ba....a ..a...b.'
  box('head',[(0,0),(32,0)],(0,-12,0),(8,8,8),
  [side,face,rev(side),'bccdddcb cddeeedc deffgfed eddefedd cdcddcdc bcbcdccb abcbacbb aababbab','ccddcdcc cdeedddc deeffeed efggfefe deefedef cddeedee edcdedcd fedddedf','aabbbbaa abccccba abccdcba abbccbba abciicba bciijiib cijjjjic chjkkjhc'],
- [headset,bangs,rev(headset),'g......g eg....ge .e....d. ..d..e.. .c..dc.c .b..cb.b .a..b.a. ..a..a..',ear,None])
+ [headset,bangs,rev(headset),'........ .d....d. .c.dd.c. ..d..e.. .c..dc.c .b..cb.b .a..b.a. ..a..a..',ear,None])
  # Sailor collar and pleated hem / cropped sports jersey and shorts.
  edge='8 8 9 w v w v w x 2 3 2'
  body='89ijji98 89jkkj98 789kk987 w789987w vw7887wv uvw77wvu vuvvvvuv wvvuuvvw xwwvvwwx 12222221 23322332 32422423'
@@ -114,7 +117,7 @@ def render(v,a,pose=False):
   ox=oy=0
   if pose:
    if part=='head':
-    yaw=a*.7
+    yaw=a*.5
     oy=-8
     roll=.055*f
    if part.startswith(('arm','leg')):
@@ -124,6 +127,7 @@ def render(v,a,pose=False):
     oy=-7 if arm else 4
     roll=-sign*(.145 if arm else (.105 if v else .018))
     pitch=(.32 if f==sign else -.18) if arm else ((-.14 if f==sign else .14) if v else 0)
+  tilt=.075 if pose else .12
   poly=[];depth=0
   for x,y,z in points:
    y-=oy;x-=ox
@@ -131,10 +135,10 @@ def render(v,a,pose=False):
    x,y=x*cos(roll)-y*sin(roll)+ox,y*cos(roll)+x*sin(roll)+oy
    X=x*cos(yaw)-z*sin(yaw)
    Z=x*sin(yaw)+z*cos(yaw)
-   depth+=Z-.18*y
-   poly.append((round(480+scale*X),round(720+scale*(y+.18*Z))))
+   depth+=Z-tilt*y
+   poly.append((round(480+scale*X),round(720+scale*(y+tilt*Z))))
   (x,y),(u,w),_,(r,b)=poly
-  if ((u-x)*(b-y)-(w-y)*(r-x))*(1)<=0:continue
+  if not (layer and part=='head') and ((u-x)*(b-y)-(w-y)*(r-x))*(1)<=0:continue
   color=tuple(round(a*[.82,1,.86,.97,1,.7][face]) for a in ImageColor.getrgb(k))
   polys.append((depth,poly,color))
  for _,poly,color in sorted(polys):dr.polygon(poly,color)
@@ -162,10 +166,10 @@ page="""<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewpor
 const meshes=MESH,cv=document.querySelector('canvas'),ctx=cv.getContext('2d')
 let a=-.45,v=0,outer=true
 function draw(){
- const s=Math.sin(a),c=Math.cos(a),t=.18,all=[]
+ const s=Math.sin(a),c=Math.cos(a),t=.08,all=[]
  ctx.clearRect(0,0,900,1200)
- for(const [layer,f,k,pts] of meshes[v]){
- if((layer&&!outer)||[-s,c,s,-c,t,-1][f]<.00001)continue
+ for(const [layer,f,k,pts,part] of meshes[v]){
+ if((layer&&!outer)||(!(layer&&part=='head')&&[-s,c,s,-c,t,-1][f]<.00001))continue
  let depth=0
  const poly=pts.map(([x,y,z])=>{let Z=x*s+z*c;depth+=Z-y*t;return [450+33*(x*c-z*s),600+33*(y+t*Z)]})
  const color=k.slice(1).match(/../g).map(x=>Math.round(parseInt(x,16)*[.88,1,.91,.96,1,.8][f]))
