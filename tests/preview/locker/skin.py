@@ -67,8 +67,8 @@ def make(t):
  edge='8 8 9 w v w v w x 2 3 2'
  body='89ijji98 89jkkj98 789kk987 w789987w vw7887wv uvw77wvu vuvvvvuv wvvuuvvw wvvuvvvw 12222221 23322332 32422423'
  trim='98....89 .98..89. ..9889.. ...66... v.8778.v vw7..7wv vw7..7wv .wv..vw. v......v ...99... ........ .3....3.'
- back='78ijji87 78899887 78888887 78888887 78888887 78888887 67888876 wvvvvvvw wvvuvvvw 12222221 23322332 32422423'
- collar='.899998. .u....u. .u....u. .u....u. .u....u. .uuuuuu. 78888887 ........ ........ ........ ........ .3....3.'
+ back='78ijji87 78899887 78888887 w788887w vw7777wv uvwxxwvu vuvvvvuv wvvuuvvw wvvuvvvw 12222221 23322332 32422423'
+ collar='899..998 98899889 89.88.98 .89..98. ..8998.. ...88... ........ ........ ........ ........ ........ .3....3.'
  box('body',[(16,16),(16,32)],(0,-2,0),(8,12,4),
      [edge,body,edge,back,'8','2'],[None,trim,None,collar,None,None])
  for left in (0,1):
