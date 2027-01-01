@@ -68,11 +68,9 @@ def make(t):
  body='89ijji98 89jkkj98 789kk987 w789987w vw7887wv uvw77wvu vuvvvvuv wvvuuvvw wvvuvvvw 12222221 23322332 32422423'
  trim='98....89 .98..89. ..9889.. ...66... v.8778.v vw7..7wv vw7..7wv .wv..vw. v......v ...99... ........ .3....3.'
  back='78ijji87 78899887 78888887 78888887 78888887 78888887 67888876 wvvvvvvw wvvuvvvw 12222221 23322332 32422423'
- badge='.899998. .u....u. ..u..u.. ...66... ..6..6.. .6u66u6. .6u66u6. ..6..6.. ........ ........ ........ .3....3.'
- if t:
-  badge='.899998. ....r... ...6.... .676676. .uuuuuu. .utuutu. .676676. ........ ........ ........ ........ .3....3.'
+ collar='.899998. .u....u. .u....u. .u....u. .u....u. .uuuuuu. 78888887 ........ ........ ........ ........ .3....3.'
  box('body',[(16,16),(16,32)],(0,-2,0),(8,12,4),
-     [edge,body,edge,back,'8','2'],[None,trim,None,badge,None,None])
+     [edge,body,edge,back,'8','2'],[None,trim,None,collar,None,None])
  for left in (0,1):
   def flip(a):return rev(a) if left else a
   arm='ijj jkk wvv vuu wvv 899 ijj jkk kkk kkk kkk kkj'
