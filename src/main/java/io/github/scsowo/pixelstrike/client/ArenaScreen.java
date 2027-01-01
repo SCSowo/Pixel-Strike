@@ -47,14 +47,25 @@ public class ArenaScreen extends MenuPage {
             var current=mc.screen instanceof GunEditor editor?editor.parent:mc.screen;
             String group=n.getString("group");
             boolean managing=manager!=null && manager.page==RoomPage.ADMIN && manager.edit();
-            if("gunAdmin".equals(group)) {
-                if(!managing || !n.getBoolean("editGuns")) return;
-                if(current instanceof GunAdminScreen catalog) {
+            boolean knives="knives".equals(group);
+            boolean inventory=manager!=null && manager.n.getBoolean("gunAdmin");
+            // Legacy loadouts request their own knife data from inside PersonalScreen.
+            if(knives && !inventory && !(current instanceof PersonalScreen)) return;
+            if("gunAdmin".equals(group) || knives && inventory) {
+                if(!managing || !inventory || !n.getBoolean(knives?"editKnives":"editGuns")) return;
+                if(!knives && current instanceof GunAdminScreen catalog) {
                     catalog.accept(n);
                     if(mc.screen!=catalog) mc.setScreen(catalog);
-                } else if(current==manager && manager.openingGuns) {
-                    manager.openingGuns=false;
-                    mc.setScreen(new GunAdminScreen(manager,n));
+                } else if(knives && current instanceof EquipmentAdminScreen equipment) {
+                    equipment.accept(n);
+                } else if(current==mc.screen && group.equals(manager.openingEquipment)) {
+                    manager.openingEquipment="";
+                    if(!knives && current==manager)
+                        mc.setScreen(new GunAdminScreen(manager,n,new InventoryAdminTabs()));
+                    else if(knives && current instanceof GunAdminScreen catalog)
+                        mc.setScreen(new EquipmentAdminScreen(manager,n,catalog.inventory));
+                    else if(!knives && current instanceof EquipmentAdminScreen equipment && equipment.inventory!=null)
+                        mc.setScreen(new GunAdminScreen(manager,n,equipment.inventory));
                 }
                 return;
             }
@@ -69,14 +80,12 @@ public class ArenaScreen extends MenuPage {
                 return;
             }
             boolean bots="botPool".equals(group);
-            if(bots || (manager!=null && manager.n.getBoolean("gunAdmin")
-                    && ("knives".equals(group) || "startPool".equals(group)))) {
-                if(!managing || (bots && !manager.n.getBoolean("botPools"))
-                        || ("knives".equals(group) && !n.getBoolean("editKnives"))) return;
+            if(bots || inventory && "startPool".equals(group)) {
+                if(!managing || bots && !manager.n.getBoolean("botPools")) return;
                 if(current instanceof EquipmentAdminScreen equipment) equipment.accept(n);
                 else if(current==manager && group.equals(manager.openingEquipment)) {
                     manager.openingEquipment="";
-                    mc.setScreen(new EquipmentAdminScreen(manager,n));
+                    mc.setScreen(new EquipmentAdminScreen(manager,n,null));
                 }
                 return;
             }
@@ -146,6 +155,9 @@ public class ArenaScreen extends MenuPage {
             } else if(manager!=null && (mc.screen instanceof GunAdminScreen || mc.screen instanceof EquipmentAdminScreen
                     || mc.screen instanceof GunEditor editor && editor.parent instanceof GunAdminScreen)) {
                 manager.update(n);
+                if(!manager.edit() || manager.page!=RoomPage.ADMIN || (!n.getBoolean("gunAdmin")
+                        && !(mc.screen instanceof EquipmentAdminScreen equipment && equipment.inventory==null)))
+                    mc.setScreen(manager);
             } else if(mc.screen instanceof PersonalScreen child && child.parent instanceof ArenaScreen parent) {
                 if(playing || parent.n.getBoolean("op")!=n.getBoolean("op")) {
                     n.putString("msg","");

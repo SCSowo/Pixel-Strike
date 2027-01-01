@@ -22,7 +22,7 @@ final class ManagementScreen extends ArenaScreen {
     private EditBox name;
     private Button quick,save;
     SpawnPanel points;
-    boolean openingProfiles,openingGuns;
+    boolean openingProfiles;
     String openingEquipment="";
 
     ManagementScreen(CompoundTag data) {
@@ -91,13 +91,14 @@ final class ManagementScreen extends ArenaScreen {
     }
 
     void openEquipment(String group,int code) {
+        if(group.equals(openingEquipment)) return;
         openingEquipment=group;
         PersonalScreen.request(group,code,"");
     }
 
     @Override protected void init() {
         super.init();
-        openingProfiles=openingGuns=false;
+        openingProfiles=false;
         openingEquipment="";
         if(page==RoomPage.MAP && edit() && slot>0) mapControls();
         else name=null;

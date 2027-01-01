@@ -25,7 +25,8 @@ final class EquipmentAdminScreen extends MenuPage {
     final ManagementScreen parent;
     private final String group;
     private final boolean knives,bots;
-    private final EquipmentAdminList list=new EquipmentAdminList();
+    final InventoryAdminTabs inventory;
+    private final EquipmentAdminList list;
     private final Map<String,LockerIcon> icons=new HashMap<>();
     private final Button[] rows=new Button[ROWS];
     private int code;
@@ -36,13 +37,15 @@ final class EquipmentAdminScreen extends MenuPage {
     private EditBox search;
     private Component tip;
 
-    EquipmentAdminScreen(ManagementScreen parent,CompoundTag n) {
+    EquipmentAdminScreen(ManagementScreen parent,CompoundTag n,InventoryAdminTabs inventory) {
         super(switch(n.getString("group")) {
-            case "knives" -> RoomSettings.knives();
+            case "knives" -> RoomSettings.inventory();
             case "botPool" -> GunEditor.text("botPool");
             default -> RoomSettings.initial();
         });
         this.parent=parent;
+        this.inventory=inventory;
+        list=inventory==null?new EquipmentAdminList():inventory.knives;
         group=n.getString("group");
         knives="knives".equals(group);
         bots="botPool".equals(group);
@@ -103,6 +106,7 @@ final class EquipmentAdminScreen extends MenuPage {
         else PersonalScreen.request(e.allowed()?"startBlock":"startAllow",code,e.key());
     }
     private void confirm(boolean value) {
+        if(value) parent.openingEquipment="";
         confirming=value;
         update();
     }
@@ -135,8 +139,10 @@ final class EquipmentAdminScreen extends MenuPage {
         if(parent.width!=width || parent.height!=height) parent.resize(minecraft,width,height);
         button(478,10,60,ArenaScreen.tr("spawn_back"),this::onClose);
         if(knives) {
+            inventory.init(this::addRenderableWidget,parent,true);
             add=action(368,10,104,20,ItemStack.EMPTY,
                     Component.literal("+ ").append(knife("add")),ACCENT,()->{
+                parent.openingEquipment="";
                 adding=held.key();
                 update();
                 PersonalScreen.knife("knifeAdd",0,adding);
@@ -314,12 +320,14 @@ final class EquipmentAdminScreen extends MenuPage {
     @Override void renderPage(GuiGraphics g,int mx,int my,float partial) {
         RoomChrome.background(g);
         g.fill(0,0,W,36,0xf0101122);
-        (knives?VanillaIcons.KNIFE:bots?VanillaIcons.GUN:VanillaIcons.FLAG).draw(g,14,13,13,ACCENT);
-        g.drawString(font,title,35,15,WHITE,false);
-        int divider=45+font.width(title);
-        g.fill(divider,13,divider+1,25,LINE);
-        var count=knives?text("knifeCount","%s 款刀具",list.total()):text("gunCount","%s 款枪械",list.total());
-        g.drawString(font,count,divider+10,15,DIM,false);
+        if(knives) inventory.heading(g);
+        else {
+            (bots?VanillaIcons.GUN:VanillaIcons.FLAG).draw(g,14,13,13,ACCENT);
+            g.drawString(font,title,35,15,WHITE,false);
+            int divider=45+font.width(title);
+            g.fill(divider,13,divider+1,25,LINE);
+            g.drawString(font,text("gunCount","%s 款枪械",list.total()),divider+10,15,DIM,false);
+        }
         g.fill(LEFT,42,PANEL,297,0xf01a1b30);
         g.fill(LEFT,42,PANEL,44,knives?ACCENT:code<2?T:CT);
         if(knives) knives(g,mx,my);

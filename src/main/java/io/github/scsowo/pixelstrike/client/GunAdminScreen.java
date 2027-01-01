@@ -18,7 +18,8 @@ import static io.github.scsowo.pixelstrike.client.UiStyle.*;
 final class GunAdminScreen extends MenuPage {
     private static final int LEFT=12,RIGHT=W-12,TOP=88,STEP=23,BOTTOM=TOP+GunAdminList.ROWS*STEP;
     private static final int INK=0xff171627,DIM=0xffb1b0ca,LINE=0xff393951,MINT=0xff88e3c6;
-    private final GunAdminList list=new GunAdminList();
+    final InventoryAdminTabs inventory;
+    private final GunAdminList list;
     private final Map<String,LockerIcon> icons=new HashMap<>();
     private final Button[] rows=new Button[GunAdminList.ROWS];
     final ManagementScreen parent;
@@ -29,9 +30,11 @@ final class GunAdminScreen extends MenuPage {
     private Button add,prev,next,reset,clear;
     private Component tip;
 
-    GunAdminScreen(ManagementScreen parent,CompoundTag n) {
-        super(text("inventoryAdmin","库存管理"));
+    GunAdminScreen(ManagementScreen parent,CompoundTag n,InventoryAdminTabs inventory) {
+        super(RoomSettings.inventory());
         this.parent=parent;
+        this.inventory=inventory;
+        list=inventory.guns;
         accept(n);
     }
 
@@ -42,7 +45,6 @@ final class GunAdminScreen extends MenuPage {
         var guns=new ArrayList<GunAdminList.Gun>();
         for(var value:n.getList("items",Tag.TAG_COMPOUND)) guns.add(GunAdminList.Gun.from((CompoundTag)value));
         list.accept(guns,focus);
-        parent.n.putInt("gunCount",list.total());
         if(search!=null) {
             if(!search.getValue().equals(list.query())) search.setValue(list.query());
             update();
@@ -57,6 +59,7 @@ final class GunAdminScreen extends MenuPage {
     }
 
     private void edit(CompoundTag entry,boolean adding) {
+        parent.openingEquipment="";
         minecraft.setScreen(new GunEditor(this,entry,ArenaPackets.GUN_ADMIN_CODE,adding));
     }
     private void update() {
@@ -82,6 +85,7 @@ final class GunAdminScreen extends MenuPage {
 
     @Override protected void init() {
         if(parent.width!=width || parent.height!=height) parent.resize(minecraft,width,height);
+        inventory.init(this::addRenderableWidget,parent,false);
         add=addRenderableWidget(new Button(368,10,104,20,Component.literal("+ ").append(GunEditor.text("add")),
                 b->edit(held,true),s->s.get()) {
             @Override protected void renderWidget(GuiGraphics g,int mx,int my,float partial) {
@@ -213,11 +217,7 @@ final class GunAdminScreen extends MenuPage {
     @Override void renderPage(GuiGraphics g,int mx,int my,float partial) {
         RoomChrome.background(g);
         g.fill(0,0,W,36,0xf0101122);
-        VanillaIcons.BOX.draw(g,14,13,13,ACCENT);
-        g.drawString(font,title,35,15,WHITE,false);
-        int divider=45+font.width(title);
-        g.fill(divider,13,divider+1,25,LINE);
-        g.drawString(font,text("gunCount","%s 款枪械",list.total()),divider+10,15,DIM,false);
+        inventory.heading(g);
         if(!add.active) number(g,GunEditor.text("hold").getString(),358,15,DIM);
         else if(mx>=368 && mx<472 && my>=10 && my<30)
             tip=ItemStack.of(held.getCompound("stack")).getHoverName();

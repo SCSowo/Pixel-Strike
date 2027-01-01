@@ -42,7 +42,7 @@ final class BotBoardScreen extends MenuPage {
         this.parent=parent;
         accept(n);
     }
-    static Component selectAll() {return RoomChrome.text("botSelectAll","全选");}
+    private static Component selectAll() {return RoomChrome.text("botSelectAll","全选");}
 
     void accept(CompoundTag n) {
         all=n.getBoolean("all");
@@ -54,9 +54,6 @@ final class BotBoardScreen extends MenuPage {
                     row.getBoolean("ctSelected"),row.getBoolean("tSelected")));
         }
         list.accept(guns);
-        parent.n.putBoolean("botAll",all);
-        parent.n.putInt("botCT",list.columns.get(1).total());
-        parent.n.putInt("botT",list.columns.get(3).total());
         if(search!=null) update();
     }
 
