@@ -6,14 +6,14 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.network.chat.Component;
 
-/** Compact card above the hands, or below the crosshair in third person. */
+/** Planting and defusing share one anchor below the crosshair. */
 final class DefusePanel {
     private static final int CT=0xff9cddff,TRACK=0xff505c6b;
     private DefusePanel() {}
 
     private static final PanelMotion motion=new PanelMotion();
     private static int duration,remaining;
-    private static boolean planting,firstPerson;
+    private static boolean planting;
 
     static void reset() { motion.reset(); }
 
@@ -22,7 +22,6 @@ final class DefusePanel {
         float open=motion.sample(net.minecraft.Util.getMillis(),active);
         if (active) {
             planting=plant;
-            firstPerson=ObjectiveHands.firstPerson();
             duration=activeDuration;
             remaining=ms;
         } else if (success) remaining=0;
@@ -32,14 +31,13 @@ final class DefusePanel {
         var label=Component.translatable(planting?"pixelstrike.hint.plant":duration==HoldClock.KIT_DURATION
                 ? "pixelstrike.ui.defusing" : "pixelstrike.ui.defusing_no_kit");
         int width=Math.max(216,font.width(label)+80);
-        float top=Math.max(45,ShopScreen.headerHeight()*BoardLayout.playerScale(g.guiWidth(),g.guiHeight())+5);
-        float room=g.guiHeight()/2f-(firstPerson?top+10:58);
+        float room=g.guiHeight()/2f-58;
         float scale=Math.min(1f,Math.min((g.guiWidth()-12f)/width,room/52f));
         scale=Math.max(0.45f,scale);
         var pose=g.pose();
         pose.pushPose();
         float x=(g.guiWidth()-width*scale)/2f;
-        float y=firstPerson?Math.max(top,g.guiHeight()*.24f-26*scale):g.guiHeight()/2f+12;
+        float y=g.guiHeight()/2f+12;
         // Reveal upward from the bottom edge, reversing smoothly on a quick re-press.
         g.enableScissor((int)x,(int)(y+52*scale*(1-open)),
                 (int)Math.ceil(x+width*scale),(int)Math.ceil(y+52*scale));
@@ -54,8 +52,6 @@ final class DefusePanel {
         float progress=Math.max(0,Math.min(1,1-remaining/(duration*50f)));
         ring(g,cx,cy,1,TRACK);
         ring(g,cx,cy,progress,accent);
-        g.fill(69,25,width-22,27,TRACK);
-        HudBar.fill(g::fill,69,25,width-91,2,progress,accent);
         g.flush();
         RoundBanner.icon(g,cx,cy,!planting && duration==HoldClock.KIT_DURATION,1.45f);
         g.drawString(font,label,69,9,0xfff6f9ff,false);
