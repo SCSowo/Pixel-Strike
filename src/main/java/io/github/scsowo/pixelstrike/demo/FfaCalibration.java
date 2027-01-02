@@ -14,7 +14,7 @@ final class FfaCalibration {
     record Band(float until,float damage) {}
     private final String type;
     private final int rpm,pellets,damageIntervalMs;
-    private final float headMultiplier;
+    private final float rawHeadMultiplier,headMultiplier;
     private final List<Band> curve;
 
     FfaCalibration(String type,int rpm,int pellets,float headMultiplier,List<Band> curve) {
@@ -34,6 +34,7 @@ final class FfaCalibration {
         this.rpm=rpm;
         this.damageIntervalMs=damageInterval(baseRpm,rpm);
         this.pellets=pellets;
+        this.rawHeadMultiplier=headMultiplier;
         this.headMultiplier=Math.min(2,Math.max(1,headMultiplier));
         this.curve=List.copyOf(curve);
     }
@@ -52,7 +53,7 @@ final class FfaCalibration {
     int pellets() {return pellets;}
     boolean sameProfile(FfaCalibration other) {
         return type.equals(other.type) && rpm==other.rpm && pellets==other.pellets
-                && damageIntervalMs==other.damageIntervalMs && headMultiplier==other.headMultiplier
+                && damageIntervalMs==other.damageIntervalMs && rawHeadMultiplier==other.rawHeadMultiplier
                 && curve.equals(other.curve);
     }
 
@@ -60,6 +61,9 @@ final class FfaCalibration {
         if(distance>=0) for(var band:curve) if(distance<band.until) return band.damage;
         return 0;
     }
+
+    // The comparison includes overkill. Only guard against overflow from extreme pack values.
+    float rawHead(double distance) {return Math.min(Float.MAX_VALUE,raw(distance)*rawHeadMultiplier);}
 
     // First shot at t=0. Interpolate the desired time to kill between the preview distances.
     private record Timing(int near,int mid,int far) {

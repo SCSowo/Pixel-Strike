@@ -70,7 +70,7 @@ F6 和 `/psmenu` 共用房间，客户端根据 `Menu.op` 和 `active` 显示管
 
 入座且未锁定时，个人快照带 `ffaKit=true` 和 `ffaEquipped`。客户端发送 `Request("ffaKit",房间号,"preview:页面标识")`，用相同标识的 `equip` 或 `clear` 确认或恢复轮换。服务端按房间和玩家隔离预览，确认时重读主手。仅向本人回传 `msg=ffaKit`，包含页面标识、校验后的模板、射速、弹丸数和 10、25、45 格的原身体、修正身体与爆头值。客户端不上传物品或伤害数据。
 
-固定配装与手持预览不同时，`selectedStats` 与 `selected` 配套，沿用预览数据结构。查看两套配装只切换本地展示。
+固定配装与手持预览不同时，`selectedStats` 与 `selected` 配套，沿用预览数据结构。查看两套配装只切换本地展示。两个位置都可附带 `capacity`（含扩容的满装容量）以及 `rawHead10`、`rawHead25`、`rawHead45`（按枪包原始倍率计算的爆头伤害，可能超过 100）。旧服缺少这些字段时省略容量和爆头增减对比，保留实战值。
 
 FFA 记分板附加数据中，`ffaShield`、`ffaShieldTotal` 表示本人剩余和总保护刻数，`ffaShields` 按其他玩家或 AI 的 UUID 记录剩余保护刻数。换枪前 100 刻向参与轮换者发送 `ffaNext` 和 `ffaRotate`，分别表示下一把枪的标识和剩余刻数。客户端按收到记分板后的游戏刻数更新显示。
 

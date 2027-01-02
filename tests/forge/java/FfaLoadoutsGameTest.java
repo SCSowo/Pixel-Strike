@@ -6,6 +6,7 @@ import java.util.UUID;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.fml.ModList;
@@ -97,7 +98,7 @@ public final class FfaLoadoutsGameTest {
             var preview=room.request(player,"preview","first");
             var shown=ItemStack.of(preview.getCompound("gun"));
             h.assertTrue("first".equals(preview.getString("token")) && !preview.getBoolean("equipped")
-                    && GunBuild.capacity(shown)==40 && !shown.getTag().contains("private")
+                    && preview.getInt("capacity")==40 && GunBuild.capacity(shown)==40 && !shown.getTag().contains("private")
                     && shown.getTag().getInt("DummyAmmo")!=777,"invalid preview or leaked private NBT");
             h.assertTrue(preview.getInt("rpm")>0 && preview.getInt("pellets")==1
                     && preview.getFloat("raw10")>0 && preview.getFloat("body25")>0
@@ -124,7 +125,8 @@ public final class FfaLoadoutsGameTest {
             h.assertTrue(swapped.getBoolean("changed") && !swapped.getBoolean("equipped")
                     && GunBuild.capacity(ItemStack.of(swapped.getCompound("selected")))==40,"attachment switch replaced kit");
             var saved=swapped.getCompound("selectedStats");
-            h.assertTrue(saved.getInt("rpm")==selected.getInt("rpm") && saved.getInt("pellets")==1
+            h.assertTrue(saved.getInt("capacity")==40 && swapped.getInt("capacity")==30
+                    && saved.getInt("rpm")==selected.getInt("rpm") && saved.getInt("pellets")==1
                     && saved.getFloat("body10")==selected.getFloat("body10")
                     && saved.getFloat("head45")==selected.getFloat("head45")
                     && GunBuild.capacity(ItemStack.of(swapped.getCompound("gun")))==30,
@@ -142,6 +144,12 @@ public final class FfaLoadoutsGameTest {
             h.assertTrue(kits.keySet().equals(Set.of(id)) && room.request(player,"clear","new")==null,
                     "snapshot did not expire preview tokens");
             var kit=kits.get(id);
+            for(int d:new int[]{10,25,45}) {
+                float rawHead=kit.stats().rawHead(d);
+                h.assertTrue(preview.contains("rawHead"+d,Tag.TAG_FLOAT) && saved.contains("rawHead"+d,Tag.TAG_FLOAT)
+                        && preview.getFloat("rawHead"+d)==rawHead && saved.getFloat("rawHead"+d)==rawHead
+                        && saved.getFloat("head"+d)==kit.stats().head(d),"missing head damage comparison at "+d);
+            }
             var issued=kit.issue();
             h.assertTrue(Shop.issued(issued) && MatchSupply.tracked(issued) && MatchSupply.capacity(issued)==39
                     && build.equals(GunBuild.capture(issued))

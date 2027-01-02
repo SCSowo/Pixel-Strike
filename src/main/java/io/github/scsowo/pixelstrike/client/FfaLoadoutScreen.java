@@ -1,6 +1,6 @@
 package io.github.scsowo.pixelstrike.client;
 
-import java.util.Locale;
+import java.util.function.BooleanSupplier;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.nbt.CompoundTag;
@@ -17,8 +17,12 @@ final class FfaLoadoutScreen extends MenuPage {
     private CompoundTag data;
     private GunPreview model;
     private ItemStack shown=ItemStack.EMPTY,selected=ItemStack.EMPTY;
-    private Button use,clear,details,compare;
-    private boolean expanded,pending,showSelected;
+    private static final int[] RANGES={10,25,45};
+    private final Button[] ranges=new Button[RANGES.length];
+    private FfaGunChart chart;
+    private Button use,clear,held,saved;
+    private boolean pending,showSelected;
+    private int distance=10;
     private int age;
 
     FfaLoadoutScreen(ArenaScreen parent) {
@@ -28,12 +32,29 @@ final class FfaLoadoutScreen extends MenuPage {
     }
     @Override protected void init() {
         button(458,11,80,ArenaScreen.tr("spawn_back"),this::onClose);
-        compare=button(12,270,274,Component.empty(),()->view(!showSelected));
-        clear=button(298,270,100,text("ffaRotate","恢复轮换"),()->request("clear"));
-        use=action(406,270,132,20,ItemStack.EMPTY,text("ffaEquip","使用手持枪"),ACCENT,()->request("equip"));
-        details=button(327,219,199,text("ffaDetails","查看距离明细"),()->{expanded=!expanded;refresh();});
+        held=tab(12,270,120,20,text("ffaShowHeld","手持预览"),()->!showSelected,()->view(false));
+        saved=tab(135,270,120,20,text("ffaSelected","当前出战配装"),()->showSelected,()->view(true));
+        clear=button(263,270,112,text("ffaRotate","恢复轮换"),()->request("clear"));
+        use=action(383,270,155,20,ItemStack.EMPTY,text("ffaEquip","使用手持枪"),ACCENT,()->request("equip"));
+        for(int i=0;i<RANGES.length;i++) {
+            int d=RANGES[i];
+            ranges[i]=tab(406+i*42,49,41,17,text("ffaRange","%s 格",d),()->distance==d,()->{
+                distance=d;
+                chart.range(d);
+            });
+        }
         if(data==null && !pending) request("preview");
         else refresh();
+    }
+    private Button tab(int x,int y,int w,int h,Component name,BooleanSupplier selected,Runnable click) {
+        return addRenderableWidget(new Button(x,y,w,h,name,b->{if(!selected.getAsBoolean()) click.run();},s->s.get()) {
+            @Override protected void renderWidget(GuiGraphics g,int mx,int my,float partial) {
+                boolean current=selected.getAsBoolean(),over=active && isHoveredOrFocused();
+                g.fill(x,y,x+w,y+h,current?SELECTED:over?0xff303d53:0xff1c283a);
+                if(current) g.fill(x,y+h-2,x+w,y+h,ACCENT);
+                g.drawCenteredString(font,MapScreen.shorten(font,name.getString(),w-4),x+w/2,y+h/2-4,current || over?WHITE:MUTED);
+            }
+        });
     }
     private void request(String action) {
         pending=true;
@@ -42,18 +63,13 @@ final class FfaLoadoutScreen extends MenuPage {
     }
     private void refresh() {
         boolean equipped=showSelected || data!=null && data.getBoolean("equipped");
-        compare.visible=!selected.isEmpty() && data.contains("selectedStats");
-        compare.active=compare.visible && !pending;
-        if(compare.visible) {
-            var label=showSelected?text("ffaShowHeld","返回手持预览"):
-                    text("ffaShowSelected","查看已装备  %s",selected.getHoverName());
-            compare.setMessage(Component.literal(MapScreen.shorten(font,label.getString(),252)));
-        }
+        held.visible=saved.visible=!selected.isEmpty() && data.contains("selectedStats");
+        held.active=saved.active=!pending;
+        for(Button range:ranges) range.visible=chart!=null;
+        clear.visible=!selected.isEmpty();
         clear.active=!pending && !selected.isEmpty();
         use.active=!pending && model!=null && !equipped;
         use.setMessage(equipped?text("ffaUsing","已使用"):text("ffaEquip","使用手持枪"));
-        details.visible=model!=null;
-        details.setMessage(expanded?text("ffaSummary","返回概览"):text("ffaDetails","查看距离明细"));
     }
     void accept(CompoundTag n) {
         if(room!=n.getInt("roomId") || !token.equals(n.getString("token"))) return;
@@ -68,8 +84,9 @@ final class FfaLoadoutScreen extends MenuPage {
         var item=saved?selected:data.contains("gun")?ItemStack.of(data.getCompound("gun")):ItemStack.EMPTY;
         if(!ItemStack.matches(item,shown)) {
             shown=item;
-            model=item.isEmpty()?null:new GunPreview(item,13,76,293,146);
+            model=item.isEmpty()?null:new GunPreview(item,13,73,241,188);
         }
+        chart=model==null?null:new FfaGunChart(item,saved?data.getCompound("selectedStats"):data,distance);
         refresh();
     }
     void poll(CompoundTag n) {
@@ -92,6 +109,8 @@ final class FfaLoadoutScreen extends MenuPage {
         return super.mouseReleased(x,y,button);
     }
     @Override public boolean mouseScrolled(double x,double y,double amount) {
+        if(chart!=null && localX(x)>=FfaGunChart.LEFT && localX(x)<FfaGunChart.RIGHT
+                && localY(y)>=FfaGunChart.TOP && localY(y)<FfaGunChart.BOTTOM) return chart.scroll(amount);
         if(model==null || !model.inside(localX(x),localY(y))) return false;
         model.zoom(amount,localX(x),localY(y));
         return true;
@@ -99,70 +118,21 @@ final class FfaLoadoutScreen extends MenuPage {
 
     @Override void renderPage(GuiGraphics g,int mx,int my,float partial) {
         heading(g,title);
-        if(!compare.visible) {
-            var status=selected.isEmpty()?text("ffaRandom","本局轮换"):text("ffaFixed","固定用枪  %s",selected.getHoverName());
-            g.drawString(font,MapScreen.shorten(font,status.getString(),273),14,276,selected.isEmpty()?MUTED:CT,false);
-        }
+        if(use.active && data.getBoolean("changed"))
+            g.drawString(font,text("ffaChanged","手持配装已变更，请重新确认"),124,16,WARNING,false);
+        if(data!=null && selected.isEmpty())
+            g.drawString(font,text("ffaRandom","本局轮换"),14,276,MUTED,false);
         if(model==null) {
             var message=data==null?text("ffaLoading","正在读取主手…"):data.getBoolean("noGun")?
                     text("ffaEmpty","主手拿好配装后的 TaCZ 枪械，再打开此页"):
                     text("ffaInvalid","这套配装不可用，或暂时无法计算伤害");
             g.drawCenteredString(font,message,W/2,142,WHITE);
         } else {
-            g.fillGradient(12,52,307,251,0xff273348,0xff182130);
-            g.drawCenteredString(font,MapScreen.shorten(font,shown.getHoverName().getString(),270),159,63,WHITE);
+            g.fillGradient(12,48,255,262,0xff273348,0xff182130);
+            g.drawCenteredString(font,MapScreen.shorten(font,shown.getHoverName().getString(),227),133,58,WHITE);
             model.draw(g);
-            var profile=showSelected?data.getCompound("selectedStats"):data;
-            boolean volley=profile.getInt("pellets")>1;
-            String mode=shown.hasTag()?shown.getTag().getString("GunFireMode"):"";
-            String selector=mode.isEmpty()?"":Component.translatableWithFallback(
-                    "gui.tacz.gun_refit.property_diagrams."+mode.toLowerCase(Locale.ROOT),mode).getString()+"   ·   ";
-            String stats=selector+profile.getInt("rpm")+" RPM"+(volley?"   ·   "+text("ffaVolley","%s 弹丸全中",profile.getInt("pellets")).getString():"");
-            g.drawCenteredString(font,MapScreen.shorten(font,stats,274),159,230,MUTED);
-            g.fill(315,52,538,251,0xff161f30);
-            g.fill(315,52,538,54,ACCENT);
-            if(expanded) table(g,profile);
-            else summary(g,profile);
-            if(showSelected) g.drawString(font,text("ffaSelected","当前出战配装"),124,16,CT,false);
-            else if(data.getBoolean("changed")) g.drawString(font,text("ffaChanged","手持配装已变更，请重新确认"),124,16,WARNING,false);
-            else if(!selected.isEmpty() && !data.getBoolean("equipped"))
-                g.drawString(font,text("ffaPreviewOnly","手持预览 · 未应用"),124,16,WARNING,false);
+            chart.draw(g,font);
         }
         super.renderPage(g,mx,my,partial);
-    }
-    private String number(float n) {
-        return n>=10000?String.format(Locale.ROOT,"%.2g",n):String.format(Locale.ROOT,"%.1f",n);
-    }
-    private void summary(GuiGraphics g,CompoundTag profile) {
-        float raw=profile.getFloat("raw10"),body=profile.getFloat("body10");
-        g.drawCenteredString(font,text("ffaBody10","10 格 · 单发身体伤害"),427,70,WHITE);
-        g.drawCenteredString(font,text("ffaBase","原伤害"),372,98,MUTED);
-        g.drawCenteredString(font,text("ffaFinal","FFA 实战"),481,98,CT);
-        g.pose().pushPose();
-        g.pose().scale(1.5f,1.5f,1);
-        g.drawCenteredString(font,number(raw),248,77,WHITE);
-        g.drawCenteredString(font,"→",284,77,MUTED);
-        g.drawCenteredString(font,number(body),321,77,CT);
-        g.pose().popPose();
-        var change=number((float)(Math.abs((double)body-raw)*100/raw))+"%";
-        var label=raw==body?text("ffaSame","未修正"):raw>body?
-                text("ffaDown","下调 %s",change):text("ffaUp","上调 %s",change);
-        g.drawCenteredString(font,label,427,144,raw==body?MUTED:raw>body?T:0xff84efc1);
-        g.fill(331,169,522,170,0xff32415a);
-        g.drawCenteredString(font,text("ffaHits","100 血无甲 · %s 发击倒",(int)Math.ceil(100/body)),427,187,WHITE);
-    }
-    private void table(GuiGraphics g,CompoundTag profile) {
-        g.drawCenteredString(font,text("ffaReport","距离明细 · 100 血无甲"),427,70,WHITE);
-        var columns=new Component[]{text("ffaDistance","距离"),text("ffaRaw","原身体"),text("ffaBody","身体"),text("ffaHead","爆头")};
-        for(int i=0;i<4;i++) g.drawCenteredString(font,columns[i],348+52*i,97,i<2?MUTED:CT);
-        int y=121;
-        for(int d:new int[]{10,25,45}) {
-            g.fill(328,y-8,525,y-7,0xff32415a);
-            g.drawCenteredString(font,text("ffaRange","%s 格",d),348,y,WHITE);
-            g.drawCenteredString(font,number(profile.getFloat("raw"+d)),400,y,MUTED);
-            g.drawCenteredString(font,number(profile.getFloat("body"+d)),452,y,CT);
-            g.drawCenteredString(font,number(profile.getFloat("head"+d)),504,y,CT);
-            y+=32;
-        }
     }
 }
