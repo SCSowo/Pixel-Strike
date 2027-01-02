@@ -20,7 +20,7 @@ enum DefusalMode implements RoomMode {
         long defenders=seats.size()-attackers;
         return attackers>0 && defenders>0 && attackers<=preset.t() && defenders<=preset.ct();
     }
-    public boolean acceptsMap(CompoundTag map) {return Arena.ready(map);}
+    public boolean acceptsMap(CompoundTag map) {return Arena.allowsDefusal(map);}
     public boolean apply(Preset preset) {
         if(!RoundDemo.limits(preset.t(),preset.ct())) return false;
         RoundDemo.selectMode("casual".equals(preset.id()));

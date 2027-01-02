@@ -97,6 +97,7 @@ final class RoomLobby {
     private CompoundTag selected() {
         var rows=maps();
         int active=room.n.getInt("matchMap");
+        if(active==0 && room.n.getBoolean("roomActions")) return null;
         for(int i=0;i<rows.size();i++) if(rows.getCompound(i).getInt("slot")==(active>0?active:room.slot)) return rows.getCompound(i);
         return null;
     }
@@ -128,7 +129,7 @@ final class RoomLobby {
         RoomChrome.draw(g,mouseX,mouseY,RoomPage.Tab.BATTLE,room);
         team(g,0,LEFT);
         team(g,1,RIGHT);
-        versus(g,199,134);
+        if(RoomPage.defusal(n)) versus(g,199,134);
         viewers(g);
         matchCard(g);
         footer(g,active);
@@ -151,11 +152,13 @@ final class RoomLobby {
     private boolean naming() {return room.edit() && room.n.contains("lineups",Tag.TAG_LIST);}
     private void team(GuiGraphics g,int column,int x) {
         int side=side(column),cap=room.limit(side),start=offset[side],ink=side==0?0xffffb6d1:0xffb4dcff;
+        boolean ffa=!RoomPage.defusal(room.n);
+        if(ffa) ink=ACCENT;
         var font=mc.font;
         g.fill(x,TOP,x+WIDTH,TOP+155,0xff41425c);
         g.fillGradient(x+1,TOP+1,x+WIDTH-1,TOP+154,0xff212236,0xff161827);
         g.fill(x,TOP,x+WIDTH,TOP+1,ink);
-        g.fill(x+1,TOP+1,x+WIDTH-1,TOP+20,side==0?0xff393244:0xff30374a);
+        g.fill(x+1,TOP+1,x+WIDTH-1,TOP+20,ffa?0xff332f49:side==0?0xff393244:0xff30374a);
         boolean pool=false;
         for(int row=0;row<cap;row++) {
             int i=MatchSeats.index(side,row);
@@ -167,8 +170,8 @@ final class RoomLobby {
             }
             if(row>=start && row<start+VISIBLE) seat(g,x,TOP+20+(row-start)*ROW,i);
         }
-        (side==0?PINK_FLAG:BLUE_FLAG).draw(g,x+2,TOP+2,16,ink);
-        g.drawString(font,column==0?"Team A":"Team B",x+20,TOP+6,ink,false);
+        if(!ffa) (side==0?PINK_FLAG:BLUE_FLAG).draw(g,x+2,TOP+2,16,ink);
+        g.drawString(font,ffa?"FFA  "+(side*10+1)+"–"+(side*10+cap):column==0?"Team A":"Team B",x+20,TOP+6,ink,false);
         String total=room.n.getInt(side==0?"nt":"nc")+" / "+cap;
         g.drawString(font,total,x+WIDTH-6-font.width(total),TOP+6,WHITE,false);
         if(start>0) {
@@ -284,15 +287,17 @@ final class RoomLobby {
     private void matchCard(GuiGraphics g) {
         var n=room.n;
         int x=370,y=75;
-        boolean open=n.contains("maps",Tag.TAG_LIST) && (room.edit() || !maps().isEmpty());
+        boolean open=n.contains("maps",Tag.TAG_LIST) && (room.edit() || n.getBoolean("roomOwner") || !maps().isEmpty());
         boolean over=open && hot(x,y,106,164,()->mc.setScreen(new MapScreen(room.n,room)));
         g.fill(x,y,x+106,y+164,over?0xff222238:0xff151627);
         g.fill(x,y,x+1,y+164,LILAC);
         boolean casual=n.contains("casual")?n.getBoolean("casual"):room.casual();
         var labels=new Component[]{text("mode","对局模式"),tr("capacity"),tr("maps")};
         boolean ffa="ffa".equals(n.getString("preset"));
+        String map=n.getBoolean("roomActions") && n.getInt("matchMap")==0
+                ?text("noSelection","待选图").getString():mapName(n);
         var values=new String[]{tr(ffa?"ffa":casual?"casual":"competitive").getString(),
-                ffa?Integer.toString(room.limit(0)+room.limit(1)):room.limit(0)+" v "+room.limit(1),mapName(n)};
+                ffa?Integer.toString(room.limit(0)+room.limit(1)):room.limit(0)+" v "+room.limit(1),map};
         for(int j=0;j<3;j++) {
             int top=y+9+j*34;
             g.drawString(mc.font,labels[j],x+9,top,DIM,false);
@@ -317,10 +322,10 @@ final class RoomLobby {
         }
         boolean seated=n.contains("seat");
         boolean host=n.getBoolean("canStart");
-        if(room.edit() && n.getInt("nt")+n.getInt("nc")==0) {
+        if(RoomPage.defusal(n) && room.edit() && n.getInt("nt")+n.getInt("nc")==0) {
             control(g,205,140,tr("practice"),ACCENT,()->room.request("practice",""));
         } else if(seated || host) {
-            boolean kit=seated && n.getBoolean("ffaKit");
+            boolean kit=seated && !RoomPage.defusal(n) && n.getBoolean("ffaKit");
             int x=275-((seated?1:0)+(host?1:0)+(kit?1:0))*79+9;
             if(kit) {
                 var label=text("ffaKit","FFA 配枪").copy();

@@ -78,7 +78,9 @@ final class MapAdminScreen extends MenuPage {
         };
     }
     private Component status(Entry e) {
-        return e.map()!=null && e.map().getBoolean("ffaOnly")?text("ffaOnly","仅 FFA"):label(e.kind());
+        if(e.map()!=null && e.map().getBoolean("defusalOnly")) return Component.literal("CS");
+        if(e.map()!=null && e.map().getBoolean("ffaOnly")) return text("ffaOnly","仅 FFA");
+        return e.map()!=null?Component.literal("CS / FFA"):label(e.kind());
     }
     private int color(Entry e) {
         return switch(e.kind()) {

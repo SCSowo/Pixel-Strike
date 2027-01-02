@@ -21,7 +21,14 @@ public final class Rooms {
     private static final java.util.regex.Pattern INSTANCE_NAME=java.util.regex.Pattern.compile("match_[1-9][0-9]*");
     private static final RoomMode DEFAULT_MODE=DefusalMode.INSTANCE;
     private static final String RETURN="pixelstrike:room_return";
-    private static int nextRoomId=2;
+    private static long sequence;
+    private final String instance=Long.toString(++sequence);
+    private int preferredMap;
+
+    public static boolean matchesInstance(int id,String instance) {
+        var room=rooms.get(id);
+        return room!=null && room.instance.equals(instance);
+    }
     private static final Map<Integer,Rooms> rooms=new LinkedHashMap<>();
     private static final Map<UUID,Rooms> members=new HashMap<>();
     private static final Set<UUID> watching=new HashSet<>();
@@ -40,6 +47,7 @@ public final class Rooms {
     private boolean configure(String id) {
         RoomMode next=id.equals("ffa")?FfaMode.INSTANCE:DEFAULT_MODE;
         if(!next.configure(id)) return false;
+        if(mode!=next) preferredMap=0;
         mode=next;
         return true;
     }
@@ -249,7 +257,9 @@ public final class Rooms {
         if(p.serverLevel()!=p.serverLevel().getServer().overworld() || room.target!=null || RoundDemo.running()) return "failed";
         if(!RoundDemo.state().teams.isEmpty()) return "need";
         if(!p.hasPermissions(2) || p.isPassenger()) return "failed";
-        int slot=Arena.get(p.serverLevel()).selected;
+        var maps=Arena.get(p.serverLevel());
+        int slot=room.preferredMap>0?room.displayMap(maps):maps.selected;
+        if(room.preferredMap>0 && slot==0) return "missing";
         // Slot zero is the explicit in-place developer sandbox only.
         if(slot==0) return room==lobby?DEFAULT_MODE.launch(p,p.serverLevel()):"missing";
         return room.prepare(p.serverLevel().getServer(),slot,p.getUUID(),true,DEFAULT_MODE)?"close":"missing";
@@ -398,7 +408,7 @@ public final class Rooms {
     }
     public static void reset() {
         members.clear();watching.clear();transferring.clear();rooms.clear();rooms.put(1,lobby);
-        nextRoomId=2;
+        lobby.preferredMap=0;
         lobby.owner=null;
         lobby.mode=DEFAULT_MODE; lobby.minutes=5; lobby.killLimit=30;
         lobby.users.clear();lobby.release();lobby.scope.clear();
@@ -427,6 +437,11 @@ public final class Rooms {
         ArenaPackets.send(p,new ArenaPackets.Menu(data));
     }
 
+    private int displayMap(Arena maps) {
+        if(flow.selected()>0) return flow.selected();
+        return preferredMap>0 && mode.acceptsMap(maps.slots.getCompound(Integer.toString(preferredMap)))?preferredMap:0;
+    }
+
     public static void describe(ServerPlayer p,CompoundTag n,Arena maps) {
         var r=of(p);
         var f=r.flow;
@@ -442,8 +457,11 @@ public final class Rooms {
         }
         var directory=new net.minecraft.nbt.ListTag();
         for(var other:rooms.values()) try(var binding=new Binding(other.scope)) {
+            if(other==lobby && !RoundDemo.running() && !other.practice
+                    && RoundDemo.state().teams.isEmpty()) continue;
             var row=new CompoundTag();
             row.putInt("id",other.id);
+            row.putString("instance",other.instance);
             row.putString("modeId",other.mode.id());
             row.putString("phase",other.phase());
             row.putBoolean("full",other.users.size()>=other.mode.capacity());
@@ -460,7 +478,9 @@ public final class Rooms {
             if(selected!=null) for(var preset:OPTIONS)
                 if(preset.id().equals(selected)) capacity=preset.t()+preset.ct();
             row.putInt("capacity",capacity);
-            row.putInt("map",other.flow.selected());
+            int slot=other.displayMap(maps);
+            row.putInt("map",slot);
+            if(slot>0) row.putString("mapName",maps.slots.getCompound(Integer.toString(slot)).getString("name"));
             directory.add(row);
         }
         n.put("rooms",directory);
@@ -473,15 +493,16 @@ public final class Rooms {
         }
         n.putBoolean("canStart",r.hostCanStart(p));
         if(r.owner!=null) n.putUUID("ownerId",r.owner);
-        n.putInt("matchMap",f.selected());
+        n.putInt("matchMap",r.displayMap(maps));
         String preset=f.preset()==null?r.mode.currentPreset():f.preset();
         n.putString("preset",preset);
         n.putInt("ffaMinutes",r.minutes);
         n.putInt("ffaLimit",r.killLimit);
         n.putBoolean("casual","casual".equals(preset)); // Legacy menu field.
         // The host can still change the preset. Validate the selected mode again before copying.
-        n.put("maps",maps.playable(n.getBoolean("canStart")?Arena::ffaReady:r.mode::acceptsMap));
-        if(p.hasPermissions(2)) n.put("ffaMaps",maps.playable(Arena::ffaReady));
+        java.util.function.Predicate<CompoundTag> anyPool=map->Arena.allowsFfa(map) || Arena.allowsDefusal(map);
+        n.put("maps",maps.playable(n.getBoolean("canStart")?anyPool:r.mode::acceptsMap));
+        if(p.hasPermissions(2)) n.put("ffaMaps",maps.playable(anyPool));
         if(n.getBoolean("canStart")) {
             var options=new net.minecraft.nbt.ListTag();
             for(var option:OPTIONS) {
@@ -532,12 +553,11 @@ public final class Rooms {
                 }
                 case "watch" -> {return r.watch(p,rooms.get(value));}
                 case "create" -> {
-                    if(nextRoomId<2) return false;
-                    int i=nextRoomId;
+                    int i=2;
+                    while(rooms.containsKey(i)) if(++i<2) return false;
                     var dest=new Rooms(i,new RoomScope(),DEFAULT_MODE);
                     if(!r.switchRoom(p,dest)) return false;
                     rooms.put(i,dest);
-                    nextRoomId++;
                     return true;
                 }
                 case "join" -> {return r.switchRoom(p,rooms.get(value));}
@@ -585,6 +605,11 @@ public final class Rooms {
             if(action.equals("t") || action.equals("ct")) return RoundDemo.assign(p,action.equals("t"))==1;
             r.sync(p.serverLevel().getServer());
             if(!p.getUUID().equals(r.owner) && !p.hasPermissions(2)) return false;
+            if(action.equals("roomMap")) {
+                if(value<=0 || !r.mode.acceptsMap(Arena.get(p.serverLevel()).slots.getCompound(Integer.toString(value)))) return false;
+                r.preferredMap=value;
+                return true;
+            }
             if(action.equals("ffaLimits")) {
                 int time=value/1000,limit=value%1000;
                 if(time<1 || time>30 || limit<1 || limit>200 || !r.configure("ffa")) return false;

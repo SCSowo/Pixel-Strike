@@ -115,6 +115,18 @@ public final class Arena extends SavedData {
         int[] q=n.getIntArray("bounds");
         return valid(q,true) && q[0]>=-29999984 && q[1]<29999984 && q[4]>=-29999984 && q[5]<29999984;
     }
+    // Unassigned legacy maps with bomb sites stay out of the deathmatch rotation.
+    public static boolean allowsFfa(CompoundTag map) {
+        if(!ffaReady(map)) return false;
+        return switch(map.getString("pool")) {
+            case "ffa","both" -> true;
+            case "defusal" -> false;
+            default -> Arrays.stream(KEYS).limit(4).noneMatch(map::contains);
+        };
+    }
+    public static boolean allowsDefusal(CompoundTag map) {
+        return !"ffa".equals(map.getString("pool")) && ffaReady(map) && ready(map);
+    }
     public static boolean ready(CompoundTag n) {
         int[] border=n.getIntArray("bounds");
         if (n.contains("bounds") && !valid(border,true)) return false;
@@ -141,7 +153,8 @@ public final class Arena extends SavedData {
             row.putString("name",slot.getString("name"));
             row.putIntArray("layout",layout(slot));
             row.putInt("radar",radarKey(slot));
-            if(!ready(slot)) row.putBoolean("ffaOnly",true);
+            if(!ready(slot) || "ffa".equals(slot.getString("pool"))) row.putBoolean("ffaOnly",true);
+            if(!allowsFfa(slot)) row.putBoolean("defusalOnly",true);
             maps.add(row);
         }
         return maps;

@@ -24,7 +24,7 @@ final class RoomHome {
     private record Hit(int x,int y,int w,int h,Runnable action) {
         boolean covers(double u,double v) {return u>=x && u<x+w && v>=y && v<y+h;}
     }
-    private record Change(int from,String action,int id) {}
+    private record Change(int from,String action,int id,String instance) {}
 
     RoomHome(ArenaScreen room) {this.room=room;}
 
@@ -66,16 +66,17 @@ final class RoomHome {
                 boolean found=false;
                 for(int i=0;i<rows.size();i++) {
                     var row=rows.getCompound(i);
-                    if(row.getInt("id")==change.id()) {found=action(row).equals(change.action());break;}
+                    if(row.getInt("id")==change.id()) {found=action(row).equals(change.action()) && row.getString("instance").equals(change.instance());break;}
                 }
                 yield found;
             }
         };
     }
-    private void choose(String action,int id) {
+    private void choose(String action,int id) {choose(action,id,"");}
+    private void choose(String action,int id,String instance) {
         if(!"enter".equals(action) && !"roomWatch".equals(action) && !room.n.getBoolean("watching")
-                && member()) confirm=new Change(current(),action,id);
-        else room.homeAction(action,id);
+                && member()) confirm=new Change(current(),action,id,instance);
+        else room.homeAction(action,id,instance);
     }
     boolean cancelConfirm() {
         if(confirm==null) return false;
@@ -145,7 +146,7 @@ final class RoomHome {
         boolean own=id==current() && member();
         String action=action(row);
         boolean enabled=!action.isEmpty() && !room.homePending();
-        boolean over=enabled && hot(LEFT,y,RIGHT-LEFT,ROW-1,()->choose(action,id));
+        boolean over=enabled && hot(LEFT,y,RIGHT-LEFT,ROW-1,()->choose(action,id,row.getString("instance")));
         g.fill(LEFT,y,RIGHT,y+ROW-1,over?0xff363751:own?0xff2c2a45:0xf21c1e31);
         if(own || over) g.fill(LEFT,y,LEFT+2,y+ROW-1,ACCENT);
         var name=RoomChrome.roomName(id);
@@ -162,7 +163,7 @@ final class RoomHome {
                 :text("deathmatch","个人死斗");
         label(g,mode,183,y+11,61,WHITE);
         int map=row.getInt("map");
-        label(g,mapName(map),249,y+11,64,map>0?WHITE:DIM);
+        label(g,row.getString("mapName").isBlank()?mapName(map):Component.literal(row.getString("mapName")),249,y+11,64,map>0?WHITE:DIM);
         int count=row.getInt("count"),capacity=row.getInt("capacity");
         center(g,Component.literal(count+" / "+capacity),343,y+11,58,WHITE);
         String phase=row.getString("phase");
@@ -211,7 +212,7 @@ final class RoomHome {
             label(g,question,36,FOOT+7,382,WHITE);
             button(g,434,FOOT,50,Component.translatable("gui.yes"),WARNING,()->{
                 cancelConfirm();
-                if(available(change)) room.homeAction(change.action(),change.id());
+                if(available(change)) room.homeAction(change.action(),change.id(),change.instance());
             });
             button(g,489,FOOT,37,Component.translatable("gui.cancel"),WHITE,this::cancelConfirm);
             return;

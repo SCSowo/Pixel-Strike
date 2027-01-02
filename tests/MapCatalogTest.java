@@ -96,7 +96,7 @@ public class MapCatalogTest {
         var maps=arena.playable();
         assert maps.size()==3 && arena.selected==0 && !arena.isDirty();
         var row=maps.getCompound(0);
-        assert row.getAllKeys().equals(Set.of("slot","name","layout","radar"));
+        assert row.getAllKeys().equals(Set.of("slot","name","layout","radar","defusalOnly"));
         assert row.getInt("slot")==1 && row.getString("name").equals("same");
         assert row.getInt("radar")==Arena.radarKey(first);
         assert row.getInt("radar")!=maps.getCompound(2).getInt("radar");

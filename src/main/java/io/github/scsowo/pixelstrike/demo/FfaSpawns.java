@@ -87,9 +87,16 @@ final class FfaSpawns {
                 || block.is(Blocks.CAMPFIRE) || block.is(Blocks.SOUL_CAMPFIRE) || block.is(Blocks.CACTUS)
                 || block.is(Blocks.POWDER_SNOW) || block.is(Blocks.WITHER_ROSE) || block.is(Blocks.SWEET_BERRY_BUSH);
     }
+    // Recorded points can have fractional coordinates or predate a boundary edit.
+    boolean insideSpawn(Vec3 pos) {
+        var box=SpawnPoints.body(pos);
+        return box.minX>=bounds[0] && box.maxX<=bounds[1]+1.0
+                && box.minZ>=bounds[4] && box.maxZ<=bounds[5]+1.0
+                && pos.y>=low && pos.y<high+1.0;
+    }
     private boolean walkable(Vec3 pos) {
         var feet=BlockPos.containing(pos);
-        return Arena.inside(bounds,feet,true) && SpawnPoints.safe(level,pos)
+        return insideSpawn(pos) && SpawnPoints.safe(level,pos)
                 && !hazard(feet.below()) && !hazard(feet) && !hazard(feet.above())
                 && !hazard(BlockPos.containing(pos.add(0,1.79,0)));
     }

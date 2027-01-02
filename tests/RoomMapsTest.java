@@ -61,6 +61,11 @@ public class RoomMapsTest {
         assert RoomMaps.index(ffa,new CompoundTag(),28)==1;
         assert RoomMaps.index(filtered,new CompoundTag(),28)==0;
         assert !full.contains("ffaOnly");
+        full.putBoolean("defusalOnly",true);
+        assert RoomMaps.visible(rows,"ffa").size()==1;
+        rows.remove(0);
+        assert !RoomMaps.permitted(options.getCompound(2),rows);
+        assert RoomMaps.preset(options,rows,"ffa").equals("competitive");
     }
 
     private static void verifyGrid(RoomMaps.Grid grid) {

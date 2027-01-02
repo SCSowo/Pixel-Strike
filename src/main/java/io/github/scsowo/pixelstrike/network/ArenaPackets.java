@@ -252,7 +252,9 @@ public final class ArenaPackets {
         if (p.isRemoved()) return;
         if(m.action.equals("ffaKit")) {Rooms.ffaKit(p,m.slot,m.value);return;}
         if(Set.of("ready","unready","create","join","roomLeave","roomWatch").contains(m.action)) {
-            boolean ok=Rooms.action(p,m.action.equals("roomLeave")?"leave":m.action.equals("roomWatch")?"watch":m.action,m.slot);
+            boolean target=m.action.equals("join") || m.action.equals("roomWatch");
+            boolean ok=(!target || m.value.isEmpty() || Rooms.matchesInstance(m.slot,m.value))
+                    && Rooms.action(p,m.action.equals("roomLeave")?"leave":m.action.equals("roomWatch")?"watch":m.action,m.slot);
             // Joining or watching can change the scope. Reply from the destination, never the old room.
             Rooms.run(p,()->{
                 var reply=menu(p,"poll",false,false);
@@ -260,6 +262,15 @@ public final class ArenaPackets {
                 reply.putBoolean("roomSuccess",ok);
                 send(p,new Menu(reply));
             });
+            return;
+        }
+        if(m.action.equals("roomPreset") || m.action.equals("roomMap")) {
+            boolean ok=false;
+            if(m.slot==Rooms.roomId(p)) {
+                if(m.action.equals("roomMap")) ok=Rooms.action(p,"roomMap",Arena.parseSlot(m.value));
+                else if(Rooms.presets().contains(m.value)) ok=Rooms.action(p,m.value,0);
+            }
+            open(p,ok?"":"refresh");
             return;
         }
         if(m.action.equals("hostStart")) {
@@ -403,7 +414,7 @@ public final class ArenaPackets {
             case "start","practice" -> {
                 boolean empty=RoundDemo.count(true)+RoundDemo.count(false)==0;
                 if(m.action.equals("practice")?!empty:RoundDemo.count(true)==0 || RoundDemo.count(false)==0) {open(p,"need");return;}
-                if (a.selected!=0 && !Arena.ready(n)) { open(p,"missing"); return; }
+                // requestStart checks the room selection, independent of the editor slot.
                 open(p,RoundDemo.startFromMenu(p));
                 return;
             }
@@ -411,6 +422,10 @@ public final class ArenaPackets {
         if(Set.of("swap","skill","bot").contains(m.action)) {open(p,"");return;}
         if (a.selected==0) return;
         switch(m.action) {
+            case "mapPool" -> {
+                if(!Set.of("ffa","both","defusal").contains(m.value) || !Arena.ffaReady(n)) return;
+                n.putString("pool",m.value);
+            }
             case "spawnList" -> { open(p,"",true); return; }
             case "wandFirst" -> {
                 var point=Arena.wandPoint(p);

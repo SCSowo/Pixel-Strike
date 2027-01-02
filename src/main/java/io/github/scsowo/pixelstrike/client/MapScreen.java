@@ -32,11 +32,11 @@ final class MapScreen extends MenuPage {
 
     private String draft="";
     private ListTag presets=new ListTag();
-    private int optionCount() {return hosting()?presets.size():2;}
+    private int optionCount() {return hosting()?presets.size():menu.getBoolean("roomActions")?3:2;}
     private String optionId(int i) {
-        return hosting()?presets.getCompound(i).getString("id"):i==1?"casual":"competitive";
+        return hosting()?presets.getCompound(i).getString("id"):i==2?"ffa":i==1?"casual":"competitive";
     }
-    private String selectedId() {return hosting()?draft:!editable() && "ffa".equals(menu.getString("preset"))?"ffa":casual()?"casual":"competitive";}
+    private String selectedId() {return hosting()?draft:"ffa".equals(menu.getString("preset"))?"ffa":casual()?"casual":"competitive";}
     private int capacity(int side) {
         if(hosting()) for(int i=0;i<presets.size();i++)
             if(optionId(i).equals(draft)) return presets.getCompound(i).getInt(side==0?"t":"ct");
@@ -44,8 +44,15 @@ final class MapScreen extends MenuPage {
     }
     private boolean hosting() {return menu.getBoolean("canStart");}
     private boolean editable() {
-        return !hosting() && menu.getInt("nt")+menu.getInt("nc")==0
-                && parent instanceof ManagementScreen && parent.edit();
+        return !hosting() && !RoomPage.locked(menu) && (menu.getBoolean("roomOwner")
+                || parent.edit() && menu.getInt("nt")+menu.getInt("nc")==0);
+    }
+    private boolean limitsEditable() {
+        return editable() && RoomPage.defusal(menu) && RoomPage.canSetLimits(menu)
+                && menu.getInt("nt")+menu.getInt("nc")==0;
+    }
+    private int selection() {
+        return menu.getBoolean("roomActions")?menu.getInt("matchMap"):menu.getInt("slot");
     }
     private boolean switching() {return age<pendingUntil;}
     private boolean casual() {return menu.contains("casual")?menu.getBoolean("casual"):menu.getInt("teamSize")==MatchSeats.CASUAL;}
@@ -56,7 +63,12 @@ final class MapScreen extends MenuPage {
                 || (menu!=null && !menu.getBoolean("active") && next.getBoolean("active") && ShopScreen.enrolled())) return false;
         if(menu!=null && (menu.getInt("roomId")!=next.getInt("roomId")
                 || hosting() && !next.getBoolean("canStart"))) return false;
-        boolean changed=menu==null || next.getInt("slot")!=menu.getInt("slot");
+        boolean changed=menu==null || next.getInt("slot")!=menu.getInt("slot")
+                || next.getInt("matchMap")!=menu.getInt("matchMap") || !next.getString("preset").equals(menu.getString("preset"));
+        if(!next.getBoolean("canStart")) {
+            minutes=next.getInt("ffaMinutes");
+            kills=next.getInt("ffaLimit");
+        }
         if(next.getBoolean("canStart")) {
             presets=next.getList("presets",Tag.TAG_COMPOUND);
             if(menu==null || !hosting()) {
@@ -65,6 +77,10 @@ final class MapScreen extends MenuPage {
                 kills=next.getInt("ffaLimit");
             }
             String mode=RoomMaps.preset(presets,next.getList("maps",Tag.TAG_COMPOUND),draft);
+            // An empty FFA pool must not silently turn the pending match into defusal.
+            if("ffa".equals(draft) && "ffa".equals(next.getString("preset"))
+                    && presets.stream().anyMatch(t->t instanceof CompoundTag row && "ffa".equals(row.getString("id"))
+                    && row.getBoolean("enabled"))) mode=draft;
             if(menu!=null && hosting() && !mode.equals(draft)) {
                 // A poll changed the available modes. Don't start a different mode on a stale click.
                 picked=0;
@@ -72,14 +88,14 @@ final class MapScreen extends MenuPage {
             }
             draft=mode;
         }
-        if(switching() && (next.getInt("slot")!=menu.getInt("slot") || "refresh".equals(next.getString("msg"))))
+        if(switching() && (changed || "refresh".equals(next.getString("msg"))))
             pendingUntil=0;
-        boolean controls=menu!=null && editable();
+        boolean controls=menu!=null && limitsEditable();
         if(menu!=null) parent.update(next);
         menu=next;
         if(!editable() && !hosting()) dropdown=false;
         rebuildMaps(changed);
-        if(controls!=editable() && minecraft!=null) rebuildWidgets();
+        if(controls!=limitsEditable() && minecraft!=null) rebuildWidgets();
         syncLimits();
         return true;
     }
@@ -93,7 +109,7 @@ final class MapScreen extends MenuPage {
             grid=layout;
             drawn=false;
             keyboard=false;
-            focus=RoomMaps.index(rows,menu,editable()?menu.getInt("slot"):picked);
+            focus=RoomMaps.index(rows,menu,editable()?selection():picked);
             int candidate=maps.isEmpty()?0:slot(focus);
             // The fallback is a preview only if the host's choice has disappeared.
             picked=first || !hosting() || picked==candidate?candidate:0;
@@ -104,7 +120,7 @@ final class MapScreen extends MenuPage {
     @Override protected void init() {
         for(int side=0;side<2;side++) {
             limit[side]=null;
-            if(!editable() || !RoomPage.canSetLimits(menu)) continue;
+            if(!limitsEditable()) continue;
             final int team=side;
             var field=addRenderableWidget(new EditBox(font,fieldX(side)+22,FIELD_TOP+8,20,11,tr("capacity")));
             field.setMaxLength(2);
@@ -162,8 +178,11 @@ final class MapScreen extends MenuPage {
     private void choose(int index) {
         focus=index;
         picked=slot(index);
-        if(editable() && picked!=menu.getInt("slot")) {
-            // Every edit carries the previous slot. Wait for the server to confirm the new one.
+        if(editable() && picked!=selection()) {
+            if(menu.getBoolean("roomActions")) {
+                PersonalScreen.request("roomMap",menu.getInt("roomId"),Integer.toString(picked));
+                return;
+            }
             pendingUntil=age+40;
             parent.request("selectMap",Integer.toString(picked));
         }
@@ -178,6 +197,10 @@ final class MapScreen extends MenuPage {
         if(hosting()) {
             draft=optionId(i);
             rebuildMaps(true);
+            return;
+        }
+        if(menu.getBoolean("roomActions")) {
+            if(!selectedId().equals(optionId(i))) PersonalScreen.request("roomPreset",menu.getInt("roomId"),optionId(i));
             return;
         }
         boolean next=i==1;
@@ -359,7 +382,7 @@ final class MapScreen extends MenuPage {
 
     private void drawRules(GuiGraphics g,int mx,int my,float partial) {
         g.drawString(font,text("mode","对局模式"),LEFT,42,INK,false);
-        boolean ffa=hosting() && "ffa".equals(draft);
+        boolean ffa="ffa".equals(selectedId());
         if(ffa) {
             g.drawString(font,"mm:ss",fieldX(0),42,INK,false);
             g.drawString(font,Component.translatable("pixelstrike.tab.kills"),fieldX(1),42,INK,false);
@@ -373,9 +396,9 @@ final class MapScreen extends MenuPage {
             int x=fieldX(side);
             if(ffa) {
                 g.fill(x,FIELD_TOP,x+FIELD,FIELD_BOTTOM,over && mx>=x && mx<x+FIELD?HOVER:PANEL);
-                g.drawString(font,"−",x+3,62,ACCENT,false);
+                if(hosting()) g.drawString(font,"−",x+3,62,ACCENT,false);
                 g.drawCenteredString(font,side==0?minutes+":00":Integer.toString(kills),x+FIELD/2,62,WHITE);
-                g.drawString(font,"+",x+FIELD-9,62,ACCENT,false);
+                if(hosting()) g.drawString(font,"+",x+FIELD-9,62,ACCENT,false);
                 continue;
             }
             var field=limit[side];
@@ -416,7 +439,7 @@ final class MapScreen extends MenuPage {
         int x=grid.left(index),y=grid.y(index,scroll),w=grid.width(),h=grid.height();
         var row=maps.getCompound(index);
         int id=slot(index);
-        boolean chosen=id==(editable() && !switching()?menu.getInt("slot"):picked);
+        boolean chosen=id==(editable() && !switching()?selection():picked);
         g.fill(x,y,x+w,y+h,over?HOVER:chosen?0xff3c345c:PANEL);
         if(chosen || over) g.renderOutline(x,y,w,h,chosen?ACCENT:INK);
         g.fill(x+4,y+4,x+w-4,y+h-16,0xff11121e);

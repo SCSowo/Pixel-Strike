@@ -226,7 +226,8 @@ public class ArenaScreen extends MenuPage {
         return true;
     }
     boolean homePending() {return pendingAction!=null;}
-    void homeAction(String action,int id) {
+    void homeAction(String action,int id) {homeAction(action,id,"");}
+    void homeAction(String action,int id,String instance) {
         if(homePending() || !RoomPage.directory(n)) return;
         openingTab=null;
         homeError=null;
@@ -237,7 +238,7 @@ public class ArenaScreen extends MenuPage {
         pendingAction=action;
         pendingRoom=id;
         pendingUntil=age+100;
-        PersonalScreen.request(action,id,"");
+        PersonalScreen.request(action,id,instance);
     }
 
     // Ordinary one-second polls can arrive before the server processes a click.

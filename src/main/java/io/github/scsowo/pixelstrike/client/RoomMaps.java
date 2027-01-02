@@ -10,21 +10,19 @@ final class RoomMaps {
 
     /** Keep the server directory intact so a local mode change can restore every slot. */
     static ListTag visible(ListTag rows,String preset) {
-        if("ffa".equals(preset)) return rows;
+        boolean ffa="ffa".equals(preset);
         var result=new ListTag();
         if(preset.isEmpty()) return result;
         for(int i=0;i<rows.size();i++) {
             var row=rows.getCompound(i);
-            if(!row.getBoolean("ffaOnly")) result.add(row);
+            if(!row.getBoolean(ffa?"defusalOnly":"ffaOnly")) result.add(row);
         }
         return result;
     }
 
     static boolean permitted(CompoundTag option,ListTag rows) {
         if(!option.getBoolean("enabled")) return false;
-        if("ffa".equals(option.getString("id")) || rows.isEmpty()) return true;
-        for(int i=0;i<rows.size();i++) if(!rows.getCompound(i).getBoolean("ffaOnly")) return true;
-        return false;
+        return rows.isEmpty() || !visible(rows,option.getString("id")).isEmpty();
     }
 
     static String preset(ListTag options,ListTag rows,String preferred) {

@@ -26,17 +26,18 @@ final class RoomSettings {
         if(!(room instanceof ManagementScreen admin) || !room.edit()) return;
         int y=adminY(room);
         row(room,y,MAP,tr("mapSettings"),admin::openMaps);
-        row(room,y+29,BOX,inventory(),()->{
-            if(room.n.getBoolean("gunAdmin")) admin.openEquipment("gunAdmin",0);
-            else PersonalScreen.load("CT".equals(room.n.getString("team"))?30:0,"");
-        });
-        int bottom=y+58;
+        int bottom=y+29;
         if(BotAdminPage.entry(room.n)!=null) {
             row(room,bottom,BOT,tr("aiProfiles"),admin.ai::open);
             bottom+=29;
         }
+        row(room,bottom,BOX,inventory().copy().append("  ·  CS"),()->{
+            if(room.n.getBoolean("gunAdmin")) admin.openEquipment("gunAdmin",0);
+            else PersonalScreen.load("CT".equals(room.n.getString("team"))?30:0,"");
+        });
+        bottom+=29;
         if(room.n.getBoolean("gunAdmin")) {
-            row(room,bottom,FLAG,initial(),
+            row(room,bottom,FLAG,initial().copy().append("  ·  CS"),
                     ()->admin.openEquipment("startPool","CT".equals(room.n.getString("team"))?3:1));
         }
     }

@@ -74,7 +74,8 @@ final class ManagementScreen extends ArenaScreen {
     }
     void refresh(CompoundTag next) {
         next.putString("msg",n.getString("msg"));
-        boolean changed=!java.util.Objects.equals(n.get("corner"),next.get("corner"))
+        boolean changed=!n.getString("pool").equals(next.getString("pool"))
+                || !java.util.Objects.equals(n.get("corner"),next.get("corner"))
                 || n.getBoolean("canImport")!=next.getBoolean("canImport")
                 || n.getBoolean("editSpawns")!=next.getBoolean("editSpawns")
                 || Arrays.stream(Arena.KEYS)
@@ -130,7 +131,13 @@ final class ManagementScreen extends ArenaScreen {
         }
         if(points!=null) return;
         if(!pending && canImport) button(12,231,221,tr("import"),()->request("import",""));
-        else if(!pending && border) button(12,231,221,tr("unbound"),()->request("unbound",""));
+        else if(!pending && border) {
+            button(12,231,98,tr("unbound"),()->request("unbound",""));
+            boolean both=Arena.allowsFfa(n) && Arena.allowsDefusal(n);
+            String next=both?"defusal":!Arena.allowsFfa(n)?"ffa":Arena.ready(n)?"both":"defusal";
+            button(114,231,119,Component.literal(both?"CS / FFA":Arena.allowsFfa(n)?"FFA":"CS"),
+                    ()->request("mapPool",next));
+        }
         int ink=ZoneMap.color(zone);
         var walk=Component.translatableWithFallback("pixelstrike.zone.walk","实地圈选").append("  ").append(tr(Arena.KEYS[zone]));
         if(zone==4 && !pending && n.contains("ffaMaps",Tag.TAG_LIST))
@@ -249,10 +256,10 @@ final class ManagementScreen extends ArenaScreen {
             VanillaIcons.MAP.draw(g,14,13,13,ACCENT);
             g.drawString(font,tr("mapSettings"),35,15,WHITE,false);
             g.drawString(font,"#"+slot,112,15,ACCENT,false);
-            g.drawString(font,MapScreen.shorten(font,RoomLobby.mapName(n),205),148,15,WHITE,false);
+            g.drawString(font,MapScreen.shorten(font,n.getString("name").isBlank()?tr("unnamed").getString():n.getString("name"),205),148,15,WHITE,false);
             int done=0;
             for(int i=0;i<4;i++) if(Arena.valid(n.getIntArray(Arena.KEYS[i]),false)) done++;
-            boolean defusal=Arena.ready(n),ffa=n.contains("ffaMaps",Tag.TAG_LIST) && Arena.ffaReady(n);
+            boolean defusal=Arena.allowsDefusal(n),ffa=Arena.allowsFfa(n);
             var status=ffa?(defusal?RoomChrome.text("bothModes","爆破 / FFA 可用"):RoomChrome.text("ffaOnly","仅 FFA"))
                     :defusal?RoomChrome.text("readyMap","可用"):done==4?RoomChrome.text("checkBounds","检查边界")
                     :RoomChrome.text("zoneProgress","区域 %s / 4",done);

@@ -43,6 +43,10 @@ public final class FfaSpawnsGameTest {
             level.setBlockAndUpdate(p,Blocks.STONE.defaultBlockState());
         map.putIntArray("bounds",Arena.zone(corner,corner.offset(3,3,3)));
         var stacked=new FfaSpawns(level,map,new CompoundTag());
+        var edge=Vec3.atBottomCenterOf(corner);
+        h.assertTrue(stacked.insideSpawn(edge) && !stacked.insideSpawn(edge.add(-.4,0,0))
+                && !stacked.insideSpawn(edge.add(0,0,3.4)) && !stacked.insideSpawn(edge.add(0,4,0))
+                && !stacked.insideSpawn(edge.add(0,-1,0)),"recorded spawn crosses bounds");
         h.assertTrue(stacked.opening(players,opening),"two stacked floors were reduced to one");
         h.assertTrue(opening.values().stream().map(s->s.pos().y).distinct().count()==2,"one floor unused");
         for(int dy:new int[]{0,3}) {

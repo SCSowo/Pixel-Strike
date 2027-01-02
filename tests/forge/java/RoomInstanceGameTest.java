@@ -210,6 +210,10 @@ public final class RoomInstanceGameTest {
             var spot=key.equals("ct")?pos.east():pos.west();
             map.putIntArray(key,Arena.zone(spot,spot));
         }
+        h.assertTrue(Arena.allowsDefusal(map) && !Arena.allowsFfa(map),"legacy defusal pool");
+        map.putString("pool","ffa");
+        h.assertTrue(!Arena.allowsDefusal(map) && Arena.allowsFfa(map),"exclusive FFA pool");
+        map.putString("pool","both");
         var previous=maps.slots.get("9001");
         maps.slots.put("9001",map);
         var boundsOnly=new CompoundTag();
@@ -236,9 +240,14 @@ public final class RoomInstanceGameTest {
             if(previous==null) maps.slots.remove("9001");else maps.slots.put("9001",previous);
             if(previousFfa==null) maps.slots.remove("9002");else maps.slots.put("9002",previousFfa);
         };
+        int recycled;
+        String stale;
         try {
             var first=guests.get(0);
             var second=guests.get(1);
+            var emptyMenu=new CompoundTag();
+            Rooms.describe(first,emptyMenu,maps);
+            h.assertTrue(emptyMenu.getList("rooms",10).isEmpty(),"idle public room in directory");
             h.assertTrue(Rooms.action(first,"t",0) && Rooms.action(second,"ct",0),"public seats");
             h.assertTrue(Rooms.action(second,"ready",0) && Rooms.action(first,"ready",0),"public ready");
             try(var binding=Rooms.bind(first)) {
@@ -258,6 +267,12 @@ public final class RoomInstanceGameTest {
                 h.assertFalse(Rooms.action(first,"leave",0),"seated host left a locked room");
                 h.assertTrue(Rooms.action(guest,"create",0) && Rooms.roomId(guest)!=1,"public bystander cannot create");
                 h.assertFalse(Rooms.action(guest,"join",1),"joined a locked room");
+                recycled=Rooms.roomId(guest);
+                var snapshot=new CompoundTag();
+                Rooms.describe(first,snapshot,maps);
+                stale=snapshot.getList("rooms",10).stream().map(t->(CompoundTag)t)
+                        .filter(t->t.getInt("id")==recycled).findFirst().orElseThrow().getString("instance");
+                h.assertTrue(Rooms.matchesInstance(recycled,stale),"current instance missing");
                 h.assertTrue(Rooms.action(guest,"leave",0) && Rooms.roomId(guest)==1 && "-".equals(RoundDemo.team(guest)),
                         "returning to the directory must not require a free public room");
                 h.assertTrue(Rooms.action(first,"unready",0) && !Rooms.locked(),"cancel public copy");
@@ -277,6 +292,14 @@ public final class RoomInstanceGameTest {
             var solo=guests.get(4);
             var rival=guests.get(5);
             h.assertTrue(Rooms.action(solo,"create",0) && Rooms.action(rival,"join",Rooms.roomId(solo)),"FFA room");
+            h.assertFalse(Rooms.action(rival,"ffa",0),"guest changed mode");
+            h.assertTrue(Rooms.action(solo,"ffa",0) && Rooms.action(solo,"roomMap",9002),"preselect FFA");
+            try(var binding=Rooms.bind(solo)) {
+                var menu=new CompoundTag();
+                Rooms.describe(solo,menu,maps);
+                h.assertTrue(menu.getInt("matchMap")==9002 && "ffa".equals(menu.getString("preset")),"FFA selection lost");
+            }
+            h.assertTrue(Rooms.action(solo,"competitive",0) && !Rooms.action(solo,"roomMap",9002),"defusal accepted FFA slot");
             h.assertTrue(Rooms.action(solo,"t",0) && Rooms.action(rival,"t",0),"same side seats");
             if(tacz) try(var binding=Rooms.bind(solo)) {
                 for(var user:List.of(solo,rival)) {
@@ -563,6 +586,8 @@ public final class RoomInstanceGameTest {
                     h.assertTrue(p.serverLevel()==w && p.getInventory().getItem(7).getCount()==3,"FFA locker restore");
                 if(tacz) for(var p:guests.subList(4,6))
                     h.assertTrue(p.getInventory().getItem(0).getOrCreateTag().getInt("GunCurrentAmmoCount")==3,"lost real gun");
+                h.assertTrue(Rooms.action(returning,"create",0) && Rooms.roomId(returning)==recycled,"lowest free room not reused");
+                h.assertFalse(Rooms.matchesInstance(recycled,stale),"stale directory target accepted");
                 try(var binding=Rooms.bind(guests.get(2))) {
                     h.assertTrue(RoundDemo.running() && !RoundDemo.ffa(),"FFA leaked to competitive");
                 }
